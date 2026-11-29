@@ -8,7 +8,7 @@ Spotify, arranged like Apple Music.
 [![Spotify](https://img.shields.io/badge/Spotify-9.2.2-1ED760?style=for-the-badge&logo=spotify&logoColor=white)](#requirements)
 [![License](https://img.shields.io/badge/License-GPL--3.0-2C6EDB?style=for-the-badge)](LICENSE)
 
-[Download](https://github.com/zbzxbg/EeveeSpotifyEvolved/releases) · [Features](#features) · [Install](#install) · [Build](docs/BUILDING.md) · [Credits](#credits)
+[Download](https://github.com/zbzxbg/EeveeSpotifyEvolved/releases/latest) · [Features](#features) · [Install](#install) · [Build](docs/BUILDING.md) · [Credits](#credits)
 
 </div>
 
@@ -115,7 +115,7 @@ Common issues, a longer FAQ, and why some Premium features stay locked: **[commo
   install, but they are not re-tested each release: every layer is guarded, so a class
   Spotify renamed turns that layer off instead of crashing the app.
 
-Current public release: [`v2.4.0`](https://github.com/zbzxbg/EeveeSpotifyEvolved/releases)
+Latest release: [releases/latest](https://github.com/zbzxbg/EeveeSpotifyEvolved/releases/latest) · every build: [all releases](https://github.com/zbzxbg/EeveeSpotifyEvolved/releases)
 
 ## Credits
 
