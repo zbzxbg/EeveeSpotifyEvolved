@@ -317,6 +317,10 @@ class StampTests(unittest.TestCase):
 
 
 class ValidateTests(unittest.TestCase):
+    def test_accepts_a_source_with_no_apps_yet(self) -> None:
+        source = {"name": "Test Source", "identifier": "com.example.test", "apps": []}
+        self.assertEqual(altsource.validate_source(source), [])
+
     def test_flags_duplicate_bundle_identifiers(self) -> None:
         source = base_source()
         source["apps"].append(dict(source["apps"][0]))

@@ -450,12 +450,14 @@ def apply_permissions(app: Dict[str, Any], info: IpaInfo) -> None:
 def validate_source(source: Dict[str, Any]) -> List[str]:
     """Return the problems AltStore would reject this source for."""
     problems: List[str] = []
-    for key in ("name", "identifier", "apps"):
+    for key in ("name", "identifier"):
         if not source.get(key):
             problems.append(f"missing source key `{key}`")
     apps = source.get("apps")
+    # An empty array is a valid (if empty) source: AltStore only refuses an app
+    # entry whose `versions` is empty, not a source without apps.
     if not isinstance(apps, list):
-        return problems + ["`apps` is not an array"]
+        return problems + ["`apps` is missing or is not an array"]
     seen = set()
     for app in apps:
         if not isinstance(app, dict):
