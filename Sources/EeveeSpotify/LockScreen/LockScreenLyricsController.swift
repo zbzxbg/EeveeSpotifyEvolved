@@ -281,8 +281,9 @@ final class LockScreenLyricsController {
 
     private static func hasScalarGetter(_ player: NSObject, name: String, returnType: String) -> Bool {
         guard let method = class_getInstanceMethod(type(of: player), NSSelectorFromString(name)),
-              method_getNumberOfArguments(method) == 2,
-              let raw = method_copyReturnType(method) else { return false }
+              method_getNumberOfArguments(method) == 2 else { return false }
+        // `method_copyReturnType` 返回的是**非可选**的 C 字符串，调用方负责 free。
+        let raw = method_copyReturnType(method)
         defer { free(raw) }
         return String(cString: raw) == returnType
     }
