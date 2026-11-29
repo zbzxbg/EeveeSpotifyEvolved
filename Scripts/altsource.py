@@ -35,7 +35,9 @@ Usage::
         --download-url https://files.catbox.moe/abc123.ipa
 
 The source repository runs this from its own workflow; keeping it here means
-the rules above are versioned with the tweak, not with the storage.
+the rules above are versioned with the tweak, not with the storage. That
+repository (github.com/zbzxbg/EeveeSpotifyEvolved-AltSource) keeps a copy under
+``scripts/altsource.py`` - refresh it when this file changes.
 """
 
 from __future__ import annotations
