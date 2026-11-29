@@ -234,7 +234,7 @@ enum LockScreenLyricsFetcher {
                 : ""
             // 逐字：词级时间轴 → 帧表；词拼起来和这行字不完全一样就给空（退回单帧）。
             let karaoke = wantsKaraoke
-                ? (LockScreenKaraoke.frames(words: line.words ?? [], lineText: text) ?? [])
+                ? (LockScreenKaraoke.frames(words: line.words ?? [], lineText: text, lineStartMs: start) ?? [])
                 : []
             timed.append((
                 start,

@@ -9,10 +9,12 @@ private let eeveeObserver = EeveeSponsorBlockObserver()
 @objc final class EeveeSponsorBlockObserver: NSObject {
     @objc func player(_ player: AnyObject, stateDidChange newState: AnyObject) {
         SponsorBlockSkipper.shared.processStateChange(player: player, state: newState)
+        LockScreenLyricsController.shared.notePlayerStateChanged()
     }
 
     @objc func player(_ player: AnyObject, stateDidChange newState: AnyObject, fromState oldState: AnyObject) {
         SponsorBlockSkipper.shared.processStateChange(player: player, state: newState)
+        LockScreenLyricsController.shared.notePlayerStateChanged()
     }
 
     @objc func player(_ player: AnyObject, didEncounterError error: AnyObject) {}

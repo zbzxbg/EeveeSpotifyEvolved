@@ -76,6 +76,22 @@ class LockScreenPowerChecks(unittest.TestCase):
         self.assertEqual(prewarm.count("self.isInstallCurrent(token)"), 2)
         self.assertIn("revision: revision", prewarm)
 
+    def test_completed_reveals_do_not_replay_and_player_pause_wakes(self):
+        frames = section(self.controller, "private func framesForNow(", "private func clipURL(")
+        completed = section(frames, "guard let rebased =", "// 剩下还要唱多久")
+        self.assertNotIn("return unchanged", completed)
+        self.assertIn("frames: completed", completed)
+        self.assertIn("companionFrames: companion", completed)
+        self.assertIn("companion.count >= 2", completed)
+        tick = section(self.controller, "private func tick()", "private func beginTrack(")
+        self.assertIn("refreshPlayerClock()", tick)
+        self.assertIn("let rate = snapshot.rate", tick)
+        self.assertIn('Self.hasScalarGetter(player, name: "isPaused", returnType: "B")', self.controller)
+        hooks = (ROOT / "Sources/EeveeSpotify/SponsorBlock/SponsorBlockHooks.x.swift").read_text(encoding="utf-8")
+        self.assertEqual(hooks.count("LockScreenLyricsController.shared.notePlayerStateChanged()"), 2)
+        fetcher = (LOCK / "LockScreenLyricsFetcher.swift").read_text(encoding="utf-8")
+        self.assertIn("lineStartMs: start", fetcher)
+
     def test_quality_and_rebase_constants_remain(self):
         for value in ("AVVideoAverageBitRateKey: 2_000_000", "AVVideoMaxKeyFrameIntervalKey: 15",
                       "context.interpolationQuality = .high"):

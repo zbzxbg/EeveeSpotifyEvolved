@@ -1,6 +1,7 @@
 import Foundation
 import MediaPlayer
 import UIKit
+import ObjectiveC.runtime
 
 /// 锁屏歌词的调度器。
 ///
@@ -23,6 +24,8 @@ final class LockScreenLyricsController {
 
     private var info: [String: Any]?
     private var infoAt: CFAbsoluteTime = 0
+    private var playerClock: (key: String, position: Double, rate: Double, at: CFAbsoluteTime)?
+    private var playerEventToken = UUID()
 
     private var cover: CGImage?
     private var coverTrackKey = ""
@@ -232,6 +235,67 @@ final class LockScreenLyricsController {
         }
     }
 
+    /// Called by the existing player observer even when SponsorBlock itself is disabled.
+    /// Defer sampling until Spotify has applied the state to its StatefulPlayer.
+    func notePlayerStateChanged() {
+        guard #available(iOS 26.0, *), LockScreenLyrics.isEnabled else { return }
+        onMain { [weak self] in
+            guard let self else { return }
+            let token = UUID()
+            self.playerEventToken = token
+            self.scheduleMetadataTick()
+            // A resume callback can precede StatefulPlayer's update. Retry only while no
+            // periodic timer exists, with a finite budget rather than paused-state polling.
+            for delay in [0.15, 0.4] {
+                DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+                    guard let self, self.playerEventToken == token, self.timer == nil,
+                          LockScreenLyrics.isEnabled else { return }
+                    self.scheduleMetadataTick()
+                }
+            }
+        }
+    }
+
+    private static func hasScalarGetter(_ player: NSObject, name: String, returnType: String) -> Bool {
+        guard let method = class_getInstanceMethod(type(of: player), NSSelectorFromString(name)),
+              method_getNumberOfArguments(method) == 2,
+              let raw = method_copyReturnType(method) else { return false }
+        defer { free(raw) }
+        return String(cString: raw) == returnType
+    }
+
+    private func refreshPlayerClock() {
+        lock.lock()
+        playerClock = nil
+        lock.unlock()
+        guard let player = statefulPlayer as? NSObject,
+              player.responds(to: Selector("isPaused")),
+              player.responds(to: Selector("position")),
+              Self.hasScalarGetter(player, name: "isPaused", returnType: "B"),
+              Self.hasScalarGetter(player, name: "position", returnType: "d"),
+              let paused = player.value(forKey: "isPaused") as? NSNumber,
+              let position = player.value(forKey: "position") as? NSNumber else { return }
+        lock.lock()
+        let currentInfo = info
+        lock.unlock()
+        guard let currentInfo,
+              let title = currentInfo[MPMediaItemPropertyTitle] as? String,
+              currentTrack(matching: title) != nil else { return }
+        let seconds = position.doubleValue
+        guard seconds.isFinite, seconds >= 0 else { return }
+        let speed = Self.hasScalarGetter(player, name: "playbackSpeed", returnType: "d")
+            ? (player.value(forKey: "playbackSpeed") as? NSNumber)?.doubleValue : nil
+        let rate = paused.boolValue ? 0 : (speed.flatMap { $0.isFinite && $0 > 0 ? $0 : nil } ?? 1)
+        let key = LockScreenLyrics.trackKey(
+            title: title,
+            artist: currentInfo[MPMediaItemPropertyArtist] as? String ?? "",
+            duration: (currentInfo[MPMediaItemPropertyPlaybackDuration] as? NSNumber)?.doubleValue ?? 0
+        )
+        lock.lock()
+        playerClock = (key, seconds, rate, CFAbsoluteTimeGetCurrent())
+        lock.unlock()
+    }
+
     private func scheduleMetadataTick() {
         guard !metadataTickPending else { return }
         metadataTickPending = true
@@ -266,11 +330,7 @@ final class LockScreenLyricsController {
     }
 
     private func currentRate() -> Double {
-        lock.lock()
-        let info = self.info
-        lock.unlock()
-        guard let info else { return 0 }
-        return (info[MPNowPlayingInfoPropertyPlaybackRate] as? NSNumber)?.doubleValue ?? 1
+        playbackSnapshot()?.rate ?? 0
     }
 
     private func startTimer(intervalMs: Int) {
@@ -319,21 +379,19 @@ final class LockScreenLyricsController {
         }
         lastTickAt = now
 
+        refreshPlayerClock()
         lock.lock()
         let info = self.info
-        let at = self.infoAt
         lock.unlock()
 
-        guard let info,
-              let reported = info[MPNowPlayingInfoPropertyElapsedPlaybackTime] as? NSNumber,
+        guard let info, let snapshot = playbackSnapshot(),
               let title = info[MPMediaItemPropertyTitle] as? String,
               !title.isEmpty else {
             return
         }
-        let rate = (info[MPNowPlayingInfoPropertyPlaybackRate] as? NSNumber)?.doubleValue ?? 1
+        let rate = snapshot.rate
         let paused = rate <= 0
-        // 暂停时 now-playing 里的进度就是"停在哪"，不能再按 rate × Δ 往前推。
-        let elapsed = reported.doubleValue + (paused ? 0 : rate * (CFAbsoluteTimeGetCurrent() - at))
+        let elapsed = Double(snapshot.positionMs) / 1000
         let artist = info[MPMediaItemPropertyArtist] as? String ?? ""
         let duration = (info[MPMediaItemPropertyPlaybackDuration] as? NSNumber)?.doubleValue ?? 0
         let key = LockScreenLyrics.trackKey(title: title, artist: artist, duration: duration)
@@ -1169,11 +1227,20 @@ final class LockScreenLyricsController {
         lock.lock()
         let info = self.info
         let at = self.infoAt
+        let playerClock = self.playerClock
         lock.unlock()
-        guard let info,
-              let reported = info[MPNowPlayingInfoPropertyElapsedPlaybackTime] as? NSNumber else {
-            return nil
+        guard let info else { return nil }
+        let key = LockScreenLyrics.trackKey(
+            title: info[MPMediaItemPropertyTitle] as? String ?? "",
+            artist: info[MPMediaItemPropertyArtist] as? String ?? "",
+            duration: (info[MPMediaItemPropertyPlaybackDuration] as? NSNumber)?.doubleValue ?? 0
+        )
+        if let playerClock, playerClock.key == key {
+            let elapsed = playerClock.position
+                + playerClock.rate * max(0, CFAbsoluteTimeGetCurrent() - playerClock.at)
+            return (Int((elapsed * 1000).rounded()), playerClock.rate)
         }
+        guard let reported = info[MPNowPlayingInfoPropertyElapsedPlaybackTime] as? NSNumber else { return nil }
         let rate = (info[MPNowPlayingInfoPropertyPlaybackRate] as? NSNumber)?.doubleValue ?? 1
         let elapsed = reported.doubleValue + (rate <= 0 ? 0 : rate * (CFAbsoluteTimeGetCurrent() - at))
         return (Int((elapsed * 1000).rounded()), rate)
@@ -1225,9 +1292,25 @@ final class LockScreenLyricsController {
                 seconds: 20
             )
         }
-        guard offset > Self.rebaseThresholdMs,
-              let rebased = LockScreenKaraoke.rebased(frames, fromMs: offset) else {
-            return unchanged
+        guard offset > Self.rebaseThresholdMs else { return unchanged }
+        // No remaining reveal is a completed timeline, not a request to replay from zero.
+        guard let rebased = LockScreenKaraoke.rebased(frames, fromMs: offset) else {
+            let revealed = frames.last?.revealedCharacters ?? 0
+            let companion = companionFrames.isEmpty ? []
+                : (LockScreenKaraoke.rebased(companionFrames, fromMs: offset)
+                    ?? LockScreenKaraoke.frozen(revealedCharacters: companionFrames.last?.revealedCharacters ?? 0))
+            var completed = LockScreenKaraoke.frozen(revealedCharacters: revealed)
+            // The pair renderer requires two timelines. Keep this voice constant while
+            // the companion's remaining reveals continue; never restart the completed voice.
+            if companion.count >= 2, let last = companion.last, last.offsetMs > 0 {
+                completed.append(LockScreenKaraokeFrame(offsetMs: last.offsetMs, revealedCharacters: revealed))
+            }
+            return ClipFrames(
+                frames: completed,
+                companionFrames: companion,
+                hashSuffix: "-complete\(bucket)",
+                seconds: 20
+            )
         }
 
         // 剩下还要唱多久决定这段片子的名义时长（系统拿它算循环点）。
@@ -1431,6 +1514,7 @@ final class LockScreenLyricsController {
         lock.lock()
         info = nil
         infoAt = 0
+        playerClock = nil
         cover = nil
         coverTrackKey = ""
         trackKey = ""

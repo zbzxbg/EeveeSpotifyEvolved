@@ -224,6 +224,42 @@ if let wholeFrames = LockScreenKaraoke.frames(words: wholeWords, lineText: "Take
     print("  FAIL whole-word sources should still produce frames")
 }
 
+// MARK: - Spaced CJK phrases retain their source syllables
+
+let spacedJapanese = [
+    LyricsWordDto(text: "ず", startMs: 1_000),
+    LyricsWordDto(text: "っと ", startMs: 1_200),
+    LyricsWordDto(text: "ず", startMs: 1_400),
+    LyricsWordDto(text: "っと", startMs: 1_600),
+]
+if let result = LockScreenKaraoke.frames(words: spacedJapanese, lineText: "ずっと ずっと") {
+    requireEqual(result.count, 4, "spaces in Japanese do not collapse a phrase into one reveal")
+    requireEqual(result[0].revealedCharacters, 1, "Japanese starts with the source syllable only")
+    requireEqual(result[2].offsetMs, 400, "the second phrase keeps its source timing")
+} else {
+    require(false, "spaced Japanese produces a source-aligned frame table")
+}
+let separatedSpaces = [
+    LyricsWordDto(text: "Take", startMs: 0),
+    LyricsWordDto(text: " ", startMs: 100),
+    LyricsWordDto(text: "my", startMs: 500),
+    LyricsWordDto(text: " ", startMs: 600),
+    LyricsWordDto(text: "hand", startMs: 900),
+]
+if let result = LockScreenKaraoke.frames(words: separatedSpaces, lineText: "Take my hand") {
+    requireEqual(result.count, 3, "standalone spaces add no reveal")
+    requireEqual(result[1].offsetMs, 500, "a space cannot reveal the following word early")
+    requireEqual(result[2].offsetMs, 900, "the final word starts at its own timestamp")
+} else {
+    require(false, "standalone spaces retain the word frame table")
+}
+if let delayed = LockScreenKaraoke.frames(words: words, lineText: "夜に駆ける君", lineStartMs: 9_500) {
+    requireEqual(delayed[0].revealedCharacters, 0, "line pre-roll remains unhighlighted")
+    requireEqual(delayed[1].offsetMs, 500, "first syllable offset is relative to actual line start")
+} else {
+    require(false, "line-start offset produces a valid timeline")
+}
+
 // MARK: - ⑦ 回锁屏/暂停恢复：把帧表挪到"现在唱到哪"
 
 let fullTable = [

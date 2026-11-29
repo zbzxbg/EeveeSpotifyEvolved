@@ -40,16 +40,22 @@ enum LockScreenKaraoke {
     ///
     /// 亮的是**空格分隔的整词**，不是源给的每个音节：TTML / KRC 的 word 常常是
     /// `"Dar"` + `"ling"` 这种音节切分，按它逐帧会看起来一个字母一个字母亮；这里在
-    /// 词首那一帧直接亮到这个词的末尾。没有空格的行（中日文）保持按源逐词。
-    static func frames(words: [LyricsWordDto], lineText: String) -> [LockScreenKaraokeFrame]? {
+    /// 词首那一帧直接亮到这个词的末尾。中日文等 CJK 行即使含空格也保持按源逐词。
+    static func frames(words: [LyricsWordDto], lineText: String, lineStartMs: Int? = nil) -> [LockScreenKaraokeFrame]? {
         guard words.count >= minimumWords, words.count <= maximumFrames else { return nil }
         let line = lineText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !line.isEmpty else { return nil }
         guard words.map(\.text).joined() == line else { return nil }
 
         let characters = Array(line)
-        let wordBoundaries = characters.contains { $0.isWhitespace }
-        let base = words[0].startMs
+        // Spaces in CJK lyrics separate phrases, not syllables. Preserve source timing there;
+        // only whitespace-delimited alphabetic lyrics merge syllables into whole words.
+        let hasCJK = line.unicodeScalars.contains {
+            (0x3040...0x30FF).contains($0.value) || (0x3400...0x9FFF).contains($0.value)
+                || (0xAC00...0xD7AF).contains($0.value) || (0x20000...0x323AF).contains($0.value)
+        }
+        let wordBoundaries = !hasCJK && characters.contains { $0.isWhitespace }
+        let base = lineStartMs ?? words[0].startMs
         var frames: [LockScreenKaraokeFrame] = []
         frames.reserveCapacity(words.count)
         var revealed = 0
@@ -72,7 +78,9 @@ enum LockScreenKaraoke {
             // 整词：跳过词首空白，量到下一个空白。帧里存的是"亮到第几个字符"，
             // 词尾空格不亮（看不见），下一词的首帧会把它一起带过去。
             var head = wordStart
-            while head < characters.count, characters[head].isWhitespace { head += 1 }
+            while head < cursor, characters[head].isWhitespace { head += 1 }
+            // A standalone whitespace token must not reveal the next word early.
+            guard head < cursor else { continue }
             var end = head
             while end < characters.count, !characters[end].isWhitespace { end += 1 }
             guard end > head, end > revealed else { continue }
