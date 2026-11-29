@@ -23,9 +23,9 @@ Debs/
 Outputs/
 
 # Reverse-engineering **outputs** (regenerable with Scripts/dump-spotify-symbols.py and
-# Tools/eevee-hookfinder/*.py). Rationale, and the short list of derived data that is
-# deliberately kept in-tree, are in README › "Reverse-engineered data, and takedowns".
-# New dumps belong here rather than in the repository.
+# Tools/eevee-hookfinder/*.py). New dumps belong here rather than in the repository: this
+# directory is local-only. The short set of derived tables that stays in-tree lives in
+# docs/reverse-engineering/ (its README says what each file is and how to regenerate it).
 .spotify-ipa/
 
 wrapper/

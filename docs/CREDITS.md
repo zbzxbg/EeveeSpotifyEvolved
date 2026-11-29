@@ -9,7 +9,7 @@ The following projects shaped this one. Some of their code was modified to fit; 
   - `Player/PlayerDeclutter.x.swift` → the Now Playing card declutter (`Appearance/PlayerDeclutter.x.swift`);
   - `Shared/Helpers/PerfMeter.swift` → the layout-pass timing meter;
   - `Sources/EeveeSpotifyC/ColorSwap.m` → the theme colour swizzles, carried over as-is (its own header still says so);
-  - `Flags/RemoteFlagsHooks.x.swift` → the remote-flag page, and the curated flag keys in `.spotify-ipa/flag-table.txt`;
+  - `Flags/RemoteFlagsHooks.x.swift` → the remote-flag page, and the curated flag keys in `docs/reverse-engineering/flag-table.txt`;
   - the Lrclib transport hardening, and the "persist both copies" behaviour in `SpotifyResponsePatcher`;
   - the Premium unlock configuration, the anti-logout keys, the round-artwork switch and the Instagram destination experiment.
 - The Settings page arrangement follows the upstream one where the source says so (`EeveeExtrasSettingsView`, `EeveeFlagBrowserView`).

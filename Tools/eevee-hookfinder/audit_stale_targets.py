@@ -13,7 +13,7 @@ Spotify 每个版本都会搬类、改名、删实验。仓库里 `static let ta
 ------------------------------------------------
 1. `dump-<版本>.txt` 的 `[classes]` —— **只覆盖 Swift 类**（全是 `_TtC…`）。
    命中它 = 权威。
-2. `.spotify-ipa/objc-classnames-by-image.txt` —— ObjC 类名，但实测**只覆盖 2 个镜像**
+2. `docs/reverse-engineering/objc-classnames-by-image.txt` —— ObjC 类名，但实测**只覆盖 2 个镜像**
    （`Spotify` / `SpotifyShared`，5837 条），连真机上明明存在的 `SPTEncoreLabel`、
    `SPTNowPlayingBar` 都没有 → **只当线索，不能当"不存在"的证据**。
 3. `--ipa <解密 IPA>` —— 逐条把类名当**字节串**在包内所有二进制里搜一遍。
@@ -202,9 +202,9 @@ def main():
     ap.add_argument("--dump", default=os.path.join(
         os.environ.get("EEVEE_IPA_DIR", os.getcwd()), "dump-9.2.0.txt"))
     ap.add_argument("--ipa-classes",
-                    default=os.path.join(REPO, ".spotify-ipa", "objc-classnames-by-image.txt"))
+                    default=os.path.join(REPO, "docs", "reverse-engineering", "objc-classnames-by-image.txt"))
     ap.add_argument("--flag-table",
-                    default=os.path.join(REPO, ".spotify-ipa", "flag-table.txt"))
+                    default=os.path.join(REPO, "docs", "reverse-engineering", "flag-table.txt"))
     ap.add_argument("--ipa", default=None,
                     help="解密 IPA；给了就把'两份清单都没命中'的名字做字节级核对（慢）")
     ap.add_argument("--show-ok", action="store_true")

@@ -126,6 +126,15 @@ Latest release: [releases/latest](https://github.com/zbzxbg/EeveeSpotifyEvolved/
 
 Full list of credits and licensing notes: [docs/CREDITS.md](docs/CREDITS.md).
 
+## Reverse-engineered data
+
+The class names, flag keys and recorded view trees that the hook targets and layout
+constants refer to live in **[docs/reverse-engineering/](docs/reverse-engineering/)** — text
+only, regenerated from a decrypted Spotify IPA with the scripts in `Tools/eevee-hookfinder/`
+and `Scripts/dump-spotify-symbols.py`. New dumps stay in the local, gitignored
+`.spotify-ipa/` directory; the files that are committed are the small tables a comment can
+point at.
+
 ## Legal
 
 This repository contains derived technical identifiers and the scripts that regenerate them. It contains no Spotify binary, no decrypted `.ipa`, no audio or lyrics files, and no account credentials. Details, and how to request removal: [docs/LEGAL.md](docs/LEGAL.md).
