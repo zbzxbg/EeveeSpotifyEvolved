@@ -109,6 +109,12 @@ jobs:
         run: python3 Scripts/check_deploy_target.py
       - name: Guard — balanced braces / strings (Tests)
         run: python3 Tools/eevee-hookfinder/swift_brace_check.py Tests
+      # The AltStore source is generated from an IPA: every value AltStore
+      # verifies on install (both version strings, size, sha256, and the full
+      # entitlement / privacy list) comes out of the bundle, so the reader is
+      # tested against a synthetic signed Mach-O rather than a real IPA.
+      - name: AltStore source generator
+        run: python3 Tests/AltSource/test.py
 
       - name: Telemetry classification
         run: |
