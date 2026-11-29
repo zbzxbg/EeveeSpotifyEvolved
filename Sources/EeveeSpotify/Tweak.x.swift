@@ -650,7 +650,12 @@ struct EeveeSpotify: Tweak {
         }
 
         let spotifyVersion = Bundle.main.infoDictionary!["CFBundleShortVersionString"] as! String
-        let spotifyBuild = Bundle.main.infoDictionary!["CFBundleVersion"] as? String ?? "?"
+        // Builds handed out through the side-load source carry a build number that
+        // moves with the release (the store needs it to see that an update exists),
+        // and keep the Spotify build it was made from next to it.
+        let spotifyBuild =
+            (Bundle.main.infoDictionary?["EeveeSpotifySpotifyBuild"] as? String)
+            ?? Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "?"
         let iosVersion = UIDevice.current.systemVersion
         let deviceModel = UIDevice.current.model
 

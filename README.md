@@ -90,6 +90,8 @@ A derivative work based on [EeveeSpotifyReincarnated](https://github.com/Sideloa
 
 Get everything from [Releases](https://github.com/zbzxbg/EeveeSpotifyEvolved/releases). Building it yourself — from your own decrypted Spotify IPA (9.2.2 is what releases are tested with), with GitHub Actions or on a Mac — is covered in **[docs/BUILDING.md](docs/BUILDING.md)**.
 
+AltStore and SideStore users can skip the file juggling and add the side-load source instead: <https://zbzxbg.github.io/EeveeSpotifyEvolved-AltSource/>. It carries the same two IPAs and updates the app in place.
+
 > [!IMPORTANT]
 > **Jailbroken users:** the `.deb` depends on `dev.theos.orion`. Add <https://repo.theos.dev/> to your package manager first, otherwise the install fails with an unmet dependency.
 
