@@ -479,7 +479,10 @@ func activatePlaylistSingleCover() {
         )
     }
 
-    // ③ 只读探针。
+    // ③ 只读探针 —— 只在「更详细的日志记录」打开时装：它们回答的是"mosaic 地址长什么样"，
+    // 而真正的改写点在上面那几处 hook，功能不依赖这两支。
+    guard UserDefaults.detailedLogProbes else { return }
+
     let checkSelector = NSSelectorFromString("spt_isMosaicURL")
     if class_getInstanceMethod(NSURL.self, checkSelector) != nil {
         MosaicURLProbeGroup().activate()

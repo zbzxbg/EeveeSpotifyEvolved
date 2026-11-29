@@ -1515,6 +1515,10 @@ extension UserDefaults {
     /// `ViewTreeDumper` / `SpotifyResponsePatcher` 仍读原来的两个键，这里只是把它们
     /// **同一拍写成同一个值**，并给设置页一颗单一开关。
     ///
+    /// 它同时是**只读探针的总闸**（见下面的 `detailedLogProbes`）：标签栏/页头/艺人页的
+    /// 结构转储、图片加载器与 pw 目标类的一次性问答、响应体扫描都在它后面。
+    /// 关着 ⇒ 那些探针不装、不扫、不写。
+    ///
     /// 迁移：新键还没写过时，取旧两键的**或** —— 之前只开了其中一个的用户不会因为合并而丢状态。
     static var detailedLogging: Bool {
         get {
@@ -1528,6 +1532,17 @@ extension UserDefaults {
             container.set(newValue, forKey: dumpViewTreeKey)
             container.set(newValue, forKey: dumpCustomizeBodyKey)
         }
+    }
+
+    /// 「探针」的总闸：`enableLogRecording` **且** `detailedLogging` 同时打开才成立。
+    ///
+    /// 探针都是"问一次就答完"的工具（页头长什么样、标签栏什么层级、图片加载器认不认
+    /// 那几个选择器……）。答案落进代码之后，它留在**日常日志**里就只剩噪声 ——
+    /// 一次 78 秒的正常使用能被打进上千行转储。所以：
+    /// · 日常（只开「启用日志记录」）⇒ 探针一行都不写、树也不走；
+    /// · 排查要看的那些（谁在播、哪条链路取到词、几何算错没有）是**功能日志**，不受这颗影响。
+    static var detailedLogProbes: Bool {
+        enableLogRecording && detailedLogging
     }
 
     // MARK: - 音乐库（改原生）

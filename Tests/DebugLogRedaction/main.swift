@@ -55,6 +55,22 @@ require(
     "region/locale must be redacted, got: \(regionQuery)"
 )
 
+// 出口 IP：GitHub 403 的响应体会原样整段进日志（`[GitHub] ⚠️ … 403 {"message":"API rate
+// limit exceeded for <ip>. …"}`）。那个地址把用户定位到一个网络出口，而"被限流"这件事
+// 不需要具体地址才读得懂 —— 而这条 body 是**导出前脱敏关着**时唯一会漏出去的网络标识。
+let rateLimited = DebugLogSanitizer.sanitize(
+    #"[GitHub] ⚠️ /repos/zbzxbg/x/releases/latest → HTTP 403（280 bytes）{"message":"API rate limit exceeded for 23.132.124.130. (But here's the good news: …)"}"#
+)
+require(!rateLimited.contains("23.132.124.130"), "the egress IP must be masked, got: \(rateLimited)")
+require(
+    rateLimited.contains("API rate limit exceeded"),
+    "masking the IP must not eat the rest of the sentence"
+)
+require(
+    DebugLogSanitizer.sanitize(rateLimited) == rateLimited,
+    "IP masking must be idempotent, got: \(DebugLogSanitizer.sanitize(rateLimited))"
+)
+
 // ── ② 设备 / 账号标识 ───────────────────────────────────────────────────────
 
 let deviceLine = "[TokenCapture] len=427 from "

@@ -146,6 +146,7 @@ enum WordByWordPlaybackControl {
     /// 这份 dump 把候选和它们的位置摊开，一眼就能看出该选哪一个 ——
     /// 之后按"在卡片范围内 / 离卡片最近"来挑即可，不用再猜。
     static func dumpPreviewActionCandidates() {
+        guard UserDefaults.detailedLogProbes else { return }
         guard let window = keyWindow else { return }
         dumpCandidates(
             title: "expand",
@@ -353,6 +354,8 @@ enum WordByWordPlaybackControl {
     // 只在「开启日志记录」打开时输出（`writeDebugLog` 自己受开关控制）。
     // 在全屏壳挂载时调用一次。
     static func dumpControlCandidates() {
+        // 探针：整窗收集 UIControl 再按标签匹配 ⇒ 只在「更详细的日志记录」打开时做。
+        guard UserDefaults.detailedLogProbes else { return }
         guard let window = keyWindow else {
             writeDebugLog("[ShellDump] no key window")
             return

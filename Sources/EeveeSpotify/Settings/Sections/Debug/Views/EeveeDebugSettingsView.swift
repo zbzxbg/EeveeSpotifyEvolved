@@ -4,7 +4,7 @@ import UIKit
 /// 「调试」页：排查/验证型开关 + 只读转储工具（见 `EeveeDebugSettingsViewModel`）。
 ///
 /// 现在的几行都是一次性的排查工具：
-/// · **只读转储**（更详细的日志记录 = 视图树 + customize 响应体）—— 不改任何行为；
+/// · **只读转储**（更详细的日志记录 = 视图树 + customize 响应体 **+ 所有只读探针**）—— 不改任何行为；
 /// · **探针 / 自检 / 类转储** —— 验证完就可以关掉。
 ///
 /// 「开启记录 / 导出 / 清除」不在这一页：它们属于"遇到问题 → 记录 → 导出"的日常路径，
@@ -93,10 +93,12 @@ struct EeveeDebugSettingsView: View {
         }
     }
 
-    /// 「更详细的日志记录」：把**视图树**与**customize 响应体**两条转储合成一颗。
+    /// 「更详细的日志记录」：把**视图树**与**customize 响应体**两条转储合成一颗，
+    /// 同时是**只读探针的总闸**（标签栏/页头/艺人页结构转储、一次性类问答、响应体扫描）。
     ///
     /// 打开 ⇒ 同时写视图树（`ViewTreeDumper`，每 2s 一行）与 customize 响应体
-    /// （`SpotifyResponsePatcher.dumpCustomizeBodyIfEnabled`，只在你需要换种子快照时用）。
+    /// （`SpotifyResponsePatcher.dumpCustomizeBodyIfEnabled`，只在你需要换种子快照时用），
+    /// 并装回那些探针。关上 ⇒ 只开「启用日志记录」时只剩功能事件与失败。
     /// 底下仍是原来的两个键，备份与已设值不受影响（见 `UserDefaults.detailedLogging`）。
     @ViewBuilder private func detailedLoggingSection() -> some View {
         Section {

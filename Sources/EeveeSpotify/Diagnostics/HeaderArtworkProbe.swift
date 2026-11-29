@@ -45,6 +45,10 @@ enum HeaderArtworkProbe {
 
     static func start() {
         guard timer == nil else { return }
+        // 只在「更详细的日志记录」打开时才起这个 2s 定时器 —— 它一次能走到 6 页 / 320 行，
+        // 而问题（页头封面是哪个视图）已经由 `EntityPageHeader` 那一套回答掉了。
+        // 日常（只开「启用日志记录」）它既不该有输出，也不该每 2s 去走一遍窗口。
+        guard UserDefaults.detailedLogProbes else { return }
         let timer = Timer(timeInterval: 2.0, repeats: true) { _ in tick() }
         timer.tolerance = 0.3
         RunLoop.main.add(timer, forMode: .common)

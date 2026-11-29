@@ -93,9 +93,16 @@ enum AudioTapService {
             AudioTapProbe.startTimerIfNeeded()
             disarmCrashGuardAfterSurvival()
             let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
+            // **说清是谁要的**：这一层是三个消费方共用的（探针 / 律动 / 均衡器），只写 "armed"
+            // 会被读成"音频探针被打开了"—— 而最常见的现场恰恰相反（探针关着，均衡器在要数据）。
+            var consumers: [String] = []
+            if AudioTapProbe.isEnabled { consumers.append("audio tap probe") }
+            if AudioReactiveEngine.isWanted { consumers.append("audio reactive engine") }
+            if AudioDSP.isEnabled { consumers.append("AudioDSP") }
             writeDebugLog(
                 "[\(logTag)] armed on Spotify \(version) — AudioUnitSetProperty /"
-                    + " AudioOutputUnitStart, read-only"
+                    + " AudioOutputUnitStart; asked by "
+                    + (consumers.isEmpty ? "nobody" : consumers.joined(separator: " + "))
             )
         }
     }

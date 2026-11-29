@@ -322,7 +322,9 @@ enum SpotifyResponsePatcher {
     }
 
     static func probeHasLyricsKey(url: URL, taskID: Int, data: Data) {
-        guard !data.isEmpty else { return }
+        // 探针：只在「更详细的日志记录」打开时跑 —— 它每块响应都要拼窗检索一次，
+        // 而"`has_lyrics` 从哪个接口下发"这个问题早就有答案了。日常链路里它零动作。
+        guard UserDefaults.detailedLogProbes, !data.isEmpty else { return }
 
         // 两种拼法都扫：字典里的键是 `has_lyrics`，但**线上**未必是蛇形 ——
         // 服务端 JSON / protobuf 都可能用 `hasLyrics`。
@@ -449,7 +451,7 @@ enum SpotifyResponsePatcher {
     private static var _probeHeaderReported = Set<String>()
 
     static func probeLyricsResponseHeaders(url: URL, response: HTTPURLResponse) {
-        guard url.isLyrics else { return }
+        guard UserDefaults.detailedLogProbes, url.isLyrics else { return }
 
         lock.lock()
         let isNew = _probeHeaderReported.insert(url.path).inserted
@@ -499,7 +501,7 @@ enum SpotifyResponsePatcher {
 
     /// 由 `didReceiveResponse` 调用：记下状态码与 Content-Type（同一 path 只报一次）。
     static func probeNPVModuleHeaders(url: URL, response: HTTPURLResponse) {
-        guard isNPVModuleEndpoint(url) else { return }
+        guard UserDefaults.detailedLogProbes, isNPVModuleEndpoint(url) else { return }
 
         lock.lock()
         let isNew = _moduleProbeStatus[url.path] == nil
@@ -519,7 +521,7 @@ enum SpotifyResponsePatcher {
     /// 为什么累积而不是只看第一块：这几个接口的体可能是分块到达的，
     /// 而"过期日期 / 错误状态"这种字符串完全可能跨块。
     static func probeNPVModuleBody(url: URL, taskID: Int, data: Data) {
-        guard isNPVModuleEndpoint(url), !data.isEmpty else { return }
+        guard UserDefaults.detailedLogProbes, isNPVModuleEndpoint(url), !data.isEmpty else { return }
 
         lock.lock()
         var body = _moduleProbeBody[taskID] ?? Data()
@@ -589,7 +591,9 @@ enum SpotifyResponsePatcher {
     private static let preReleaseCarryLength = 16
 
     static func probePreReleaseNeedles(url: URL, taskID: Int, data: Data) {
-        guard !data.isEmpty, data.count <= preReleaseScanLimit else { return }
+        // 扫的是**每一条**响应字节（≤256 KB 逐字节），只在「更详细的日志记录」打开时做。
+        guard UserDefaults.detailedLogProbes,
+              !data.isEmpty, data.count <= preReleaseScanLimit else { return }
 
         lock.lock()
         let carry = _preReleaseCarry[taskID] ?? Data()

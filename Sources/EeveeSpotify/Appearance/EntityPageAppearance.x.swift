@@ -1409,6 +1409,8 @@ enum EntityPageAppearance {
     ///
     /// 一行都没有时会明写"不是 Gradient/Blur 视图"——那就说明那层色是我们自己的 field。
     private static func probePageWash(in page: UIView) {
+        // 只在「更详细的日志记录」打开时才扫这一趟（≤1200 个视图、每页一次）。
+        guard UserDefaults.detailedLogProbes else { return }
         guard washProbePage !== page else { return }
         washProbePage = page
 

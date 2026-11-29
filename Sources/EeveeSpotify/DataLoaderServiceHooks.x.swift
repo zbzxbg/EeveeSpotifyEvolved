@@ -50,7 +50,7 @@ class SPTDataLoaderServiceHook: ClassHook<NSObject>, SpotifySessionDelegate {
             // 起 `prefix=前6字符` 换成轮换序号，URL 只留 scheme+host+path。
             let dotCount = token.filter { $0 == "." }.count
             let shape = "len=\(token.count) dots=\(dotCount) \(SpotifyTokenOrdinal.label(for: token))"
-            writeDebugLog("[TokenCapture] \(shape) from \(DebugLogSanitizer.logSafeURL(task.currentRequest?.url))")
+            logTokenCaptureOnce(shape: shape, from: DebugLogSanitizer.logSafeURL(task.currentRequest?.url))
         }
 
         guard let url = task.currentRequest?.url else {

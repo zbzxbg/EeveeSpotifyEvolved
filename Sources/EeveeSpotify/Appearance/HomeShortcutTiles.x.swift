@@ -398,13 +398,18 @@ enum HomeTileTint {
         return String(format: "#%02X%02X%02X", Int(r * 255), Int(g * 255), Int(b * 255))
     }
 
-    /// 把网格子树打进日志（有界：24 层 / 40 个节点）。这就是"转储到不了那一格"时的替代品。
+    /// 把卡片子树打进日志（有界：24 层 / 40 个节点）。这就是"转储到不了那一格"时的替代品。
     ///
-    /// **每一片网格各报一次**（用对象地址做 key）—— 上一版全局只报第一片，
-    /// 于是"首页一共有几片网格、另外几片长什么样"永远看不到（"小方框没变"时无从下手）。
+    /// **按"形状"去重**（类名 + 尺寸），**不是**按对象地址 —— 钩子是**按卡**触发的，首页一屏
+    /// 就有十几张同尺寸的卡，而它们的子树逐字相同：按对象做 key 会打出十几份一样的转储
+    /// （一次 16 张卡 ≈ 490 行，占掉整份日常日志的四分之一）。同一种形状报一次，
+    /// 已经足够回答"这一格长什么样"；首页出现**另一种**卡片（比如方形卡）时它会再报一次。
+    ///
+    /// 只在「更详细的日志记录」打开时才有输出（`detailedLogProbes`）。
     private static func logStructureOnce(_ grid: UIView) {
-        guard logged.count < 40 else { return }
-        guard logged.insert("structure-\(ObjectIdentifier(grid))").inserted else { return }
+        guard UserDefaults.detailedLogProbes else { return }
+        guard logged.count < 8 else { return }
+        guard logged.insert("structure-\(shape(grid))").inserted else { return }
 
         var lines: [String] = []
         var queue: [(view: UIView, depth: Int)] = [(grid, 0)]

@@ -40,7 +40,7 @@ enum QueueModelProbe {
     /// 每拍可调；只跑一次（播放器还没就绪时下一拍再试）。
     @MainActor
     static func probePlayerIfNeeded() {
-        guard !didProbePlayer, UserDefaults.enableLogRecording else { return }
+        guard !didProbePlayer, UserDefaults.detailedLogProbes else { return }
         guard let player = statefulPlayer else { return }
         didProbePlayer = true
         ClassDumper.dump("statefulPlayer", player)

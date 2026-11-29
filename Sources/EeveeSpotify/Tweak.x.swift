@@ -35,12 +35,34 @@ private var logFileHandle: FileHandle?
 /// 句柄打不开（容器不可写之类）就不要每行重试。
 private var logFileHandleUnavailable = false
 
-private func appendLogFile(_ message: String) {
-    let timestamp = Date().description
-    let logMessage = "[\(timestamp)] \(message)\n"
-    guard let data = logMessage.data(using: .utf8) else { return }
+/// 时间戳的格式化器，**只在 `logWriteQueue` 上碰**（那条队列是串行的，不需要另加锁）。
+///
+/// 时区取**设备当前时区**：日志是给人对着手机上的时间读的，偏移就写在行尾
+/// （`… 07:03:28 +0800`），换设备/换时区再读也不用脑筋换算。
+/// `Date.description` 那样写死 UTC 的话，东八区的早上七点会写成前一晚的二十三点，
+/// "几点出的问题"每次都要两边对一遍。
+/// 每次取时都重设一次时区：用户改了系统时区不必重启 App 才跟上。
+private var logTimestampFormatter: DateFormatter?
 
+/// 只在 `logWriteQueue` 上调用。
+private func logTimestamp(_ date: Date) -> String {
+    if let formatter = logTimestampFormatter {
+        formatter.timeZone = TimeZone.current
+        return formatter.string(from: date)
+    }
+    let formatter = DateFormatter()
+    formatter.locale = Locale(identifier: "en_US_POSIX")
+    formatter.dateFormat = "yyyy-MM-dd HH:mm:ss Z"
+    formatter.timeZone = TimeZone.current
+    logTimestampFormatter = formatter
+    return formatter.string(from: date)
+}
+
+private func appendLogFile(_ message: String) {
     logWriteQueue.sync {
+        let timestamp = logTimestamp(Date())
+        let logMessage = "[\(timestamp)] \(message)\n"
+        guard let data = logMessage.data(using: .utf8) else { return }
         debugLogFileHandle()?.write(data)
     }
 }
@@ -94,6 +116,23 @@ func writeErrorLog(_ message: String) {
     let safe = DebugLogSanitizer.sanitize(message)
     eeveeLogger.error("\(safe, privacy: .public)")
     appendLogFile("[ERROR] \(safe)")
+}
+
+/// 令牌捕获的日志节流：**同一种形状只报一次**。
+///
+/// 「每个带 Bearer 的响应都打一行」在真实使用里约一秒一条 —— 一次 78 秒的会话能刷近百行，
+/// 而它要回答的问题只有一个："令牌抓到了没有、形状对不对"。形状（长度 / 段数 / 轮换序号）
+/// 变了才是新信息：第一次见到这个形状时，连同来源 URL 一起记下来。
+private let tokenCaptureLogLock = NSLock()
+private var tokenCaptureLoggedShapes = Set<String>()
+
+func logTokenCaptureOnce(shape: String, from safeURL: @autoclosure () -> String) {
+    guard UserDefaults.enableLogRecording else { return }
+    tokenCaptureLogLock.lock()
+    let isNew = tokenCaptureLoggedShapes.insert(shape).inserted
+    tokenCaptureLogLock.unlock()
+    guard isNew else { return }
+    writeDebugLog("[TokenCapture] \(shape) from \(safeURL())")
 }
 
 /// `NSLog` 版日志：同样过一遍脱敏。
@@ -348,12 +387,25 @@ struct EeveeSpotify: Tweak {
     static func handleError(_ error: OrionHookError) {
         let description = error.description
         NSLog("[EeveeSpotify][OrionError] Hook activation failed (non-fatal): %@", description)
-        writeDebugLog("[ORION ERROR] \(description)")
+        // 进**错误级**而不是 debug：一条 hook 装不上 = 那个功能在这一版上就是静的，
+        // 它必须是读日志时能一眼筛出来的东西（`[ERROR]` 前缀 + 统一日志的 `.error` 级）。
+        writeErrorLog("[ORION ERROR] \(description)")
         eeveeBreadcrumb("Orion hook activation failed (continuing): \(description)")
         // Deliberately NOT calling handleErrorDefault(error) here - that is what fatalErrors.
     }
 
     init() {
+        // **会话的第一行就写在这里。** 日志文件是跨进程 append 的，而真正那句
+        // `=== EeveeSpotify … starting ===` 要等所有 hook 装完才打（后面还跟着一串
+        // `[INIT]` 状态）—— 于是它前面那几百行属于哪一次启动，读日志的人只能猜。
+        // 这一行给的是**边界 + PID**：同一个文件里 PID 变了 = App 重启过；
+        // PID 相同但出现两次 = 同一进程里重入（Orion 重初始化）。
+        writeDebugLog(
+            "=== session pid \(ProcessInfo.processInfo.processIdentifier)"
+                + " · EeveeSpotify \(EeveeSpotify.version)"
+                + " · Spotify \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?")"
+                + " · iOS \(UIDevice.current.systemVersion) ==="
+        )
         eeveeBreadcrumb("Tweak init() entered")
         // Reset per-launch bootstrap state; this MUST NOT persist across restarts.
         // Otherwise Spotify can get stuck on splash because bootstrap is cancelled.

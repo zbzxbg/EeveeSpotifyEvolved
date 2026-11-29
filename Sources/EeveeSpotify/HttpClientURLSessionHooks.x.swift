@@ -25,7 +25,7 @@ class HttpClientURLSessionHook: ClassHook<NSObject>, SpotifySessionDelegate {
             // ② 整条 URL 只留 scheme+host+path：query 里带着歌单/曲目/时区
             let dotCount = token.filter { $0 == "." }.count
             let shape = "len=\(token.count) dots=\(dotCount) \(SpotifyTokenOrdinal.label(for: token))"
-            writeDebugLog("[TokenCapture] \(shape) from \(DebugLogSanitizer.logSafeURL(task.currentRequest?.url))")
+            logTokenCaptureOnce(shape: shape, from: DebugLogSanitizer.logSafeURL(task.currentRequest?.url))
         }
 
         guard let url = task.currentRequest?.url else {

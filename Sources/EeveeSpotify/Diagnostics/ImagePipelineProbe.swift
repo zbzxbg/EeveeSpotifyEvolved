@@ -57,7 +57,11 @@ enum ImagePipelineProbe {
     ]
 
     /// 跑一次，把"谁在、认哪些选择器"打进日志。**只报一次**（启动时调用）。
+    ///
+    /// 只在「更详细的日志记录」打开时才跑（`detailedLogProbes`）—— 问题已经有答案
+    /// （单封面走的是 URL 改写，见 `PlaylistSingleCover`），只开「启用日志记录」时它只是噪声。
     static func probeOnce() {
+        guard UserDefaults.detailedLogProbes else { return }
         var present = 0
 
         for name in classCandidates {

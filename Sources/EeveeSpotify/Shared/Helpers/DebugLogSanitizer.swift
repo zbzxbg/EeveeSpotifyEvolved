@@ -91,6 +91,12 @@ enum DebugLogSanitizer {
         // ⚠️ `enablePassiveProductStateLog` 默认为 true，所以 `country=…` 是**默认就会
         // 进系统统一日志**的，这条不能只放在导出层。
         ("(?i)(\\b(?:country|region|locale|timezone)=)[^&\\s,;|]*", "$1<redacted>"),
+
+        // 7. 出口 IP。GitHub 403 的响应体会原样进日志：
+        // `[GitHub] ⚠️ … 403 {"message":"API rate limit exceeded for 23.132.124.130. …"}`
+        // —— 那个地址把用户定位到一个网络出口，而"被限流"这件事不需要具体地址才读得懂。
+        // 只吃这一种说法：服务端下发的 dealer / CDN 地址照旧保留，那些是排查判据。
+        ("(?i)(rate limit exceeded for\\s+)[0-9]{1,3}(?:\\.[0-9]{1,3}){3}", "$1<ip>"),
     ]
 
     /// 预编译结果。`static let` 由 Swift 保证只初始化一次（`dispatch_once` 语义），

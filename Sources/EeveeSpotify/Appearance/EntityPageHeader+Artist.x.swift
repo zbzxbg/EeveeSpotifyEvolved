@@ -500,6 +500,9 @@ extension EntityPageHeaderManager {
     /// 每页最多 10 次、0.8s 节流、内容没变不重复。最新发行那一段时，
     /// 不用开转储视图树。
     static func probeArtistPageSections(in page: UIView) {
+        // 只在「更详细的日志记录」打开时才走这一趟：它要从页面根往下扫 ≤2000 个视图，
+        // 每个 cell 再各扫 40 + 120 个（0.8s 节流、每页 ≤10 次）。日常零动作。
+        guard UserDefaults.detailedLogProbes else { return }
         if artistProbePage !== page {
             artistProbePage = page
             artistProbeReports = 0
@@ -821,6 +824,7 @@ extension EntityPageHeaderManager {
     /// （SwiftUI 宿主 / 自绘都见过），状态也可能既不在 `isSelected` 也不在无障碍特征上。
     /// 这一行日志一次性把"类名 / id / label / value / 文字 / 选中特征"全列出来。
     static func probeFollowSubtree(_ follow: UIView?) {
+        guard UserDefaults.detailedLogProbes else { return }
         guard !didProbeFollow, let follow else { return }
         didProbeFollow = true
 

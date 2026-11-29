@@ -59,6 +59,29 @@ final class LockScreenLyricsController {
     /// 定时器还没跑到 —— 不比对就会把上一首的歌词装到新歌上。
     private var preparedTrackKey = ""
 
+    // MARK: - 每首歌一行的编码汇总
+    //
+    // 逐行打日志（encoding / encoded / reused / asked / installing…）在真机上是一首歌
+    // 两三百行 —— 按一次 78 秒的日常使用统计，光锁屏这一路就能占掉一成多的行数，而它每天都会跑。
+    // 这些量按**歌**累起来、切歌时打一行：编码条数 / 复用 / 失败 / 系统来要的节奏 /
+    // 编码耗时的均值与最大值全都还在（"慢在重排还是慢在编码"照样读得出来），只是不再逐行刷。
+    private struct ClipTally {
+        var encoded = 0
+        var reused = 0
+        var failed = 0
+        var videoAsked = 0
+        var previewAsked = 0
+        var installs = 0
+        var encodeTotal: Double = 0
+        var encodeMax: Double = 0
+
+        var isEmpty: Bool {
+            encoded + reused + failed + videoAsked + previewAsked + installs == 0
+        }
+    }
+
+    private var clipTally = ClipTally()
+
     private let previews = NSCache<NSString, UIImage>()
     private struct ClipTask {
         let token: UUID
@@ -510,6 +533,7 @@ final class LockScreenLyricsController {
         lock.unlock()
 
         if isNewTrack {
+            flushClipTally()
             previews.removeAllObjects()
             LockScreenLyrics.trimCache(keeping: key)
             writeDebugLog("[\(LockScreenLyrics.logTag)] track \"\(title)\"")
@@ -978,12 +1002,19 @@ final class LockScreenLyricsController {
         preparedTrackKey = trackKey
         lock.unlock()
 
-        writeDebugLog(
-            "[\(LockScreenLyrics.logTag)] line \(location.index)\(location.resting ? " (resting)" : "")"
-                + " — installing \(prepared.count) artwork key(s)"
-                + (frozen ? " (frozen)" : "")
-                + (texts.companion == nil ? "" : " (duet pair)")
-        )
+        // 每一行都会装一次 artwork ⇒ 逐行版本只在「更详细的日志记录」里打；
+        // 日常日志由 `flushClipTally()` 的 `N line(s) installed` 带走计数。
+        tallyClip { $0.installs += 1 }
+        if UserDefaults.detailedLogProbes {
+            writeDebugLog(
+                "[\(LockScreenLyrics.logTag)] line \(location.index)\(location.resting ? " (resting)" : "")"
+                    + " — installing \(prepared.count) artwork key(s)"
+                    + (frozen ? " (frozen)" : "")
+                    + (texts.companion == nil ? "" : " (duet pair)")
+                    + " frames=\(texts.karaoke.count) pos=\(playbackSnapshot()?.positionMs ?? -1)ms"
+                    + " rate=\(playbackSnapshot()?.rate ?? -1)"
+            )
+        }
         LockScreenArtworkInjector.republishForLockScreen()
         prewarmNextLine(
             token: token,
@@ -1113,13 +1144,17 @@ final class LockScreenLyricsController {
                 }
                 // 系统来取预览图。这一行是"它到底按 ID 重新取了几次"的唯一证据：
                 // 是否要给每行切片（Canvas 叠词那条路）取决于这个节奏。
+                // 逐行版本只在「更详细的日志记录」里打，日常只累进每首歌的汇总。
                 let cached = self.previewImage(for: artworkID)
-                writeDebugLog(
-                    "[\(LockScreenLyrics.logTag)] still asked — line \(location.index)"
-                        + "\(location.resting ? "r" : "") \(aspect.rawValue)"
-                        + " \(Int(wanted.width))x\(Int(wanted.height))"
-                        + (cached == nil ? " cold" : " warm")
-                )
+                self.tallyClip { $0.previewAsked += 1 }
+                if UserDefaults.detailedLogProbes {
+                    writeDebugLog(
+                        "[\(LockScreenLyrics.logTag)] still asked — line \(location.index)"
+                            + "\(location.resting ? "r" : "") \(aspect.rawValue)"
+                            + " \(Int(wanted.width))x\(Int(wanted.height))"
+                            + (cached == nil ? " cold" : " warm")
+                    )
+                }
                 if let ready = cached {
                     completion(ArtworkImageScaling.fill(ready, to: wanted))
                     return
@@ -1155,10 +1190,13 @@ final class LockScreenLyricsController {
                     completion(nil)
                     return
                 }
-                writeDebugLog(
-                    "[\(LockScreenLyrics.logTag)] video asked — line \(location.index)"
-                        + "\(location.resting ? "r" : "") \(aspect.rawValue)"
-                )
+                self.tallyClip { $0.videoAsked += 1 }
+                if UserDefaults.detailedLogProbes {
+                    writeDebugLog(
+                        "[\(LockScreenLyrics.logTag)] video asked — line \(location.index)"
+                            + "\(location.resting ? "r" : "") \(aspect.rawValue)"
+                    )
+                }
                 Task { [weak self] in
                     guard let self else {
                         completion(nil)
@@ -1382,18 +1420,24 @@ final class LockScreenLyricsController {
         // missed between an optimistic file check and the single-flight lookup.
         if FileManager.default.fileExists(atPath: file.path) {
             lock.unlock()
-            writeDebugLog(
-                "[\(LockScreenLyrics.logTag)] clip reused — \(file.lastPathComponent)"
-            )
+            tallyClip { $0.reused += 1 }
+            if UserDefaults.detailedLogProbes {
+                writeDebugLog(
+                    "[\(LockScreenLyrics.logTag)] clip reused — \(file.lastPathComponent)"
+                )
+            }
             return file
         }
         let token = UUID()
         let size = LyricClipRenderer.clipSize(for: aspect)
         // 编码一条要多久、每段名义时长是多少 —— 决定"按行切片"能不能对得上时间轴。
-        writeDebugLog(
-            "[\(LockScreenLyrics.logTag)] clip encoding — line \(lineIndex)"
-                + "\(resting ? "r" : "") \(aspect.rawValue) \(String(format: "%.1f", seconds))s"
-        )
+        // 逐行的版本只在「更详细的日志记录」里打，日常日志由 `flushClipTally()` 每首歌汇总一行。
+        if UserDefaults.detailedLogProbes {
+            writeDebugLog(
+                "[\(LockScreenLyrics.logTag)] clip encoding — line \(lineIndex)"
+                    + "\(resting ? "r" : "") \(aspect.rawValue) \(String(format: "%.1f", seconds))s"
+            )
+        }
         let task = Task<URL?, Never> {
             let encodeStarted = Date()
             do {
@@ -1422,17 +1466,28 @@ final class LockScreenLyricsController {
                 )
                 // 编码耗时是"系统要视频 → 真正能播"之间那段延迟的唯一证据，
                 // 也是判断"逐词慢半拍"到底慢在重排还是慢在编码的依据。
-                writeDebugLog(
-                    "[\(LockScreenLyrics.logTag)] clip encoded — line \(lineIndex)"
-                        + "\(resting ? "r" : "") \(aspect.rawValue)"
-                        + " \(karaoke.count) frame(s) in"
-                        + " \(String(format: "%.2f", Date().timeIntervalSince(encodeStarted)))s"
-                )
+                // 逐行版本只在「更详细的日志记录」里打；日常日志由每首歌一行的汇总带走
+                // 同样的信息（条数 + 均值 + 最大值）。
+                let elapsed = Date().timeIntervalSince(encodeStarted)
+                tallyClip {
+                    $0.encoded += 1
+                    $0.encodeTotal += elapsed
+                    $0.encodeMax = max($0.encodeMax, elapsed)
+                }
+                if UserDefaults.detailedLogProbes {
+                    writeDebugLog(
+                        "[\(LockScreenLyrics.logTag)] clip encoded — line \(lineIndex)"
+                            + "\(resting ? "r" : "") \(aspect.rawValue)"
+                            + " \(karaoke.count) frame(s) in"
+                            + " \(String(format: "%.2f", elapsed))s"
+                    )
+                }
                 return file
             } catch is CancellationError {
                 return nil
             } catch {
-                writeDebugLog(
+                tallyClip { $0.failed += 1 }
+                writeErrorLog(
                     "[\(LockScreenLyrics.logTag)] clip failed — \(error.localizedDescription)"
                 )
                 return nil
@@ -1506,6 +1561,34 @@ final class LockScreenLyricsController {
         }
     }
 
+    // MARK: - 编码汇总：记与打
+
+    private func tallyClip(_ change: (inout ClipTally) -> Void) {
+        lock.lock()
+        change(&clipTally)
+        lock.unlock()
+    }
+
+    /// 切歌 / 停用时把这一首的编码汇总打出来。**一次都没发生过就什么都不打** ——
+    /// 一句词都没取到的歌不该平白多出这一行。
+    private func flushClipTally() {
+        lock.lock()
+        let tally = clipTally
+        clipTally = ClipTally()
+        lock.unlock()
+        guard !tally.isEmpty else { return }
+
+        let average = tally.encoded > 0 ? tally.encodeTotal / Double(tally.encoded) : 0
+        writeDebugLog(
+            "[\(LockScreenLyrics.logTag)] clips — \(tally.encoded) encoded,"
+                + " \(tally.reused) reused, \(tally.failed) failed,"
+                + " \(tally.installs) line(s) installed;"
+                + " system asked \(tally.videoAsked) video / \(tally.previewAsked) preview;"
+                + " encode avg \(String(format: "%.2f", average))s"
+                + " max \(String(format: "%.2f", tally.encodeMax))s"
+        )
+    }
+
     private func previewImage(for artworkID: String) -> UIImage? {
         previews.object(forKey: artworkID as NSString)
     }
@@ -1536,6 +1619,7 @@ final class LockScreenLyricsController {
         generation &+= 1
         lock.unlock()
 
+        flushClipTally()
         previews.removeAllObjects()
     }
 

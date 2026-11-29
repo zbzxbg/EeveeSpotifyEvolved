@@ -57,9 +57,10 @@ enum TabBarGlassProbe {
     @MainActor
     static func dumpOnce(_ bar: UIView) {
         guard !didDump else { return }
-        // 「启用日志记录」关着的时候**连树都不走** —— 探针只为排障存在，不产生任何界面效果。
-        // （这也是"关掉日志 = 只剩功能、没有额外开销"的一部分。）
-        guard UserDefaults.enableLogRecording else { return }
+        // 「启用日志记录」+「更详细的日志记录」都开着才走树。探针只为排障存在、不产生任何
+        // 界面效果，而它一次能打近百行（一条 4 层的标签栏树 + 四颗标签的选中信号）——
+        // 日常（只开「启用日志记录」）没有它的位置。
+        guard UserDefaults.detailedLogProbes else { return }
         didDump = true
 
         writeDebugLog("[TabBarDump] ---- tab bar internal structure begin (bar \(Int(bar.bounds.width))x\(Int(bar.bounds.height))) ----")

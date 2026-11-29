@@ -57,7 +57,11 @@ enum ProbePack {
     ]
 
     /// 每次启动跑一次。**只打日志，什么都不要改**。
+    ///
+    /// 只在「更详细的日志记录」打开时才跑（`detailedLogProbes`）：它是"这一版还搬不搬得动
+    /// pw 那些类"的一次性问答，答案已经在代码里，日常日志不需要它。
     static func runOnce() {
+        guard UserDefaults.detailedLogProbes else { return }
         writeDebugLog("[\(logTag)] \(marker) - running the one-shot probe")
 
         report(pwPlayerTargets, label: "pw player-page targets")

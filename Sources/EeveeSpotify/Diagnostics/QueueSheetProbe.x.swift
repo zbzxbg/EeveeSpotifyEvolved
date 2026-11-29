@@ -46,6 +46,10 @@ class QueueViewControllerProbeHook: ClassHook<UIViewController> {
 }
 
 func activateQueueSheetProbe() {
+    // 这一整条只服务于「转储视图树」⇒ 只在「更详细的日志记录」打开时装。
+    // 日常（只开「启用日志记录」）它没有可做的事（连登记都不需要），所以连 hook 都不装。
+    guard UserDefaults.detailedLogProbes else { return }
+
     if NSClassFromString(QueueViewControllerProbeHook.targetName) != nil {
         QueueSheetProbeGroup().activate()
         writeDebugLog("[QueueProbe] armed on \(QueueViewControllerProbeHook.targetName)")
