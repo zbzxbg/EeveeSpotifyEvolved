@@ -135,7 +135,7 @@ static void writeDebugLog(NSString *message) {
 // 而 Auto Layout 那类崩溃（"Unable to activate constraint ... no common ancestor"）
 // 结论全在 reason 里，光看崩溃报告的调用栈只能知道"在激活约束时挂了"。
 // 这里在 abort 之前把 name / reason / 抛出处的调用栈写进调试日志（同时进系统日志），
-// 下次崩溃就能从导出的日志里看到原因。
+// 下次崩溃时导出调试日志即可看到原因。
 static void EeveeUncaughtExceptionHandler(NSException *exception) {
     NSString *name = exception.name ?: @"NSException";
     NSString *reason = exception.reason ?: @"(no reason)";

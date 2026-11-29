@@ -20,10 +20,10 @@ import Foundation
 /// Foundation、跑在取词解析层，没有分词上下文，硬读会把多音字读错（`温` 在 `体温` 里是
 /// `on`）。加上"组数必须等于词数"不能删组，清空是唯一选择。
 ///
-/// ⚠️ 假名表**不再有第二份**：2026-11-08 起统一在 `JapaneseKanaRomanization.swift`
+/// ⚠️ 假名表只有一份：统一在 `JapaneseKanaRomanization.swift`
 /// （`japaneseKanaMap` / `japaneseKanaCombos` / `japaneseKanaRomaji`）。本文件只传一个
-/// `unmapped: .drop` 的策略 —— 以前这里抄了一份表、注释写着"两处必须同步"，
-/// 那正是"官方那行对、本地那行错"的来源。`Tests/KuGouRomaji` 现在连同那个文件一起编。
+/// `unmapped: .drop` 的策略 —— 拆成两份时"官方那行对、本地那行错"就是这样来的。
+/// `Tests/KuGouRomaji` 连同那个文件一起编。
 enum JapaneseRomajiRepair {
 
     // MARK: - 对外

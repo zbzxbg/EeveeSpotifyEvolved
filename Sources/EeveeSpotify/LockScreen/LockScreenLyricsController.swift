@@ -393,7 +393,7 @@ final class LockScreenLyricsController {
         }
 
         // 锁屏之后定时器可能被系统合并/推迟。真的被压住过就记一行（最多五次），
-        // 否则"歌词半拍不跟"在日志里没有任何痕迹。
+        // 否则"歌词半拍不跟"没有任何痕迹。
         let now = CFAbsoluteTimeGetCurrent()
         if lastTickAt > 0, now - lastTickAt > 2, lateTickLogs < 5 {
             lateTickLogs += 1

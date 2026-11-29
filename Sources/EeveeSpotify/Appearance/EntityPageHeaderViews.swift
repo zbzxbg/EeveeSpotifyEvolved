@@ -74,7 +74,7 @@ final class EntityPageHeaderButton: UIControl {
 
     /// 这一颗的状态**读不出来**，点一下之后自己记住开 / 关。
     ///
-    /// shuffle 就是这种：日志里点完仍是 `isSelected=false selectedTrait=false`，
+    /// shuffle 就是这种：点完 `isSelected` / `selectedTrait` 都还是 false，
     /// 但播放时确实按随机走了 —— 它靠**字形变绿**表示开启，而那个信号拿不到。
     /// 不自己记的话，按钮永远不变色，用户会以为"点了没反应"。
     var optimisticallyToggles = false
@@ -199,7 +199,7 @@ final class EntityPageHeaderButton: UIControl {
         if let target {
             if scrollsSourceIntoView { scrolled = eeveeScrollIntoView(target) }
 
-            // **随机那颗和 `⋯` 是同一族控件**（日志里是 `EncoreButton[UIControl]`）：
+            // **随机那颗和 `⋯` 是同一族控件**（运行时类是 `EncoreButton[UIControl]`）：
             // 动作走 `UIAction` 或自绘触摸，`allTargets` 是空的 ⇒ `eeveeFire` 的 ① 档
             // （send target/action）永远跳过、② 档又没有手势可找，结果就是"点不动"。
             // 上游能点，是因为它走的是控件自己的交互；`eeveeActivate` 的第 ③ 档

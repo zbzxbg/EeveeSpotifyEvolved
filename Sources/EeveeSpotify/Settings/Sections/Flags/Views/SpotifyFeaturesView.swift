@@ -61,7 +61,7 @@ struct SpotifyFeaturesSettingsView: View {
     /// 一行：标题 + 当前档位。点一下弹三档菜单。
     ///
     /// 不渲染 flag 键名（`scope.name`）：它对用户不是可读信息，长 scope 还会把标题挤成两行；
-    /// 排查时看日志里的 `[Flags]` 行更准。
+    /// 排查时看 `[Flags]` 打头的调试日志行更准。
     private func row(_ feature: SpotifyFeatureFlag) -> some View {
         Menu {
             Button {

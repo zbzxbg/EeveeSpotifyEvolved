@@ -1528,11 +1528,9 @@ class NeteaseLyricsRepository: LyricsRepository {
         // 存进 `officialRomanizedLines` 当"原文上方那一行"。
         // 未命中上述条件时保持原文 + .canBeRomanized，交给显示层本地转换。
         //
-        // ⚠️ 这里曾经有一个「修改 NetEase 日语罗马字展示方式」的开关（`preferLocalRomaji`），
-        // 打开时不存官方那份、全交给本地转换。2026-11-08 整体删除：官方 `romalrc` 是
-        // **人工整理的行级罗马字**，本地那条 CFS 管线在汉字读音上比它差，开关的默认值
-        // 本来就是"用官方" ⇒ 它只是个能被误按成降级的空壳。键与 l10n 一起摘掉。
-        // 旧设备上残留的 `ngzhwm_neteaseRomajiLocal` 不再被读、也不会被清（留着无害）。
+        // 官方 `romalrc` 是**人工整理的行级罗马字**，本地那条 CFS 管线在汉字读音上比它差，
+        // 所以存官方那份当"原文上方那一行"；旧设备上残留的 `ngzhwm_neteaseRomajiLocal`
+        // 不再被读、也不会被清（留着无害）。
 
         // 逐字歌词（preferWordByWord 且拿到 yrc）时跳过官方罗马音 + 本地兜底：
         // 这两步会把 yrc 的 words 词级时间轴丢掉、且产出小写罗马字；

@@ -84,9 +84,9 @@ enum CanvasArtworkSource {
 /// ④ 回退店面再来一次 ①。
 /// 单曲（`- Single`）通常没有动态封面，只有正式专辑才有 —— 拿不到就返回空。
 ///
-/// ⚠️ ③ 曾经排在 ② 前面，而且只比专辑名、完全不看艺人 —— 结果是 `REVIVE`
-/// （NXRTHSTXR）放上了 IVE《REVIVE+》的动态封面（2026-11-27）。宽松匹配宁可返回空，
-/// 也不能把别人的封面放上锁屏。
+/// ③ 只比专辑名、完全不看艺人时，同名专辑会串台：`revive` 被 `revive+` 包含，
+/// 就会把《REVIVE+》的封面放到《REVIVE》上。宽松匹配宁可返回空，也不能把别人的
+/// 封面放上锁屏。
 enum AppleMusicArtworkSource {
 
     private static let apiBase = "https://amp-api.music.apple.com"
@@ -310,8 +310,7 @@ enum AppleMusicArtworkSource {
                     continue
                 }
             } else {
-                // 宽松那条没有艺人维度，同名专辑就会串台（IVE《REVIVE+》被认成
-                // NXRTHSTXR《REVIVE》的专辑，2026-11-27 实测），所以三道都要过：
+                // 宽松那条没有艺人维度，同名专辑就会串台，所以三道都要过：
                 // ① 专辑名**相等**（不是包含，`REVIVE+` ≠ `REVIVE`）；
                 // ② 艺人至少有一个词相同；
                 // ③ 专辑里真有同名、同时长的曲目。

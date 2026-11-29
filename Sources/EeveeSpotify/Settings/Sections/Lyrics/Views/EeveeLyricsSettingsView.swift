@@ -31,11 +31,6 @@ struct EeveeLyricsSettingsView: View {
             // 从本页拆出去成了独立页（`EeveeLyricsOffsetSettingsView`，起
             // 对所有源生效），入口在根设置页「播放与歌词」组里，与「歌词 / 听歌页 /
             // 补丁」那些并排。
-            //
-            // 这里原来还有一个「修改 NetEase 日语罗马字展示方式」的开关
-            // （`neteaseRomajiLocalSection`），只对 NetEase / 自动优选显示。
-            // 2026-11-08 整体删除：默认值本来就是"用官方 romalrc"，开关只会把
-            // 更好的官方罗马字换成更差的本地转换 ⇒ 空壳。键与 l10n 一并摘掉。
             
             if viewModel.lyricsSource != .notReplaced {
                 // 译文行的开关放在通用区最前面：它对**所有源**生效

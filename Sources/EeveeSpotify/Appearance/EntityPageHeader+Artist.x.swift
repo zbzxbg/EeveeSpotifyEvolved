@@ -491,7 +491,7 @@ extension EntityPageHeaderManager {
                 + ", followSignals \(eeveeOnSignals(follow))"
         )
 
-        // 日志里带上「最新发行 / 艺人之选」的区块 id。
+        // 把「最新发行 / 艺人之选」区块的 id 打进调试日志。
         probeArtistPageSections(in: page)
     }
 

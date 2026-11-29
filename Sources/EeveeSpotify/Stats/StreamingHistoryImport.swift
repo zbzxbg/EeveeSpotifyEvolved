@@ -862,7 +862,7 @@ enum StreamingHistoryValue {
 
 enum StreamingHistoryTimestamp {
 
-    /// 解析 `2020-01-01T12:34:56Z`（扩展格式）与 `2020-01-01 12:34`（旧格式，UTC）。
+    /// 解析 `yyyy-MM-ddTHH:mm:ssZ`（扩展格式）与 `yyyy-MM-dd HH:mm`（旧格式，UTC）。
     ///
     /// 不用 `ISO8601DateFormatter` / `DateFormatter`：前者每次建实例都很贵（一次导入要建
     /// 几十万条），后者受 locale 影响。这里只面对

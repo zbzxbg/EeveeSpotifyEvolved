@@ -25,7 +25,7 @@ enum AnimatedArtworkCache {
     /// 动起来"，谁先拿到就用谁，没必要各存一份。
     ///
     /// `v2`：key 里带一个 schema 版本。上一版"只按专辑名"的宽松匹配会把同名专辑的动态
-    /// 封面缓存到这首歌名下（IVE《REVIVE+》被配给 NXRTHSTXR《REVIVE》，2026-11-27），
+    /// 封面缓存到这首歌名下（`REVIVE+` 的封面被配给 `REVIVE`），
     /// 不改 key 的话那批错片会一直命中缓存，改了匹配逻辑也换不掉。
     static func key(
         title: String,

@@ -989,9 +989,6 @@ struct AppleMusicLyricsPage: View {
     ///
     /// 名字来自 TTML 的 `<ttm:name>`。AMLL 里不少文件只声明 `v1` / `v2` 而不给名字；
     /// 那种情况下 `displayName` 就是 id，画出来只会多一行 "v1"，所以这里把它挡掉。
-    ///
-    /// 以前还要求「对唱布局」开关开着；那颗开关已经删掉（见 `NgzhwmSettingsViewModel`
-    /// 顶部那段墓碑），现在有对唱数据就显示。
     private var showsDuetAgentNames: Bool {
         guard LyricVocalistsType.resolve(in: lines) == .duet else { return false }
         return lines.contains { line in
