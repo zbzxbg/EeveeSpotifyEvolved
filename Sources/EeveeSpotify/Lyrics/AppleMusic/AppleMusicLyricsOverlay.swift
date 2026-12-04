@@ -387,7 +387,19 @@ final class AppleMusicLyricsOverlayHost {
         clock.submit(seconds: ms / 1000)
         // 自绘壳的进度条 / 时间 / 播放键状态也走同一个时钟。
         projection.refresh()
+        // 人声消除那颗键的状态只在"换歌"时重读一次。
+        //
+        // 不放进每帧：找控件要遍历整个窗口的视图树。切歌之后 Spotify 会重建那颗
+        // 按钮（掩码按曲不同，能不能用也不同），所以这里跟曲目 id 走。
+        let liveId = liveTrackId()
+        if !liveId.isEmpty, lastVocalRemovalTrackId != liveId {
+            lastVocalRemovalTrackId = liveId
+            LyricsVocalRemovalState.shared.refresh()
+        }
     }
+
+    /// 上次读人声消除状态时是哪首歌。与 `liveTrackId()` 同源。
+    private var lastVocalRemovalTrackId: String = ""
 
     /// 逐行打印时间戳与文本，**只在 rebuild 时各打一次**。
     ///

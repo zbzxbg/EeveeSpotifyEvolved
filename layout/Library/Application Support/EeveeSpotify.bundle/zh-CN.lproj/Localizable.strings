@@ -801,3 +801,8 @@ speed_pitch_reset = "恢复默认";
 speed_pitch_speed_footer = "立即生效；速度和音高都不保存，重启 Spotify 后回到 1×。";
 speed_pitch_speed_unavailable = "开始播放后即可调整。";
 speed_pitch_done = "完成";
+
+/* MARK: 人声消除（Spotify 自带的那条 karaoke 链路） */
+
+lyrics_vocal_removal_off = "消除人声";
+lyrics_vocal_removal_on = "已消除人声";

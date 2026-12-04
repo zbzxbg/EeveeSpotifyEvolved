@@ -818,3 +818,8 @@ speed_pitch_reset = "Back to normal";
 speed_pitch_speed_footer = "Applies at once. Neither value survives a restart.";
 speed_pitch_speed_unavailable = "Adjustable once playback starts.";
 speed_pitch_done = "Done";
+
+/* MARK: Vocal removal (Spotify's own karaoke chain) */
+
+lyrics_vocal_removal_off = "Remove vocals";
+lyrics_vocal_removal_on = "Vocals removed";

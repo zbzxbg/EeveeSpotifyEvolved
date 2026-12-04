@@ -684,6 +684,9 @@ struct AppleMusicLyricsControls: View {
 
     @ObservedObject var projection: AppleMusicLyricsPlaybackProjection
 
+    /// Spotify 原生那颗人声消除键的状态。它自己就是单例，这里只订阅。
+    @ObservedObject private var vocalRemoval = LyricsVocalRemovalState.shared
+
     /// 主色（与歌词、页脚同一色系）。
     var primaryColor: Color = .white
     /// 拖动进度条 → 跳到该位置（秒）。
@@ -725,17 +728,66 @@ struct AppleMusicLyricsControls: View {
     // MARK: 三键
 
     private var transportRow: some View {
-        HStack(spacing: 44) {
-            glyphButton("backward.fill", size: 22) {
-                WordByWordPlaybackControl.skipToPrevious()
+        // 人声消除按钮挂在左边、三颗播放键仍然居中：
+        // 用 ZStack 让三颗键保持原有的居中位置，再把 mic 单独靠左对齐，
+        // 这样加一颗键不会把播放键推歪。
+        ZStack {
+            HStack(spacing: 44) {
+                glyphButton("backward.fill", size: 22) {
+                    WordByWordPlaybackControl.skipToPrevious()
+                }
+                glyphButton(projection.isPlaying ? "pause.fill" : "play.fill", size: 30) {
+                    WordByWordPlaybackControl.togglePlayPause()
+                }
+                glyphButton("forward.fill", size: 22) {
+                    WordByWordPlaybackControl.skipToNext()
+                }
             }
-            glyphButton(projection.isPlaying ? "pause.fill" : "play.fill", size: 30) {
-                WordByWordPlaybackControl.togglePlayPause()
-            }
-            glyphButton("forward.fill", size: 22) {
-                WordByWordPlaybackControl.skipToNext()
+
+            if vocalRemoval.isAvailable {
+                HStack {
+                    vocalRemovalButton
+                    Spacer(minLength: 0)
+                }
             }
         }
+        .onAppear {
+            // 壳出现时先读一次；原生那颗键有时比我们晚一拍才建好，
+            // 所以再补一次（只补一次，不做轮询）。
+            vocalRemoval.refresh()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
+                vocalRemoval.refresh()
+            }
+        }
+    }
+
+    /// 人声消除。效果加在 Spotify 自己的音频管线上，这里只是转发一次点击。
+    ///
+    /// 图标跟着 Spotify 那颗原生按钮的状态走：开着就是 `mic.fill`，
+    /// 关着是 `mic.slash`。掩码要等下载完才生效，点完立刻变图标是对的 ——
+    /// 变的只是"要不要消除"这个开关，不是"已经消除干净了"。
+    private var vocalRemovalButton: some View {
+        Button {
+            vocalRemoval.toggle()
+        } label: {
+            Image(systemName: vocalRemoval.isOn ? "mic.fill" : "mic.slash")
+                .font(.system(size: 17, weight: .medium))
+                .foregroundColor(
+                    vocalRemoval.isOn ? primaryColor : primaryColor.opacity(0.55)
+                )
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(vocalRemovalLabel)
+    }
+
+    /// 无障碍标签跟着开关状态走。
+    ///
+    /// 两条 `.localized` 分开写而不是拼在同一个表达式里：`l10n_lint.py` 只认
+    /// `"key".localized` 这种字面量形状，写进三元表达式会被报成"未使用的键"。
+    private var vocalRemovalLabel: String {
+        vocalRemoval.isOn ? "lyrics_vocal_removal_on".localized : "lyrics_vocal_removal_off".localized
     }
 
     private func glyphButton(
