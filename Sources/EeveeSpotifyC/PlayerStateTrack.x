@@ -11,6 +11,7 @@
 %config(generator=internal);
 
 #import <Foundation/Foundation.h>
+#import <objc/message.h>
 #import "PlayerStateTrack.h"
 
 // 只声明我们要用的选择器；其它方法不在这里。
@@ -36,13 +37,16 @@ BOOL   EeveePlayerStatePositionAvailable(void) { return sg_positionSeen; }
     sg_positionSeen = YES;
 
     // ② 曲目：-track 在 9.2.6 已消失，退而试 -currentTrack；都没有就跳过。
+    //
+    // 走 `objc_msgSend` 而不是 `performSelector:`：选择器是变量，后者会让 ARC
+    // 无从判断返回值所有权，`-Warc-performSelector-leaks` 在 `-Werror` 下直接失败。
     SEL trackSel        = @selector(track);
     SEL currentTrackSel = @selector(currentTrack);
     id track = nil;
     if ([self respondsToSelector:trackSel]) {
-        track = [self performSelector:trackSel];
+        track = ((id (*)(id, SEL))objc_msgSend)(self, trackSel);
     } else if ([self respondsToSelector:currentTrackSel]) {
-        track = [self performSelector:currentTrackSel];
+        track = ((id (*)(id, SEL))objc_msgSend)(self, currentTrackSel);
     }
     if (track && track != sg_track) {
         sg_track = track;
