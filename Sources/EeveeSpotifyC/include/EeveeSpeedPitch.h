@@ -9,6 +9,10 @@ NS_ASSUME_NONNULL_BEGIN
 // the render thread. NO when Spotify's output could not be reached at all.
 BOOL EeveeSpeedPitchInstall(BOOL pitchFollowsSpeed, void (^log)(NSString *message));
 
+// The audio graph, the mixer limit and the per-second stats are diagnostics, not events: they are
+// written only while the debug page's detailed logging switch is on. Off by default.
+void EeveeSpeedPitchSetVerboseLogging(BOOL verbose);
+
 // speed needs Spotify's mixer fed through the engine, which happens once Spotify connects its output.
 BOOL EeveeSpeedPitchSpeedAvailable(void);
 BOOL EeveeSpeedPitchPitchAvailable(void);

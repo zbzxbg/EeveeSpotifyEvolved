@@ -74,7 +74,7 @@ private func forcedPremiumString(forKey key: String) -> String? {
 //
 // 那 11 个"清零/否认"型键（product / ad-frequency ×2 / ad-formats / shuffle ×2 /
 // forced_logout 一族）由 `DynamicPremium+ModifyingFunctions.swift` 的
-// `storeBackedGetterKeys` 同时写进 attribute 源，两条读路径一致，getter 侧不再重复。
+// `storeBackedGetterKeys` 同时写进 attribute 源，两条读路径一致；getter 侧就是下面这 17 个。
 private let directGetterCoreAdKeys: Set<String> = [
     "type",
     "catalogue",

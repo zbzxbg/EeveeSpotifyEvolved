@@ -74,7 +74,7 @@ class PlaylistListBackgroundHook: ClassHook<UIScrollView> {
     }
 }
 
-/// 9.2.6 把歌单页这个列表重建成 `FTPPlaylistCollectionView`：同模块下两个名字**互斥**
+/// 9.2.6 的歌单页列表叫 `FTPPlaylistCollectionView`；同模块下两个名字**互斥**
 /// （9.2.2 只有 `FTPTouchCancellingCollectionView`，9.2.6 只有这一个），所以分开挂、分开判。
 ///
 /// 单独一组：把只在另一版存在的名字塞进同一个 group，会让那一版每次启动多报一条 hook 失败。

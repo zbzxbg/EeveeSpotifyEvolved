@@ -8,6 +8,7 @@
 #import "SpeedPitchPrivate.h"
 
 static BOOL sg_reachable, sg_clockHooked;
+static BOOL sg_verbose;
 static void (^sg_logSink)(NSString *message);
 
 static void writeLine(NSString *message) {
@@ -19,7 +20,12 @@ static void writeLine(NSString *message) {
     NSLog(@"[EeveeSpotify][SpeedPitch] %@", message);
 }
 
+void EeveeSpeedPitchSetVerboseLogging(BOOL verbose) {
+    sg_verbose = verbose;
+}
+
 void EeveeSpeedPitchLog(NSString *format, ...) {
+    if (!sg_verbose) return;
     va_list args;
     va_start(args, format);
     NSString *message = [[NSString alloc] initWithFormat:format arguments:args];

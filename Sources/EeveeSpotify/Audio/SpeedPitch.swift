@@ -85,6 +85,8 @@ enum SpeedPitch {
     /// 已经建好的那条连接要等它下一次建连才被接管；1× 时是直通，不装开关也听不出区别。
     static func activate() {
         guard !installedFlag else { return }
+        // 引擎的音频图/混音上限/每秒统计是诊断信息，跟着「更详细日志记录」走；关着时它一声不响。
+        EeveeSpeedPitchSetVerboseLogging(UserDefaults.detailedLogging)
         let reached = EeveeSpeedPitchInstall(UserDefaults.speedPitchOptions.pitchFollowsSpeed) { message in
             writeDebugLog("[SpeedPitch] \(message)")
         }
