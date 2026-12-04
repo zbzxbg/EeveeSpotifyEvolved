@@ -4,26 +4,36 @@ import UIKit
 
 /// Spotify 自带的人声消除（Karaoke / VocalRemoval）开关。
 ///
-/// 那条链路的入口只有原生全屏歌词页上的一颗按钮，无障碍 id 是
-/// `lyrics-vocal-removal-button`。效果本身加在音频管线上
+/// 那条链路的入口只有原生全屏歌词页上的一颗按钮。效果本身加在音频管线上
 /// （`Creating karaoke audio sink for track …`），不在 UI 上。
 ///
 /// 我们的 Apple Music 风格歌词壳是**盖在**原生页上面的，原生页仍然挂在窗口里、
 /// 那颗按钮也还在 —— 所以这里不需要任何私有方法签名，只按无障碍 id 找到它、
 /// 发一个 `touchUpInside`，走的就是 Spotify 自己那条掩码管线。
 ///
-/// 状态只能从控件本身读。原生那颗是 `EncoreButton`（不一定是 `UIButton`），
+/// ⚠️ 那颗按钮有**两个不同的 id**，分别在两个页面上：
+/// · `Components.UI.LyricsControlsView.VocalRemovalButton` —— 全屏歌词页的控件条里，
+///   旁边还有 `…VocalRemovalVolumeButton`（音量档）与 `…TranslationsButton`。
+///   这是**我们壳盖住的那一页**，要用的就是它。
+/// · `lyrics-vocal-removal-button` —— 播放器内嵌歌词页的右上角。那一页不在全屏时，
+///   而且它是 `hidden` 的 52×32 `Primary`，点它没有效果。
+///
+/// 只按后者找会**一个都找不到**（壳在的时候那一页根本没上屏），按钮就永远不出现。
+/// 所以两个 id 都试，全屏页那个优先。
+///
+/// 状态只能从控件本身读。原生那颗是 `Tertiary`（Encore 的按钮，不一定是 `UIButton`），
 /// 所以按 `UIButton.isSelected` → KVC `selected` → 无障碍 `.selected` 依次试，
 /// 全都读不到就当"关"。
-///
-/// ⚠️ 只在**全屏**壳里挂这颗键：内嵌预览卡片上原生歌词页不在窗口里，
-/// 找不到控件时 `isAvailable` 为 false，按钮自然不出现。
 final class LyricsVocalRemovalState: ObservableObject {
 
     static let shared = LyricsVocalRemovalState()
 
-    /// 原生那颗按钮的 id。写成常量而不是散在几处，改一次就够。
-    private static let identifier = "lyrics-vocal-removal-button"
+    /// 原生那颗按钮的 id，**按优先级**排：全屏页在前。
+    /// 写成常量而不是散在几处，改一次就够。
+    private static let identifiers = [
+        "Components.UI.LyricsControlsView.VocalRemovalButton",
+        "lyrics-vocal-removal-button"
+    ]
 
     /// 这一版 Spotify 上找不找得到那颗按钮。找不到就不画我们的按钮 ——
     /// 画一颗点了没反应的键比不画更糟。
@@ -73,9 +83,12 @@ final class LyricsVocalRemovalState: ObservableObject {
 
     private static func findControl() -> UIControl? {
         guard let window = keyWindow else { return nil }
-        var matches: [UIControl] = []
-        collect(byIdentifier: identifier, in: window, into: &matches)
-        return matches.first
+        for identifier in identifiers {
+            var matches: [UIControl] = []
+            collect(byIdentifier: identifier, in: window, into: &matches)
+            if let control = matches.first { return control }
+        }
+        return nil
     }
 
     private static func collect(
