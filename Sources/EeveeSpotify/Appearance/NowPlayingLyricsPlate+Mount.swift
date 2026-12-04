@@ -90,7 +90,14 @@ extension NowPlayingLyricsPlate {
         // 也跟着上移，于是"最后一行淡出"和"署名"不会落在同一块区域里。
         var frame = geometry.stage
         frame.size.height = max(0, frame.size.height - Self.stageBottomReserve(for: geometry.stage))
-        let alignedSideInset = max(0, geometry.cover.minX)
+        // 文字在**容器内部**还要再缩一次 `sideInset`（`AppleMusicLyricsOverlayView` 的
+        // `contentMargins.leading/trailing`），而容器的 x 已经是 `frame.minX`。
+        // ⇒ 这里要传的是「目标左沿 − 容器左沿」，**不是**绝对坐标：传绝对值会缩两遍。
+        //
+        // 目标左沿取 `geometry.thumb.minX`（缩略图、进度条、署名都在那一根线上），
+        // **不取** `geometry.cover.minX`：封面正处在缩成缩略图的动画里，
+        // 每拍量到的位置都不一样，跟着它走会让歌词文字一直在动。
+        let alignedSideInset = max(0, geometry.thumb.minX - frame.minX)
         guard frame.height > livingHeight / 2 else {
             noteSkip("no room between the title and the progress bar (\(Int(frame.height))pt)")
             return false
@@ -212,7 +219,13 @@ extension NowPlayingLyricsPlate {
                 version: version,
                 trackId: trackId,
                 isStatic: isStatic,
-                sideInset: max(0, frame.minX),
+                // `sideInset` 是**容器内部**的左右内距（`AppleMusicLyricsOverlayView` 的
+                // `contentMargins.leading/trailing`），而容器就是 `frame` —— 它的 x 已经
+                // 是 `lyricsStageSideInset`（26）。所以这里只能补**差值**，传绝对值会缩两遍。
+                //
+                // 目标左沿取缩略图与进度条那一根线（`lyricsThumbLeading`，28），
+                // 于是文字左沿 = 26 + 2 = 28，三者对齐。
+                sideInset: max(0, NowPlayingIOS27.lyricsThumbLeading - frame.minX),
                 onSeek: { seconds in seekToTappedLyricLine(seconds) }
             )
         }

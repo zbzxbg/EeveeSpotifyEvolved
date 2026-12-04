@@ -2914,8 +2914,12 @@ enum NowPlayingIOS27 {
             }
         } else {
             let stage = lyricsStageFrame(in: page) ?? lyricsStageFrameFallback(in: page)
+            // `+ 2` 是**补齐到缩略图/进度条那一根线**：stage 的 x 是 `lyricsStageSideInset`
+            // （26），而缩略图与进度条在 `lyricsThumbLeading`（28）。署名视图自己不带
+            // 内部左内距（`NowPlayingIOS27LyricsCreditView.layoutSubviews` 从 x=0 开始画），
+            // 所以这 2pt 必须由这里加。
             frame = CGRect(
-                x: stage.minX,
+                x: stage.minX + 2,
                 y: stage.maxY - height - 4,
                 width: min(max(0, stage.width - 4), 300),
                 height: height
