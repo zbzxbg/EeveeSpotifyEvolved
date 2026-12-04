@@ -3,8 +3,9 @@
 // · 首页横幅："Final call: Get 2 months for $6.99"。
 //
 // 移植自上游 `EeveeSpotifyReincarnated/Sources/EeveeSpotify/ClientMessagingPlatformBlocker.x.swift`
-// （195 行）。目标类名全部在解压产物的符号里，7 个全在，
-// 连 `P33_…` 那个哈希都一致。
+// （195 行）。CMP 自己那批容器/横幅类名在各版本上稳定；上游另挂的
+// `ReinventFree_ECMKit.PremiumUpsellControlPanel` 只在 9.2.2 及更早的构建里存在，
+// 9.2.6 的推销面由下面这几个 target 覆盖。
 //
 // ## 为什么请求侧已经挡了，还要这一层
 //
@@ -136,22 +137,6 @@ class PremiumUpsellBannerElementUIHook: ClassHook<NSObject> {
     }
 }
 
-class PremiumUpsellControlPanelHook: ClassHook<UIView> {
-    typealias Group = UpsellElementViewGroup
-    static let targetName =
-        "_TtC19ReinventFree_ECMKit25PremiumUpsellControlPanel"
-
-    func didMoveToSuperview() {
-        orig.didMoveToSuperview()
-        target.isHidden = true
-        target.isUserInteractionEnabled = false
-        if target.superview != nil {
-            cmpLog("suppressed PremiumUpsellControlPanel")
-            target.removeFromSuperview()
-        }
-    }
-}
-
 func activateClientMessagingPlatformBlocker() {
     let viewWillAppearSelector = Selector(("viewWillAppear:"))
     let didMoveToSuperviewSelector = Selector(("didMoveToSuperview"))
@@ -166,7 +151,6 @@ func activateClientMessagingPlatformBlocker() {
         (CMPBannerViewHook.targetName, "CMPBannerView", { CMPBannerViewGroup().activate() }),
         (UpsellBannerElementUIHook.targetName, "UpsellBannerElementUI", { UpsellElementViewGroup().activate() }),
         (PremiumUpsellBannerElementUIHook.targetName, "PremiumUpsellBannerElementUI", { UpsellElementViewGroup().activate() }),
-        (PremiumUpsellControlPanelHook.targetName, "PremiumUpsellControlPanel", { UpsellElementViewGroup().activate() }),
     ]
 
     var activated = 0

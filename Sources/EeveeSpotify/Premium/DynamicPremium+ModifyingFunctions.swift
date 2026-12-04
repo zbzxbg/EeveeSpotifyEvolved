@@ -906,6 +906,33 @@ private let premiumCoreKeys: Set<String> = [
     "shuffle-eligible",
 ]
 
+/// 在 `SPTCoreProductState` 的 `stringForKey:` / `objectForKeyedSubscript:` 上被压成会员值、
+/// 同时**也**要写进 attribute 源的键。
+///
+/// 同一份产品状态有两条读路径：getter 那侧一直被告知"这是会员"，而 store
+/// （`values()`、`valuesDictFromMap`、C++ core）看到的是服务端原值，或者根本"没有这个键"。
+/// 两边不一致时，走哪条路决定 App 认为免费还是会员。
+///
+/// 无条件补进 attribute 源是安全的：这 11 个全是"清零/否认"型取值（ad-frequency 为 0、
+/// ad-formats 为空、shuffle 为 0、forced_logout 一族为空、product 为 premium），
+/// 不会凭空造出一项服务端会拒绝的能力。
+///
+/// `streaming-rules` 不在此列：服务端没下发时凭空补它正是"整库发灰"的来源
+/// （见 `premium["streaming-rules"]` 那段），它继续留在 getter 侧。
+private let storeBackedGetterKeys: Set<String> = [
+    "product",
+    "audio-ad-frequency",
+    "video-ad-frequency",
+    "ad-formats",
+    "shuffle",
+    "shuffle-mode",
+    "forced_logout",
+    "forced_logout_abroad_since",
+    "force_logout",
+    "logout_required",
+    "session_invalidated",
+]
+
 private var didLogCanvasForce = false
 
 private func modifyAttributes(_ attributes: inout [String: AccountAttribute]) {
@@ -936,6 +963,29 @@ private func modifyAttributes(_ attributes: inout [String: AccountAttribute]) {
 
     premium["restrict-advertising-id-transmission"] = AccountAttribute.with {
         $0.boolValue = true
+    }
+
+    // 会员档的广告频次/格式是"无"。这三个键以前只在 `SPTCoreProductState` 的 getter 上
+    // 被压成这个样子，attribute 源里没有 ⇒ 读 store 的那条路径（`values()`、C++ core）
+    // 看到的是服务端下发的频次。取值与 getter 一侧逐字一致。
+    premium["audio-ad-frequency"] = AccountAttribute.with {
+        $0.stringValue = "0"
+    }
+
+    premium["video-ad-frequency"] = AccountAttribute.with {
+        $0.stringValue = "0"
+    }
+
+    premium["ad-formats"] = AccountAttribute.with {
+        $0.stringValue = ""
+    }
+
+    premium["shuffle"] = AccountAttribute.with {
+        $0.stringValue = "0"
+    }
+
+    premium["shuffle-mode"] = AccountAttribute.with {
+        $0.stringValue = "0"
     }
 
     premium["can_use_superbird"] = AccountAttribute.with {
@@ -1073,8 +1123,9 @@ private func modifyAttributes(_ attributes: inout [String: AccountAttribute]) {
         $0.stringValue = "0"
     }
 
-    // ② **两档写回**：核心集合无条件写；其余只覆盖"服务端已经下发过的键"。
+    // ② **两档写回**：核心集合与 getter 对齐集无条件写；其余只覆盖"服务端已经下发过的键"。
     var seeded = 0
+    var getterSeeded = 0
     var overridden = 0
     var skipped: [String] = []
     for (key, value) in premium {
@@ -1084,6 +1135,9 @@ private func modifyAttributes(_ attributes: inout [String: AccountAttribute]) {
         } else if premiumCoreKeys.contains(key) {
             attributes[key] = value
             seeded += 1
+        } else if storeBackedGetterKeys.contains(key) {
+            attributes[key] = value
+            getterSeeded += 1
         } else {
             skipped.append(key)
         }
@@ -1146,8 +1200,11 @@ private func modifyAttributes(_ attributes: inout [String: AccountAttribute]) {
     // ③ 一行判据：**"有没有凭空造键"从今往后是看得见的**。
     // 就说明服务器本来就没发那些键 ——
     // 而它们以前是被我们造出来的（Reincarnated 认定这就是灰歌的来源）。
+    // `getter-backed` 那一档是例外：那些键本来就在 getter 上被判成会员值，写进 store
+    // 只是让两条读路径说同一句话（见 `storeBackedGetterKeys`）。
     writeDebugLog(
-        "[Premium] attributes — core \(seeded) seeded, \(overridden) overridden, \(skipped.count) left alone"
+        "[Premium] attributes — core \(seeded) seeded, \(getterSeeded) getter-backed seeded,"
+            + " \(overridden) overridden, \(skipped.count) left alone"
             + " (the server never sent them; inventing them is what greys tracks out)"
             + "; streaming-rules blanked: \(attributes["streaming-rules"] != nil)"
             + "; logout keys neutralised: \(attributes["logout_required"] != nil || attributes["forced_logout"] != nil)"

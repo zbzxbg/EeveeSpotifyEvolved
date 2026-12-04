@@ -62,19 +62,40 @@ class EntityPageRepaintLayerHook: ClassHook<CALayer> {
 /// 列表是**在自己的布局回合**把底色画上去的（pw 的 `PlaylistField.x` 原话：*"The list paints itself the
 /// base surface from its own pass rather than through a layer that the repaint hook would hear about,
 /// so it is cleared where it is laid out."*）—— 所以在它那一拍再清一次。
+struct PlaylistListBackgroundGroup: HookGroup {}
+
 class PlaylistListBackgroundHook: ClassHook<UIScrollView> {
-    typealias Group = EntityPageRepaintGroup
+    typealias Group = PlaylistListBackgroundGroup
     static let targetName = "_TtC35ListUXPlatform_FreeTierPlaylistImpl32FTPTouchCancellingCollectionView"
 
     func layoutSubviews() {
         orig.layoutSubviews()
-        guard EntityPageRepaint.root != nil else { return }
-        // ⚠️ `UIColor.cgColor` 是**非可选**的 `CGColor` ⇒ 不能写 `let cg = colour.cgColor` 那种可选绑定
-        // （写成可选绑定的话，编译器报 "initializer for conditional binding must have Optional type"）。
-        guard let colour = target.backgroundColor else { return }
-        guard EntityPageRepaint.isBaseSurface(colour.cgColor) else { return }
-        target.backgroundColor = .clear
+        eeveeClearPlaylistListBaseSurface(target)
     }
+}
+
+/// 9.2.6 把歌单页这个列表重建成 `FTPPlaylistCollectionView`：同模块下两个名字**互斥**
+/// （9.2.2 只有 `FTPTouchCancellingCollectionView`，9.2.6 只有这一个），所以分开挂、分开判。
+///
+/// 单独一组：把只在另一版存在的名字塞进同一个 group，会让那一版每次启动多报一条 hook 失败。
+struct PlaylistListBackgroundFallbackGroup: HookGroup {}
+
+class PlaylistListCollectionBackgroundHook: ClassHook<UIScrollView> {
+    typealias Group = PlaylistListBackgroundFallbackGroup
+    static let targetName = "_TtC35ListUXPlatform_FreeTierPlaylistImpl25FTPPlaylistCollectionView"
+
+    func layoutSubviews() {
+        orig.layoutSubviews()
+        eeveeClearPlaylistListBaseSurface(target)
+    }
+}
+
+/// 歌单页列表在自己那一拍布局里画底，`CALayer` 那道闸门听不到 ⇒ 在它布局时再清一次。
+func eeveeClearPlaylistListBaseSurface(_ list: UIScrollView) {
+    guard EntityPageRepaint.root != nil else { return }
+    // `UIColor.cgColor` 是非可选的 `CGColor`，不能写可选绑定。
+    guard let colour = list.backgroundColor, EntityPageRepaint.isBaseSurface(colour.cgColor) else { return }
+    list.backgroundColor = .clear
 }
 
 /// 清一棵子树里"画了底面色"的那些层（**递归、有界**）。
@@ -589,6 +610,7 @@ func activateEntityPageRepaint() {
     let targets = [
         EntityPageRepaintLayerHook.targetName,
         PlaylistListBackgroundHook.targetName,
+        PlaylistListCollectionBackgroundHook.targetName,
         AlbumListBackgroundHook.targetName,
         AlbumCellBackgroundHook.targetName,
         ElementListSectionDropHook.targetName,
@@ -601,6 +623,14 @@ func activateEntityPageRepaint() {
     }
 
     EntityPageRepaintGroup().activate()
+    // 歌单页的列表在两个版本里各叫一个名字，两个名字互斥：只装本版存在的那个，
+    // 另一个挂上去只会多一条 hook 失败日志。
+    if NSClassFromString(PlaylistListBackgroundHook.targetName) != nil {
+        PlaylistListBackgroundGroup().activate()
+    }
+    if NSClassFromString(PlaylistListCollectionBackgroundHook.targetName) != nil {
+        PlaylistListBackgroundFallbackGroup().activate()
+    }
     writeDebugLog(
         "[PageRepaint] on — hooked \(present.count)/\(targets.count)"
             + " (\(present.joined(separator: ", "))): Spotify's base-surface paints inside our page"

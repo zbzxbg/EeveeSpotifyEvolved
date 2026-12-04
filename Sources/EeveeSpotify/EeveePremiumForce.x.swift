@@ -63,15 +63,21 @@ private func forcedPremiumString(forKey key: String) -> String? {
     }
 }
 
-// Keys the core reads directly for ads, product type and forced logout. The
-// direct getters answer these from the forced table; cosmetic and billing keys
-// (subscription-enddate, trial-ends-at, premium-promotion-eligible) stay
-// untouched on purpose — forcing those would invent a subscription state the
-// server never sent.
+// Keys the core reads directly. 这 17 个里有两类：
+//
+// · 会员档核心（type / catalogue / name / player-license(-v2) / financial-product / ads /
+//   on-demand / unrestricted / shuffle-eligible）—— 它们已经无条件写进 attribute 源，
+//   理论上可以只留在 store 侧，但 getter 是"最后一道"，留着不增加风险；
+// · 只在"服务端下发过"时才覆盖的（ab-ad-player-targeting / allow·restrict-advertising-id-
+//   transmission / high-bitrate / pick-and-shuffle），以及**不能补进 attribute 源**的
+//   `streaming-rules` / `previous-streaming-rules`（服务端没发时凭空补它 = 整库发灰）。
+//
+// 那 11 个"清零/否认"型键（product / ad-frequency ×2 / ad-formats / shuffle ×2 /
+// forced_logout 一族）由 `DynamicPremium+ModifyingFunctions.swift` 的
+// `storeBackedGetterKeys` 同时写进 attribute 源，两条读路径一致，getter 侧不再重复。
 private let directGetterCoreAdKeys: Set<String> = [
     "type",
     "catalogue",
-    "product",
     "name",
     "player-license",
     "player-license-v2",
@@ -80,23 +86,13 @@ private let directGetterCoreAdKeys: Set<String> = [
     "ab-ad-player-targeting",
     "allow-advertising-id-transmission",
     "restrict-advertising-id-transmission",
-    "audio-ad-frequency",
-    "video-ad-frequency",
-    "ad-formats",
     "on-demand",
     "unrestricted",
     "shuffle-eligible",
     "high-bitrate",
     "streaming-rules",
     "previous-streaming-rules",
-    "shuffle",
-    "shuffle-mode",
     "pick-and-shuffle",
-    "forced_logout",
-    "forced_logout_abroad_since",
-    "force_logout",
-    "logout_required",
-    "session_invalidated",
 ]
 
 private func forcedDirectGetterString(forKey key: String) -> String? {
@@ -250,8 +246,13 @@ class CoreProductStateHook: ClassHook<NSObject> {
     }
 }
 
+/// 9.2.x 把广告产品状态搬进了 `AdsPlatform_AdsAPI.AdsProductState`（Swift 类，不再对外暴露
+/// `adsEnabled` 选择器），`SPTAdsProductState` 在 9.2.2 与 9.2.6 的符号里都已经没有 ——
+/// 所以这一类单独一组、装之前先问"类在不在 + 方法在不在"，缺了只留一行日志，不连累产品状态那批钩子。
+struct EeveeAdsProductStateGroup: HookGroup {}
+
 class AdsProductStateHook: ClassHook<NSObject> {
-    typealias Group = EeveePremiumForceGroup
+    typealias Group = EeveeAdsProductStateGroup
     static let targetName = "SPTAdsProductState"
 
     func adsEnabled() -> Bool {
@@ -307,4 +308,14 @@ func activateEeveePremiumForce() {
         return
     }
     EeveePremiumForceGroup().activate()
+
+    // 广告产品状态只在"类还在 + adsEnabled 选择器还在"的版本上才挂（9.2.x 两样都没有）。
+    let adsTarget = AdsProductStateHook.targetName
+    if let adsClass = findTweakClass(adsTarget),
+       class_getInstanceMethod(adsClass, NSSelectorFromString("adsEnabled")) != nil {
+        EeveeAdsProductStateGroup().activate()
+        NSLog("[FORCE] AdsProductState hook activated on %@", adsTarget)
+    } else {
+        NSLog("[FORCE] Skipped AdsProductState hook: %@ lacks adsEnabled()", adsTarget)
+    }
 }
