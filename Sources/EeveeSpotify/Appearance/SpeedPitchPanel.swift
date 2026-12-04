@@ -209,11 +209,12 @@ enum SpeedPitchMenuRow {
         return parts.joined(separator: " · ")
     }
 
-    fileprivate static func remember(_ menu: UIViewController) {
+    /// 由 `LyricsOffsetMenuRow.attach` 挂上去时调用：点行时要把菜单收起来，所以这里记住它。
+    static func remember(_ menu: UIViewController) {
         activeMenu = menu
     }
 
-    fileprivate static func takeMenu() -> UIViewController? {
+    static func takeMenu() -> UIViewController? {
         defer { activeMenu = nil }
         return activeMenu
     }
