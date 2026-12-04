@@ -789,3 +789,15 @@ ipad_fallback_message = "检测到当前设备是 iPad。标签栏与迷你条�
 clear_button = "清除";
 add_button = "添加";
 duration_minutes_format = "%d 分钟";
+
+/* MARK: Speed & pitch */
+
+speed_pitch_title = "变速变调";
+speed_pitch_speed = "速度";
+speed_pitch_pitch = "音高";
+speed_pitch_follows_speed = "音高跟随速度";
+speed_pitch_follows_hint = "速度不是 1× 时，音高由速度决定。";
+speed_pitch_reset = "恢复默认";
+speed_pitch_speed_footer = "立即生效；速度和音高都不保存，重启 Spotify 后回到 1×。";
+speed_pitch_speed_unavailable = "开始播放后即可调整。";
+speed_pitch_done = "完成";

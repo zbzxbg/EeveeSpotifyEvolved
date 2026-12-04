@@ -232,6 +232,15 @@ enum SettingsCatalog {
             destination: { _ in AnyView(EeveeAudioEffectsSettingsView()) }
         ),
         SettingsEntry(
+            id: "speed_pitch",
+            group: .audio,
+            titleKey: "speed_pitch_title",
+            iconName: "speedometer",
+            color: Color(hex: "#34C759"),
+            aliases: ["speed", "pitch", "tempo", "rate", "变速", "变调", "倍速", "音高"],
+            destination: { _ in AnyView(EeveeSpeedPitchSettingsView()) }
+        ),
+        SettingsEntry(
             id: "audio_reactive",
             group: .audio,
             titleKey: "audio_reactive_title",

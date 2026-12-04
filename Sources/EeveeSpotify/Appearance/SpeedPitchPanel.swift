@@ -1,19 +1,18 @@
 import SwiftUI
 
-/// 播放页 `⋯` 菜单里「变速变调」那一行点开的**紧凑面板**。
+/// 变速变调的控件本体：播放页 `⋯` 菜单里那一行点开的面板，和设置页那一行，用的是同一份。
 ///
-/// 与设置页那套的分工：滑杆只服务"这一首听着不对劲"的即时场景，取值立即交给引擎，
-/// 不写盘 —— 关掉面板、切歌都保留当前速度，重启回到 1×。
+/// 滑杆只服务"这一首听着不对劲"的即时场景：取值立刻交给引擎，不写盘 ——
+/// 收起面板、切歌都保留当前速度，重启回到 1×。
 ///
-/// 速度在 Spotify 把 mixer 接上输出之后才可设（第一次播放开始之前不满足），
-/// 那种情况下面板只显示音高部分并给一行说明，不做"假装能设"。
-struct SpeedPitchPanel: View {
+/// 速度要等 Spotify 把 mixer 接上输出之后才可设（第一次播放开始之前不满足），
+/// 那种情况下速度滑杆禁用并给一行说明，不做"假装能设"。
+struct SpeedPitchPanelContent: View {
 
     @State private var speed: Double
     @State private var semitones: Double
     @State private var follows: Bool
     @State private var available: Bool
-    @Environment(\.dismiss) private var dismiss
 
     init() {
         _speed = State(initialValue: SpeedPitch.snapped(SpeedPitch.speed))
@@ -23,99 +22,90 @@ struct SpeedPitchPanel: View {
     }
 
     var body: some View {
-        NavigationStack {
-            List {
-                Section {
-                    VStack(spacing: 10) {
-                        Text(speedText)
-                            .font(.system(size: 34, weight: .semibold, design: .rounded))
-                            .monospacedDigit()
-                            .contentTransition(.numericText())
+        List {
+            Section {
+                VStack(spacing: 10) {
+                    Text(speedText)
+                        .font(.system(size: 34, weight: .semibold, design: .rounded))
+                        .monospacedDigit()
+                        .contentTransition(.numericText())
 
-                        Slider(
-                            value: $speed,
-                            in: SpeedPitch.speedRange,
-                            step: SpeedPitch.speedStep
-                        ) {
-                            Text("speed_pitch_speed".localized)
-                        } minimumValueLabel: {
-                            Text("0.5×").font(.caption).foregroundStyle(.secondary)
-                        } maximumValueLabel: {
-                            Text("2×").font(.caption).foregroundStyle(.secondary)
-                        }
-                        .disabled(!available)
+                    Slider(
+                        value: $speed,
+                        in: SpeedPitch.speedRange,
+                        step: SpeedPitch.speedStep
+                    ) {
+                        Text("speed_pitch_speed".localized)
+                    } minimumValueLabel: {
+                        Text("0.5×").font(.caption).foregroundStyle(.secondary)
+                    } maximumValueLabel: {
+                        Text("2×").font(.caption).foregroundStyle(.secondary)
                     }
-                    .padding(.vertical, 6)
-                } header: {
-                    Text("speed_pitch_speed".localized)
-                } footer: {
-                    if available {
-                        Text("speed_pitch_speed_footer".localized)
-                    } else {
-                        Text("speed_pitch_speed_unavailable".localized)
-                    }
+                    .disabled(!available)
                 }
-
-                Section {
-                    VStack(spacing: 10) {
-                        Text(pitchText)
-                            .font(.system(size: 30, weight: .semibold, design: .rounded))
-                            .monospacedDigit()
-                            .contentTransition(.numericText())
-
-                        Slider(
-                            value: $semitones,
-                            in: SpeedPitch.pitchRange,
-                            step: 1
-                        ) {
-                            Text("speed_pitch_pitch".localized)
-                        } minimumValueLabel: {
-                            Text("−12").font(.caption).foregroundStyle(.secondary)
-                        } maximumValueLabel: {
-                            Text("+12").font(.caption).foregroundStyle(.secondary)
-                        }
-                        .disabled(!SpeedPitch.pitchAvailable || (follows && speed != 1))
-                    }
-
-                    Toggle("speed_pitch_follows_speed".localized, isOn: $follows)
-
-                    if follows && speed != 1 {
-                        Text("speed_pitch_follows_hint".localized)
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                    }
-                } header: {
-                    Text("speed_pitch_pitch".localized)
-                }
-
-                Section {
-                    Button("speed_pitch_reset".localized) {
-                        speed = 1
-                        semitones = 0
-                    }
-                    .disabled(speed == 1 && semitones == 0)
+                .padding(.vertical, 6)
+            } header: {
+                Text("speed_pitch_speed".localized)
+            } footer: {
+                if available {
+                    Text("speed_pitch_speed_footer".localized)
+                } else {
+                    Text("speed_pitch_speed_unavailable".localized)
                 }
             }
-            .navigationTitle("speed_pitch_title".localized)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("speed_pitch_done".localized) { dismiss() }
+
+            Section {
+                VStack(spacing: 10) {
+                    Text(pitchText)
+                        .font(.system(size: 30, weight: .semibold, design: .rounded))
+                        .monospacedDigit()
+                        .contentTransition(.numericText())
+
+                    Slider(
+                        value: $semitones,
+                        in: SpeedPitch.pitchRange,
+                        step: 1
+                    ) {
+                        Text("speed_pitch_pitch".localized)
+                    } minimumValueLabel: {
+                        Text("−12").font(.caption).foregroundStyle(.secondary)
+                    } maximumValueLabel: {
+                        Text("+12").font(.caption).foregroundStyle(.secondary)
+                    }
+                    .disabled(!SpeedPitch.pitchAvailable || (follows && speed != 1))
                 }
+
+                Toggle("speed_pitch_follows_speed".localized, isOn: $follows)
+
+                if follows && speed != 1 {
+                    Text("speed_pitch_follows_hint".localized)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+            } header: {
+                Text("speed_pitch_pitch".localized)
             }
-            .onChange(of: speed) { _, value in
-                let snapped = SpeedPitch.snapped(value)
-                speed = snapped
-                SpeedPitch.speed = snapped
+
+            Section {
+                Button("speed_pitch_reset".localized) {
+                    speed = 1
+                    semitones = 0
+                }
+                .disabled(speed == 1 && semitones == 0)
             }
-            .onChange(of: semitones) { _, value in
-                let rounded = SpeedPitch.rounded(value)
-                semitones = rounded
-                SpeedPitch.semitones = rounded
-            }
-            .onChange(of: follows) { _, value in
-                SpeedPitch.pitchFollowsSpeed = value
-            }
+        }
+        .onChange(of: speed) { _, value in
+            let snapped = SpeedPitch.snapped(value)
+            speed = snapped
+            SpeedPitch.speed = snapped
+        }
+        .onChange(of: semitones) { _, value in
+            let rounded = SpeedPitch.rounded(value)
+            semitones = rounded
+            SpeedPitch.semitones = rounded
+        }
+        .onChange(of: follows) { _, value in
+            SpeedPitch.pitchFollowsSpeed = value
         }
     }
 
@@ -126,6 +116,25 @@ struct SpeedPitchPanel: View {
     private var pitchText: String {
         let value = Int(semitones.rounded())
         return value > 0 ? "+\(value) st" : "\(value) st"
+    }
+}
+
+/// 播放页 `⋯` 菜单那一行点开时用的 sheet：给控件本体套一层导航栈，右上角一个「完成」。
+struct SpeedPitchPanel: View {
+
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            SpeedPitchPanelContent()
+                .navigationTitle("speed_pitch_title".localized)
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("speed_pitch_done".localized) { dismiss() }
+                    }
+                }
+        }
     }
 }
 
