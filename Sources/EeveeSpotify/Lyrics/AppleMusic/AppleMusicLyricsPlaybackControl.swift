@@ -685,7 +685,10 @@ struct AppleMusicLyricsControls: View {
     @ObservedObject var projection: AppleMusicLyricsPlaybackProjection
 
     /// Spotify 原生那颗人声消除键的状态。它自己就是单例，这里只订阅。
-    @ObservedObject private var vocalRemoval = LyricsVocalRemovalState.shared
+    ///
+    /// 不写成 `private`：Swift 的逐成员初始化器在存在 private 存储属性时会跟着
+    /// 降级成 private，外部调用点就编不过了。给了默认值，调用方不用传。
+    @ObservedObject var vocalRemoval = LyricsVocalRemovalState.shared
 
     /// 主色（与歌词、页脚同一色系）。
     var primaryColor: Color = .white
