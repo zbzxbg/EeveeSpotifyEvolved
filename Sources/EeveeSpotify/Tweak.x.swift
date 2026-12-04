@@ -925,6 +925,10 @@ struct EeveeSpotify: Tweak {
             // （封面律动 / 音乐触感）共用它；装的动作在后台队列上，不压启动窗口。
             // 两条都放在 `return` 之前：9.1/9.2 族都在这一支里，后面那段永远不会执行。
             AudioTapService.startAtLaunch()
+            // 变速变调：引擎必须在 Spotify 建好自己的音频图**之前**装（已经建好的连接要等下一次
+            // 建连才被接管）。它与上面那条 fishhook 不冲突：两边各自保存"重绑前的指针并转发"，
+            // 谁先装都会形成 我们自己 → 引擎 → 系统 的同一条链。
+            SpeedPitch.activate()
             // 音频驱动功能：两颗开关任一开着才起 30Hz 那条通道（关着时这里是两次 bool 读）。
             AudioReactiveEngine.shared.refresh()
             // AirPods 点头/摇头切歌：开关开着、且耳机真的在给头部姿态数据才启动。

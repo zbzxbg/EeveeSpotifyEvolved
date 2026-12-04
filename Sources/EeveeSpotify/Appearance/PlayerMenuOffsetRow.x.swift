@@ -49,13 +49,16 @@ enum LyricsOffsetMenuRow {
     static func attach(to menu: UIViewController) {
         guard let view = menu.viewIfLoaded else { return }
         guard isPlayerMenu(menu) else { return }
-        // 两行共用这张菜单：
+        // 三行共用这张菜单：
         // · 「歌词偏移」——只有能调偏移的源才有；
-        // · 「这首歌的歌词来源」——任何源都有（Genius 这种纯文本源也能被排除）。
+        // · 「这首歌的歌词来源」——任何源都有（Genius 这种纯文本源也能被排除）；
+        // · 「变速变调」——与歌词无关，音频引擎装着就有。
         let sourceContext = LyricsSongSourcePrompt.currentContext()
         let offsetContext = currentContext()
-        guard sourceContext != nil || offsetContext != nil else {
-            logOnce("noContext", "player menu: no lyrics context (no track / no source) — no lyric rows")
+        // 「变速变调」不依赖任何歌词上下文，引擎装着就有这一行。
+        let showsSpeedRow = SpeedPitch.installed
+        guard sourceContext != nil || offsetContext != nil || showsSpeedRow else {
+            logOnce("noContext", "player menu: nothing to add (no track, no source, no audio engine)")
             return
         }
         guard let table = tableView(in: view) else {
@@ -80,6 +83,10 @@ enum LyricsOffsetMenuRow {
         if sourceContext != nil {
             rows.append(makeSourceRow(width: width))
         }
+        if showsSpeedRow {
+            rows.append(SpeedPitchMenuRow.makeRow(width: width))
+            SpeedPitchMenuRow.remember(menu)
+        }
         let container = UIView(
             frame: CGRect(x: 0, y: 0, width: max(width, 1), height: rowHeight * CGFloat(rows.count))
         )
@@ -96,9 +103,10 @@ enum LyricsOffsetMenuRow {
 
         logOnce(
             "attached",
-            "player menu: lyric row(s) attached (\(rows.count)) — \(NSStringFromClass(type(of: table)))"
+            "player menu: row(s) attached (\(rows.count)) — \(NSStringFromClass(type(of: table)))"
                 + " \(Int(table.bounds.width))×\(Int(table.bounds.height)),"
                 + " \(sourceContext?.source.description ?? "-"), \(sourceContext?.trackId ?? "-")"
+                + ", speed row \(showsSpeedRow)"
         )
     }
 

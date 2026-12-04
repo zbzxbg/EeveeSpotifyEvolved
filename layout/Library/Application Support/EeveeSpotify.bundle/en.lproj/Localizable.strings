@@ -806,3 +806,15 @@ ipad_fallback_message = "This device is an iPad. The tab bar and mini bar glass,
 clear_button = "Clear";
 add_button = "Add";
 duration_minutes_format = "%d min";
+
+/* MARK: Speed & pitch */
+
+speed_pitch_title = "Speed & Pitch";
+speed_pitch_speed = "Speed";
+speed_pitch_pitch = "Pitch";
+speed_pitch_follows_speed = "Pitch follows speed";
+speed_pitch_follows_hint = "Set by the speed while it isn't 1×.";
+speed_pitch_reset = "Back to normal";
+speed_pitch_speed_footer = "Applies at once. Neither value survives a restart.";
+speed_pitch_speed_unavailable = "Adjustable once playback starts.";
+speed_pitch_done = "Done";
