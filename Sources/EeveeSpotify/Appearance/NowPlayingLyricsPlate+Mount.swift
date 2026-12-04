@@ -90,6 +90,7 @@ extension NowPlayingLyricsPlate {
         // 也跟着上移，于是"最后一行淡出"和"署名"不会落在同一块区域里。
         var frame = geometry.stage
         frame.size.height = max(0, frame.size.height - Self.stageBottomReserve(for: geometry.stage))
+        let alignedSideInset = max(0, geometry.cover.minX)
         guard frame.height > livingHeight / 2 else {
             noteSkip("no room between the title and the progress bar (\(Int(frame.height))pt)")
             return false
@@ -119,6 +120,7 @@ extension NowPlayingLyricsPlate {
                     version: version,
                     trackId: trackId,
                     isStatic: isStatic,
+                    sideInset: alignedSideInset,
                     onSeek: { seconds in
                         // （我选中某一行歌词，定位到上一行歌词去了）：
                         // 这里以前是**另写的一份** `Int((seconds * 1000).rounded)` ——
@@ -210,6 +212,7 @@ extension NowPlayingLyricsPlate {
                 version: version,
                 trackId: trackId,
                 isStatic: isStatic,
+                sideInset: max(0, frame.minX),
                 onSeek: { seconds in seekToTappedLyricLine(seconds) }
             )
         }

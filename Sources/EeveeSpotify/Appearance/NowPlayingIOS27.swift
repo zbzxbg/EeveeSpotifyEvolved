@@ -2915,7 +2915,7 @@ enum NowPlayingIOS27 {
         } else {
             let stage = lyricsStageFrame(in: page) ?? lyricsStageFrameFallback(in: page)
             frame = CGRect(
-                x: stage.minX + 2,
+                x: stage.minX,
                 y: stage.maxY - height - 4,
                 width: min(max(0, stage.width - 4), 300),
                 height: height

@@ -54,6 +54,7 @@ final class NowPlayingLyricsHost {
         version: Int,
         trackId: String,
         isStatic: Bool,
+        sideInset: CGFloat,
         onSeek: ((TimeInterval) -> Void)?
     ) {
         let root = AppleMusicLyricsOverlayView(
@@ -62,7 +63,7 @@ final class NowPlayingLyricsHost {
             backdropStyle: .card,
             solidBackdrop: false,
             showsProviderFooter: false,
-            sideInset: NowPlayingLyricsPlate.stageSideInset,
+            sideInset: sideInset,
             previewHeaderInset: 0,
             // ⚠️ **不画**预览标题栏那一行（"歌词 · 分享 · 打开全屏歌词"）：它是
             // `AppleMusicLyricsOverlayView.previewHeader`，**我们自己画的**，不是 Spotify 的原生入口
