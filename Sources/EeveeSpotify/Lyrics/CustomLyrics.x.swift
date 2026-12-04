@@ -163,6 +163,9 @@ private func allArtistNames(from track: SPTPlayerTrack) -> [String] {
 
 private func loadCustomLyricsForCurrentTrack() throws -> Lyrics {
     guard let track = eeveeCurrentTrack() else {
+        if UserDefaults.detailedLogging {
+            writeDebugLog("[Lyrics] no current track — \(eeveeTrackSourcesSummary())")
+        }
         throw LyricsError.noCurrentTrack
     }
 

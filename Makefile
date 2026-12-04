@@ -36,6 +36,8 @@ EeveeSpotify_FILES = $(shell find Sources/EeveeSpotify -name '*.swift') $(shell 
 # 变速变调的时钟钩子是 Logos 文件（`%hook` / `%group` / `%init`），上面的 `find` 抓不到 `.x`，
 # 必须单独列出来。它把 Spotify 的播放位置/播放速度接到引擎自己的时钟上。
 EeveeSpotify_FILES += Sources/EeveeSpotifyC/SpeedPitch/SpeedPitchClock.x
+# 当前曲目的兜底来源也是 Logos 文件（借 `SPTPlayerState` 的 `-position` 读 `-track`）。
+EeveeSpotify_FILES += Sources/EeveeSpotifyC/PlayerStateTrack.x
 EeveeSpotify_SWIFTFLAGS = -ISources/EeveeSpotifyC/include -Osize
 EeveeSpotify_EXTRA_FRAMEWORKS = EeveeSwiftProtobuf
 # `modules/fishhook`: 音频输出探针用它重绑 `AudioUnitSetProperty` / `AudioOutputUnitStart`
