@@ -8,7 +8,8 @@ import Foundation
 /// 两行也没有内容。
 ///
 /// 第三条来源在 C 侧（`Sources/EeveeSpotifyC/PlayerStateTrack.x`）：`SPTPlayerState` 仍响应
-/// `-track`，只是没人问它，那一层借每帧的 `-position` 替它问一次。前两条在旧版本上照旧优先。
+/// `-position`，借每帧那一拍同时缓存位置与曲目。9.2.6 上 `-track` 已不存在，钩子改为在内部
+/// `respondsToSelector:` 后按需调用，不再以 `-track` 存在为安装前提。前两条在旧版本上照旧优先。
 func eeveeCurrentTrack() -> SPTPlayerTrack? {
     statefulPlayer?.currentTrack()
         ?? nowPlayingScrollViewController?.loadedTrack
@@ -26,8 +27,10 @@ func activatePlayerStateTrack() {
     let installed = EeveePlayerStateTrackInstall()
     if UserDefaults.detailedLogging {
         writeDebugLog(
-            "[Track] SPTPlayerState -position → -track "
-                + (installed ? "hooked" : "unavailable; the current track has no fallback")
+            "[Track] SPTPlayerState -position hook "
+                + (installed
+                    ? "installed — position + track (or currentTrack) captured each frame"
+                    : "unavailable (SPTPlayerState or -position missing); no position/track fallback")
         )
     }
 }

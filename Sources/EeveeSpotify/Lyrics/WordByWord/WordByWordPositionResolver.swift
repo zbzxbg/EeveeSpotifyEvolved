@@ -3,6 +3,7 @@ import Orion
 import UIKit
 import ObjectiveC
 import SwiftUI
+import EeveeSpotifyC
 
 // MARK: - 位置解析
 
@@ -23,7 +24,16 @@ final class WordByWordPositionResolver {
     /// 逐策略探测：先试方法（responds 检查后 Dynamic.convert 调用），再试 ivar（class_getInstanceVariable 检查后读取）。
     /// 任一环节检查不通过就跳过，保证永不因猜错签名崩溃。
     func resolve() {
-        // 首选：statefulPlayer.position —— 已由 runtime dump 确认（d16@0:8 = double 无参，秒）
+        // 最优先：SPTPlayerState -position 钩子（C 侧，每帧更新）。
+        // 9.2.6 上 statefulPlayer 恒为 nil，这条是唯一可靠的位置来源。
+        if EeveePlayerStatePositionAvailable() {
+            getter = { EeveePlayerStatePositionCurrent() }
+            sourceLabel = "SPTPlayerState.position (C hook)"
+            writeDebugLog("[WordByWord] position source: \(sourceLabel)")
+            return
+        }
+
+        // 次选：statefulPlayer.position —— 已由 runtime dump 确认（d16@0:8 = double 无参，秒）
         if let p = statefulPlayer as? NSObject, p.responds(to: Selector("position")) {
             let g = Dynamic.convert(p, to: WordByWordPlayerPositionGetter.self)
             getter = { g.position() }
