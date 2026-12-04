@@ -1168,6 +1168,12 @@ func getLyricsDataAndPlaceholderFlag(
     }
 
     guard let track = track else {
+        // 这条日志是「自定义歌词不出」时**唯一**能分辨根因的一行：三个来源各自有没有值。
+        // 只有它能让下一次真机日志直接说出是「播放器实例没抓到」还是「抓到了但没有曲目」，
+        // 而不是又回到猜（`[HCUS] no real lyrics this time … (fetch error)` 只说明结果）。
+        writeDebugLog(
+            "[Lyrics] no current track after \(String(format: "%.1f", Date().timeIntervalSince(startTime)))s — \(eeveeTrackSourcesSummary())"
+        )
         throw LyricsError.noCurrentTrack
     }
 

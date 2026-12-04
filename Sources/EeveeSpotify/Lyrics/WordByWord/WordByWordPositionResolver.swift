@@ -17,6 +17,8 @@ final class WordByWordPositionResolver {
     static let shared = WordByWordPositionResolver()
 
     private var getter: (() -> Double)?
+    /// `statefulPlayer` 转出来的 `-position` 取用器。抓到一次就存着 —— 这条每帧都在走。
+    private var playerPositionGetter: WordByWordPlayerPositionGetter?
     private(set) var sourceLabel: String = "unresolved"
     private var sampleCount = 0
     private var didLogUnresolved = false
@@ -24,20 +26,33 @@ final class WordByWordPositionResolver {
     /// 逐策略探测：先试方法（responds 检查后 Dynamic.convert 调用），再试 ivar（class_getInstanceVariable 检查后读取）。
     /// 任一环节检查不通过就跳过，保证永不因猜错签名崩溃。
     func resolve() {
-        // 最优先：SPTPlayerState -position 钩子（C 侧，每帧更新）。
-        // 9.2.6 上 statefulPlayer 恒为 nil，这条是唯一可靠的位置来源。
-        if EeveePlayerStatePositionAvailable() {
-            getter = { EeveePlayerStatePositionCurrent() }
-            sourceLabel = "SPTPlayerState.position (C hook)"
-            writeDebugLog("[WordByWord] position source: \(sourceLabel)")
-            return
-        }
+        // 位置源在**每次取值时**再决定，因为 `statefulPlayer` 是被 hook 懒抓进来的
+        // （`StatefulPlayerInstanceHook`）—— 第一次问的时候它可能还没露头。
+        //
+        // 顺序：
+        // ① `statefulPlayer.position`（活播放器，9.2.6 上靠它自己的方法把实例抓进来）；
+        // ② `SPTPlayerState -position`（C 侧兜底：9.2.6 仍响应 `-position`，但只有别人问它时才更新）。
+        //
+        // 两条都不成立时**不装 getter**：`currentPositionSeconds()` 会返回 nil，下一次再 resolve
+        // —— 保留原来「还没准备好就别硬报 0」的语义。
+        let playerReady = (statefulPlayer as? NSObject)?.responds(to: Selector("position")) ?? false
+        if playerReady || EeveePlayerStatePositionAvailable() {
+            getter = { [weak self] in
+                if let p = statefulPlayer as? NSObject, p.responds(to: Selector("position")) {
+                    if let cached = self?.playerPositionGetter { return cached.position() }
 
-        // 次选：statefulPlayer.position —— 已由 runtime dump 确认（d16@0:8 = double 无参，秒）
-        if let p = statefulPlayer as? NSObject, p.responds(to: Selector("position")) {
-            let g = Dynamic.convert(p, to: WordByWordPlayerPositionGetter.self)
-            getter = { g.position() }
-            sourceLabel = "statefulPlayer.position() -> Double"
+                    let converted = Dynamic.convert(p, to: WordByWordPlayerPositionGetter.self)
+                    self?.playerPositionGetter = converted
+                    return converted.position()
+                }
+
+                if EeveePlayerStatePositionAvailable() {
+                    return EeveePlayerStatePositionCurrent()
+                }
+
+                return 0
+            }
+            sourceLabel = "statefulPlayer.position / SPTPlayerState.position (dynamic)"
             writeDebugLog("[WordByWord] position source: \(sourceLabel)")
             return
         }

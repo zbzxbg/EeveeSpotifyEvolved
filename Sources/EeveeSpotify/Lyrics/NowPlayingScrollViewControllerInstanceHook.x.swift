@@ -57,6 +57,45 @@ class NowPlayingPlatformSwiftServiceImplementationHook: ClassHook<NSObject> {
     }
 }
 
+/// 9.2.6：`provideStatefulPlayer` / `provideStatefulPlayerWithFeatureIdentifier:` 两个工厂方法
+/// 都不在了，上面那两个 hook 于是永不装，`statefulPlayer` 恒为 nil —— 取词拿不到曲目
+/// （`noCurrentTrack`）、逐词进度没有位置源、播放图标按 `isPlaying=false` 画反，全是这一个根因。
+///
+/// **实现类本身还在**：`NowPlaying_PlatformImpl.StatefulPlayerImplementation`，而且它自己就有
+/// `-currentTrack`（`@16@0:8`）、`-position`（`d16@0:8`）、`-setPlayerState:`（`v24@0:8@16`）——
+/// 已经在 9.2.6 的 `__objc_classlist` 里逐字核对过（类名 `_TtC23NowPlaying_PlatformImpl28StatefulPlayerImplementation`，
+/// 实例变量 `_track` 的类型就是 `@"SPTPlayerTrack"`）。
+///
+/// 所以不再等工厂把实例交出来：**它自己开口的时候抓一次**。三个入口都挂，谁先来谁算数
+/// （`-currentTrack` 是取词链路一定会问的，`-setPlayerState:` 是每次播放状态变化都会走的）。
+/// 抓到之后整条链路照旧读 `statefulPlayer`，不需要改下游任何代码。
+private func adoptStatefulPlayer(_ object: NSObject) {
+    guard statefulPlayer == nil else { return }
+
+    statefulPlayer = Dynamic.convert(object, to: StatefulPlayerImplementation.self)
+    writeDebugLog("[Lyrics] captured StatefulPlayerImplementation from its own method")
+}
+
+class StatefulPlayerInstanceHook: ClassHook<NSObject> {
+    typealias Group = BaseLyricsGroup
+    static let targetName = "_TtC23NowPlaying_PlatformImpl28StatefulPlayerImplementation"
+
+    func currentTrack() -> SPTPlayerTrack? {
+        adoptStatefulPlayer(target)
+        return orig.currentTrack()
+    }
+
+    func position() -> Double {
+        adoptStatefulPlayer(target)
+        return orig.position()
+    }
+
+    func setPlayerState(_ state: NSObject?) {
+        adoptStatefulPlayer(target)
+        orig.setPlayerState(state)
+    }
+}
+
 class NowPlayingScrollPrivateServiceImplementationHook: ClassHook<NSObject> {
     // 类还在，但 `provideScrollViewControllerWithDependencies:` 已被 9.1.x 移除
     // → 隔离组，永不激活。

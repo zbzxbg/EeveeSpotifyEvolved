@@ -1,13 +1,15 @@
-// 当前曲目 + 播放位置：从 `SPTPlayerState` 那一拍 `-position` 里顺手读出来。
+// 当前曲目 + 播放位置：从 `SPTPlayerState` 那几拍里顺手读出来。
 //
 // 为什么要这一层：9.2.6 的 `NowPlayingPlatformSwiftServiceImplementation` 不提供
-// `provideStatefulPlayer*`，`statefulPlayer` 因此恒为 nil；而歌词取词要「当前曲目的标题/歌手」。
-// `SPTPlayerState` 仍响应 `-position`，播放页每帧都问它，借那一拍：
-//   ① 把 position 值缓存下来，供 WordByWordPositionResolver 用（解决按钮图标反问题）；
-//   ② 若 `-track` 或 `-currentTrack` 仍响应，就顺手把曲目记下来（歌词链路用）。
+// `provideStatefulPlayer*`，工厂那条路断了，歌词取词要「当前曲目的标题/歌手」。
 //
-// 9.2.6 实测 `-track` 已不在，所以安装条件**只要求 `-position`**；
-// `-track` 改为在 hook 内部 `respondsToSelector:` 后再调，不再是前提条件。
+// ⚠️ 之前这里写着「9.2.6 实测 `-track` 已不在」—— **那是错的**。对着 9.2.6 的
+// `__objc_classlist` 逐字核过：`SPTPlayerState` 仍然同时有
+// `-position`（`d16@0:8`）与 `-track`（`@16@0:8`），实例变量 `_track` 的类型就是
+// `@"SPTPlayerTrack"`。所以 `-track` 也挂上，别只指望 `-position` 那一拍
+// （9.2.6 的播放页可能压根不问 `-position`，位置由本地时钟推）。
+//
+// 两条都只是**兜底**：主来源是 `StatefulPlayerInstanceHook` 抓到的活播放器实例。
 %config(generator=internal);
 
 #import <Foundation/Foundation.h>
@@ -17,6 +19,7 @@
 // 只声明我们要用的选择器；其它方法不在这里。
 @interface SPTPlayerState : NSObject
 - (double)position;
+- (id)track;
 @end
 
 static id     sg_track;
@@ -36,7 +39,7 @@ BOOL   EeveePlayerStatePositionAvailable(void) { return sg_positionSeen; }
     sg_position     = value;
     sg_positionSeen = YES;
 
-    // ② 曲目：-track 在 9.2.6 已消失，退而试 -currentTrack；都没有就跳过。
+    // ② 曲目：`-track` 仍在（见文件头），顺手记一次；`-currentTrack` 只是保险。
     //
     // 走 `objc_msgSend` 而不是 `performSelector:`：选择器是变量，后者会让 ARC
     // 无从判断返回值所有权，`-Warc-performSelector-leaks` 在 `-Werror` 下直接失败。
@@ -54,6 +57,15 @@ BOOL   EeveePlayerStatePositionAvailable(void) { return sg_positionSeen; }
 
     return value;
 }
+
+// `-track` 被谁问到就记谁：播放页 / 歌词客户端都会问，比 `-position` 更容易撞上。
+- (id)track {
+    id track = %orig;
+    if (track && track != sg_track) {
+        sg_track = track;
+    }
+    return track;
+}
 %end
 %end
 
@@ -62,8 +74,9 @@ BOOL EeveePlayerStateTrackInstall(void) {
     if (cls == Nil) {
         return NO;
     }
-    // 只要 -position 存在就装：-track 已在 hook 内部按需调用，不再是前提条件。
-    if (![cls instancesRespondToSelector:@selector(position)]) {
+    // `-position` 与 `-track` 都在（9.2.6 已核对）；只要有一个在就装得成。
+    if (![cls instancesRespondToSelector:@selector(position)] &&
+        ![cls instancesRespondToSelector:@selector(track)]) {
         return NO;
     }
     %init(EeveePlayerStateTrack);
