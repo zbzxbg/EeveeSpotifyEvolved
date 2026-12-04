@@ -315,7 +315,7 @@ final class ListeningStatsRecorder {
 
     private func currentTrack() -> SPTPlayerTrack? {
         // 不开歌词时 `statefulPlayer` 可能抓不到，再退到播放页 view model 上那份。
-        statefulPlayer?.currentTrack() ?? nowPlayingScrollViewController?.loadedTrack
+        eeveeCurrentTrack()
     }
 
     private func makeTrackInfo(track: SPTPlayerTrack?, nowPlaying: [String: Any]?) -> TrackInfo? {

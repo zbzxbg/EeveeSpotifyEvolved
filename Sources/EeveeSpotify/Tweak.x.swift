@@ -929,6 +929,9 @@ struct EeveeSpotify: Tweak {
             // 建连才被接管）。它与上面那条 fishhook 不冲突：两边各自保存"重绑前的指针并转发"，
             // 谁先装都会形成 我们自己 → 引擎 → 系统 的同一条链。
             SpeedPitch.activate()
+            // 当前曲目的第三条兜底：9.2.6 上 `provideStatefulPlayer*` 那两个工厂方法不在了，
+            // 歌词/封面这些"要当前曲目"的链路改从 `SPTPlayerState` 那次读取里拿。
+            activatePlayerStateTrack()
             // 音频驱动功能：两颗开关任一开着才起 30Hz 那条通道（关着时这里是两次 bool 读）。
             AudioReactiveEngine.shared.refresh()
             // AirPods 点头/摇头切歌：开关开着、且耳机真的在给头部姿态数据才启动。

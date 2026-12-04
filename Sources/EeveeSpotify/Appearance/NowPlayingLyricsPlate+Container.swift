@@ -489,7 +489,7 @@ extension NowPlayingLyricsPlate {
     }
 
     static func currentTrackId() -> String? {
-        let id = (statefulPlayer?.currentTrack() ?? nowPlayingScrollViewController?.loadedTrack)?
+        let id = (eeveeCurrentTrack())?
             .trackIdentifier ?? ""
         return id.isEmpty ? nil : id
     }

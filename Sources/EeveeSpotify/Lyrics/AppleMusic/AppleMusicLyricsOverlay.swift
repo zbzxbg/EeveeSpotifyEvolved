@@ -292,7 +292,7 @@ final class AppleMusicLyricsOverlayHost {
     /// 而曲名在 TTML 里也不一定准（`musicName` 可能是别的语言写法）。
     /// 直接问播放器拿，和手机其他界面显示的一致。
     private func refreshShellMetadata() {
-        let track = statefulPlayer?.currentTrack() ?? nowPlayingScrollViewController?.loadedTrack
+        let track = eeveeCurrentTrack()
         // 行模型与壳文本一起对齐：这一份模型从此就"属于"这首歌（见 `hasForeignLineModel`）。
         currentModelTrackId = track?.trackIdentifier ?? ""
         currentTrackTitle = track?.trackTitle() ?? ""
@@ -304,7 +304,7 @@ final class AppleMusicLyricsOverlayHost {
 
     /// 当前播放器的曲目 id。判据两侧必须取自**同一个来源**。
     private func liveTrackId() -> String {
-        (statefulPlayer?.currentTrack() ?? nowPlayingScrollViewController?.loadedTrack)?
+        (eeveeCurrentTrack())?
             .trackIdentifier ?? ""
     }
 

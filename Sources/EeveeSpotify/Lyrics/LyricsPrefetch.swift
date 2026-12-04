@@ -85,7 +85,7 @@ enum LyricsPrefetch {
     }
 
     private static func currentTrackIdentifier() -> String? {
-        let track = statefulPlayer?.currentTrack() ?? nowPlayingScrollViewController?.loadedTrack
+        let track = eeveeCurrentTrack()
         guard let identifier = track?.trackIdentifier, !identifier.isEmpty else { return nil }
         return identifier
     }

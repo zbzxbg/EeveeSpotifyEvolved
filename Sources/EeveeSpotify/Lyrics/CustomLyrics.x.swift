@@ -162,7 +162,7 @@ private func allArtistNames(from track: SPTPlayerTrack) -> [String] {
 }
 
 private func loadCustomLyricsForCurrentTrack() throws -> Lyrics {
-    guard let track = statefulPlayer?.currentTrack() ?? nowPlayingScrollViewController?.loadedTrack else {
+    guard let track = eeveeCurrentTrack() else {
         throw LyricsError.noCurrentTrack
     }
 
@@ -714,7 +714,7 @@ private func loadCustomLyricsForCurrentTrack() throws -> Lyrics {
     // ⚠️ 这两个字段不能一起改：都设黑 = 整片全黑，都设白 = 整片全白。
     func synthesizedLyricsColors() -> LyricsColors {
         let settings = UserDefaults.lyricsColors
-        let track = statefulPlayer?.currentTrack() ?? nowPlayingScrollViewController?.loadedTrack
+        let track = eeveeCurrentTrack()
 
         let extractedColor: String? = switch EeveeSpotify.hookTarget {
         case .lastAvailableiOS14:
@@ -1147,7 +1147,7 @@ func getLyricsDataAndPlaceholderFlag(
     // 这里唯一能拿到的"这一首是谁"只有播放器 / 正在播放页（按 URI 反查元数据没有接口），
     // 所以只能多等：3s 覆盖"播放器元数据比歌词请求晚一拍"这个窗口。
     // 代价：这次响应最多被多留 3s（本来也会挂住到取词完成，18s 预算内）。
-    var track = statefulPlayer?.currentTrack() ?? nowPlayingScrollViewController?.loadedTrack
+    var track = eeveeCurrentTrack()
     var trackIdentifier = track?.trackIdentifier ?? ""
     let maxWaitTime: TimeInterval = 3.0
     let startTime = Date()
@@ -1160,7 +1160,7 @@ func getLyricsDataAndPlaceholderFlag(
         }
 
         RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.05))
-        track = statefulPlayer?.currentTrack() ?? nowPlayingScrollViewController?.loadedTrack
+        track = eeveeCurrentTrack()
         trackIdentifier = track?.trackIdentifier ?? ""
     }
 

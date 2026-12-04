@@ -27,7 +27,7 @@ enum LyricsSongSourcePrompt {
         let trackId = currentLyricsDtoTrackId.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trackId.isEmpty, let source = currentLyricsSource else { return nil }
 
-        let track = statefulPlayer?.currentTrack() ?? nowPlayingScrollViewController?.loadedTrack
+        let track = eeveeCurrentTrack()
         let title = track?.string(ifResponding: "trackTitle") ?? ""
         let artist = track?.string(ifResponding: "artistName")
             ?? track?.string(ifResponding: "artistTitle")

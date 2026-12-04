@@ -65,8 +65,7 @@ enum NowPlayingMotionArtwork {
     /// 四样都从 `SPTPlayerTrack` 读（与歌词链路同一处口径）：`metadata["album_title"]` 是
     /// 专辑，`trackDurationMilliseconds` 把 `duration` / `duration_ms` 各种写法都归一化成了毫秒。
     static func currentTrack() -> Track? {
-        guard let track = statefulPlayer?.currentTrack()
-            ?? nowPlayingScrollViewController?.loadedTrack else { return nil }
+        guard let track = eeveeCurrentTrack() else { return nil }
 
         let metadata = track.metadata()
         let title = track.trackTitle().trimmingCharacters(in: .whitespacesAndNewlines)

@@ -505,8 +505,7 @@ final class LockScreenArtworkResolver {
 
     private func metadataCoverURL(title: String, artist: String) async -> URL? {
         await MainActor.run { () -> URL? in
-            guard let track = statefulPlayer?.currentTrack()
-                ?? nowPlayingScrollViewController?.loadedTrack else {
+            guard let track = eeveeCurrentTrack() else {
                 return nil
             }
             let metadata = track.metadata()
@@ -663,8 +662,7 @@ final class LockScreenArtworkResolver {
 
     private func currentTrackSnapshot() async -> TrackSnapshot? {
         await MainActor.run { () -> TrackSnapshot? in
-            guard let track = statefulPlayer?.currentTrack()
-                ?? nowPlayingScrollViewController?.loadedTrack else {
+            guard let track = eeveeCurrentTrack() else {
                 return nil
             }
             let identifier = track.trackIdentifier

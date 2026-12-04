@@ -2864,7 +2864,7 @@ enum NowPlayingIOS27 {
     }
 
     private static func currentTrackMetadata() -> [String: String] {
-        let track = statefulPlayer?.currentTrack() ?? nowPlayingScrollViewController?.loadedTrack
+        let track = eeveeCurrentTrack()
         return track?.metadata() ?? [:]
     }
 

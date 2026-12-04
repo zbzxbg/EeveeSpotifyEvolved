@@ -402,7 +402,7 @@ final class LyricsBackdropView: UIView {
     }
 
     private func loadArtworkIfNeeded() {
-        let track = statefulPlayer?.currentTrack() ?? nowPlayingScrollViewController?.loadedTrack
+        let track = eeveeCurrentTrack()
         let trackKey = track?.trackIdentifier ?? "unknown"
 
         guard !isLoading, lastLoadedTrackKey != trackKey else { return }
@@ -433,7 +433,7 @@ final class LyricsBackdropView: UIView {
                 return
             }
             // 期间可能已经换歌，只在仍是同一首时套用。
-            let current = statefulPlayer?.currentTrack() ?? nowPlayingScrollViewController?.loadedTrack
+            let current = eeveeCurrentTrack()
             guard (current?.trackIdentifier ?? "unknown") == trackKey else { return }
             self.blurredImageView.image = image
         }

@@ -138,7 +138,7 @@ struct EeveeLyricsSongExclusionsView: View {
     }
 
     private func reload() {
-        let track = statefulPlayer?.currentTrack() ?? nowPlayingScrollViewController?.loadedTrack
+        let track = eeveeCurrentTrack()
         currentTrackId = track?.trackIdentifier ?? ""
         currentTitle = track?.string(ifResponding: "trackTitle") ?? ""
         currentArtist = track?.string(ifResponding: "artistName")

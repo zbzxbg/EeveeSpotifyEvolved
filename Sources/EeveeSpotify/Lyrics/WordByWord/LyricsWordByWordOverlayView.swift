@@ -506,7 +506,7 @@ final class LyricsWordByWordOverlayView: UIView, UIScrollViewDelegate {
     /// 从 `SPTPlayerTrack` 取（与新层一致）：歌词里没有歌手名，
     /// 而曲名在歌词数据里可能是别的语言写法。
     private func refreshShellMetadata() {
-        let track = statefulPlayer?.currentTrack() ?? nowPlayingScrollViewController?.loadedTrack
+        let track = eeveeCurrentTrack()
         shellTitle = track?.trackTitle() ?? ""
         shellArtist = (EeveeSpotify.hookTarget == .lastAvailableiOS14
             ? track?.artistTitle()
@@ -942,7 +942,7 @@ final class LyricsWordByWordOverlayView: UIView, UIScrollViewDelegate {
     /// 是在歌词注入**之后**才写回这个值，只按歌名做 key 会一直用首次算出的底色。
     private func backdropKey() -> String? {
         guard backdropEnabled else { return nil }
-        let track = statefulPlayer?.currentTrack() ?? nowPlayingScrollViewController?.loadedTrack
+        let track = eeveeCurrentTrack()
         let trackKey = track?.trackIdentifier ?? "unknown"
         return "\(trackKey)|\(NgzhwmSettingsViewModel.isLyricsBackdropMaterialEnabled)|\(currentLyricsBackgroundColorARGB)"
     }

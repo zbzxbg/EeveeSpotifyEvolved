@@ -129,7 +129,7 @@ func wordByWordSolidBackgroundColor() -> UIColor {
         return UIColor(Color(hex: settings.staticColor))
     }
 
-    let track = statefulPlayer?.currentTrack() ?? nowPlayingScrollViewController?.loadedTrack
+    let track = eeveeCurrentTrack()
     let extractedHex: String? = {
         switch EeveeSpotify.hookTarget {
         case .lastAvailableiOS14: return track?.extractedColorHex()

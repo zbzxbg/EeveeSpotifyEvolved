@@ -579,7 +579,7 @@ func refreshNowPlayingBackdrop(page: UIViewController? = nil) {
         return
     }
 
-    let track = statefulPlayer?.currentTrack() ?? nowPlayingScrollViewController?.loadedTrack
+    let track = eeveeCurrentTrack()
     let hex = track?.metadata()["extracted_color"]
     if hex == nil {
         // 而当时分不清

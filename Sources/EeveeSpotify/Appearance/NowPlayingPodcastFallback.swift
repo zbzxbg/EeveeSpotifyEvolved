@@ -37,7 +37,7 @@ enum NowPlayingPodcastFallback {
     }
 
     private static func currentTrack() -> SPTPlayerTrack? {
-        statefulPlayer?.currentTrack() ?? nowPlayingScrollViewController?.loadedTrack
+        eeveeCurrentTrack()
     }
 
     private static func isPodcastTrack(_ track: SPTPlayerTrack) -> Bool {
