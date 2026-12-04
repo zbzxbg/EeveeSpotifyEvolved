@@ -48,7 +48,8 @@ enum AudioDSP {
     private static var enabled = false
     private static var preampLinear = 1.0
     private static var sampleRate = 0.0
-    /// 每次参数变化 +1：render 发现它变了就清滤波状态（避免旧参数下的振铃带进新参数）。
+    /// 开关和交叉馈送拓扑变化时递增；render 发现它变了就清滤波状态。
+    /// EQ/架式/预设参数只更新目标系数，由 render 线程平滑过渡。
     private static var resetCounter: UInt32 = 0
     private static var sourceFormat: AudioStreamBasicDescription?
 
@@ -209,7 +210,8 @@ enum AudioDSP {
         let specs = customChain?.filters ?? defaultChainSpecs(bands: bands, lowShelf: lowShelf, highShelf: highShelf)
         if specs != chainSpecs {
             chainSpecs = specs
-            resetCounter &+= 1
+            // 系数会在 render 线程逐块平滑到新目标；保留 biquad 历史状态，
+            // 避免切换预设时把连续信号突然截断成一次瞬态。
         }
         chainCount = min(specs.count, chainCapacity)
         let chainPreamp = customChain?.preampLinear ?? 1
