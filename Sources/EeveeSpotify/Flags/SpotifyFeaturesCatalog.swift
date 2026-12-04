@@ -21,6 +21,11 @@ import Foundation
 //
 // 数据来源：9.2.2 主二进制的 flag 表（`Payload/Spotify.app/Spotify` 里的
 // `<scope>.<name>` 连续字符串），逐条核对过存在性 —— 不存在的条目上屏就是"点了没反应"。
+//
+// ⚠️ 那张表**不是 flag 存在性的权威来源**：它只收"二进制里以 `<scope>.<name>` 连续形态
+// 出现"的字面量，而运行时读到的 flag 可以完全不在这个形态里（`ios-feature-ontour` 就是
+// 三条在跑、表里只有一条）。所以"表里查不到"不能当成"已经没了"。
+// 收一条新版本才有的 flag 时，用 `minimumSpotifyVersion` 加门槛，别指望表来挡。
 
 /// 一条可读的 Spotify 开关。
 struct SpotifyFeatureFlag: Hashable {
@@ -31,8 +36,24 @@ struct SpotifyFeatureFlag: Hashable {
     /// 需要额外提醒的行；`nil` = 名字已经够清楚。
     var noteKey: String? = nil
 
+    /// 这条 flag 从哪个 Spotify 版本起才存在；`nil` = 一直都在。
+    ///
+    /// 写进去要能命中才有意义：`FlagOverride` 的 `.forceBool` 在 flag 不存在时是**追加**
+    /// 而不是报错，所以旧版本上写出去不崩、只是永远不生效，只在 `[Flags] override …`
+    /// 那一行里体现为 `0 match(es)`。收一条新版本的 flag 就必须带上这个门槛，
+    /// 否则旧版本用户看到的是一个点了没反应的开关。
+    var minimumSpotifyVersion: String? = nil
+
     var scope: String { SpotifyFeaturesCatalog.scope(of: key) }
     var name: String { SpotifyFeaturesCatalog.name(of: key) }
+
+    /// 当前这版 Spotify 上有没有这条 flag。
+    func isAvailable(on version: String) -> Bool {
+        guard let minimum = minimumSpotifyVersion,
+              let required = SpotifyVersion(minimum),
+              let current = SpotifyVersion(version) else { return true }
+        return current >= required
+    }
 }
 
 struct SpotifyFeatureSection: Hashable {
@@ -99,6 +120,17 @@ enum SpotifyFeaturesCatalog {
             ]
         ),
         SpotifyFeatureSection(
+            titleKey: "spotify_features_section_lyrics",
+            flags: [
+                SpotifyFeatureFlag(
+                    key: "ios-feature-lyrics.vocal_removal_mask_v2_enabled",
+                    labelKey: "spotify_features_vocal_removal_mask_v2",
+                    noteKey: "spotify_features_vocal_removal_mask_v2_note",
+                    minimumSpotifyVersion: "9.2.6"
+                ),
+            ]
+        ),
+        SpotifyFeatureSection(
             titleKey: "spotify_features_section_sleep_timer",
             flags: [
                 SpotifyFeatureFlag(
@@ -149,6 +181,19 @@ enum SpotifyFeaturesCatalog {
     /// 这一页会写的全部 flag 键（重置按钮与检查脚本都从这里取）。
     static var allKeys: [String] {
         sections.flatMap { section in section.flags.map(\.key) } + aiBadgeFlags
+    }
+
+    /// 这一版 Spotify 上真的存在的那些分区。
+    ///
+    /// 一条都没有的分区整段不渲染：只剩一个标题的分组比不显示更让人困惑。
+    /// `allKeys` 刻意**不**过滤 —— 重置按钮要能把旧版本写过的覆盖也删干净，
+    /// 否则换回旧版本后那几条覆盖会永远留在表里。
+    static func sections(on version: String) -> [SpotifyFeatureSection] {
+        sections.compactMap { section in
+            let available = section.flags.filter { $0.isAvailable(on: version) }
+            guard !available.isEmpty else { return nil }
+            return SpotifyFeatureSection(titleKey: section.titleKey, flags: available)
+        }
     }
 
     /// `scope.name` → `scope`。没有点就原样返回（那种键在页面上会被检查脚本抓出来）。

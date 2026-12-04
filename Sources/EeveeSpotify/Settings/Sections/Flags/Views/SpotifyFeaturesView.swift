@@ -19,7 +19,7 @@ struct SpotifyFeaturesSettingsView: View {
     @State private var overrides = FlagOverrideStore.all
 
     private static var sections: [SpotifyFeatureSection] {
-        SpotifyFeaturesCatalog.sections
+        SpotifyFeaturesCatalog.sections(on: RemoteFlags.shared.spotifyVersion)
     }
 
     var body: some View {

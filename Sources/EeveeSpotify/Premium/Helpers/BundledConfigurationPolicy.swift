@@ -1,6 +1,10 @@
 import Foundation
 
-private struct SpotifyVersion: Comparable {
+/// `major.minor.patch` 的比较。
+///
+/// 非 private：`SpotifyFeaturesCatalog` 用它给「这一条 flag 在这个 Spotify 版本里有没有」
+/// 加门槛 —— 表里收着一条 9.2.6 才有的 flag，9.2.2 上写出去只会得到 `0 match(es)`。
+struct SpotifyVersion: Comparable {
     let major: Int
     let minor: Int
     let patch: Int
