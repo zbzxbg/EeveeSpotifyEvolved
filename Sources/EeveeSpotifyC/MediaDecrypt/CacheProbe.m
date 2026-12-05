@@ -88,7 +88,7 @@ static BOOL tryVariants(FILE *input, const SAPMediaVariant *variants, size_t cou
                             @"key_owner": hexOf(owner),
                             @"skip": @(variants[i].skip),
                             @"counter": @(variants[i].counter),
-                            @"little_endian": @(variants[i].littleEndian != 0),
+                            @"little_endian": @(variants[i].little_endian != 0),
                             @"stream_offset": @(offset),
                             @"decrypted_bytes": @(produced)};
                 found = YES;
@@ -372,7 +372,7 @@ static BOOL tryDecrypt(FILE *input, NSData *identifier, NSDictionary *candidate,
                             memcpy(rv->key, record + keyOffsets[rk], 16);
                             rv->keyLength = 16;
                             memcpy(rv->iv, record + ivOffsets[ri], 16);
-                            rv->littleEndian = (int)endian;
+                            rv->little_endian = (int)endian;
                             rv->skip = skips[sm];
                             rv->counter = counters[sm];
                             rv->keyLabel = keyLabels[rk];
