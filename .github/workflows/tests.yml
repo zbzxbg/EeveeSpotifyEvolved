@@ -133,10 +133,14 @@ jobs:
       # 「Spotify 功能」页的数据层（curated flag 键）。纯 Foundation，所以能在这里真编真跑：
       # 键必须是 `<scope>.<name>`，视图靠**第一个点**切分去写覆盖 —— 写错就是"点了没反应"
       # （写了一条永远不会命中的覆盖，不报错）。这一层 `swiftc -parse` 与 l10n 检查都挡不住。
+      #
+      # 目录里带 `minimumSpotifyVersion` 的那层比较用的是 `BundledConfigurationPolicy.swift`
+      # 的 `SpotifyVersion`，所以那份必须一起编：少写一行就是 `cannot find type` 让这一步红。
       - name: Spotify features catalog
         run: |
           swiftc Tests/SpotifyFeatures/main.swift \
                  Sources/EeveeSpotify/Flags/SpotifyFeaturesCatalog.swift \
+                 Sources/EeveeSpotify/Premium/Helpers/BundledConfigurationPolicy.swift \
                  -o spotify-features-tests
           ./spotify-features-tests
 
