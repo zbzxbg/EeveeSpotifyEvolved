@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import UniformTypeIdentifiers
 
 /// 「调试」页：排查/验证型开关 + 只读转储工具（见 `EeveeDebugSettingsViewModel`）。
 ///
@@ -27,6 +28,9 @@ struct EeveeDebugSettingsView: View {
     /// 「卡拉OK人声分离自检」的结果（每步一行），以及跑动/下载期间禁用按钮。
     @State private var karaokeLines: [String] = []
     @State private var karaokeBusy = false
+
+    /// 试听文件的系统选择器。宿主 App 没开文件共享，所以只能从这里把文件拿进沙盒。
+    @State private var karaokeImportShown = false
 
     var body: some View {
         List {
@@ -61,6 +65,21 @@ struct EeveeDebugSettingsView: View {
                 // inset-grouped（胶囊卡片）—— 为什么、怎么做的见 `EeveeSettingsView` 顶部那段
         .listStyle(InsetGroupedListStyle())
         .animation(.default, value: viewModel.animationValues)
+        // 试听文件的入口。这是唯一能把文件送进这个沙盒的路 —— 宿主 Spotify.app 的
+        // Info.plist 没有开文件共享，「文件」App 里看不到它的 Documents。
+        .fileImporter(
+            isPresented: $karaokeImportShown,
+            allowedContentTypes: [.audio],
+            allowsMultipleSelection: false
+        ) { result in
+            switch result {
+            case .success(let urls):
+                guard let url = urls.first else { return }
+                karaokeLines = [KaraokeProbe.importMix(from: url)]
+            case .failure(let error):
+                karaokeLines = ["import failed: \(error.localizedDescription)"]
+            }
+        }
     }
 
     /// 「分享日志前脱敏」。
@@ -181,6 +200,11 @@ struct EeveeDebugSettingsView: View {
                     .disabled(karaokeBusy)
                 }
             }
+
+            Button("karaoke_import".localized) {
+                karaokeImportShown = true
+            }
+            .disabled(karaokeBusy)
 
             Button("karaoke_run".localized) {
                 karaokeBusy = true

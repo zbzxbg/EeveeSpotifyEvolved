@@ -17,14 +17,21 @@ enum KaraokeProbe {
 
     static let logTag = "[Karaoke]"
 
-    /// 试听文件的约定位置：用户把 44.1 kHz 立体声 wav 放到这里，自检就会处理它。
+    /// 试听文件放这里。文件名以 `mix.` 开头就算，wav / m4a / mp3 都认。
     static var workingDirectory: URL {
         let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
             ?? URL(fileURLWithPath: NSHomeDirectory())
         return documents.appendingPathComponent("EeveeKaraoke", isDirectory: true)
     }
 
-    static var mixURL: URL { workingDirectory.appendingPathComponent("mix.wav") }
+    /// 目录里第一个 `mix.*`。格式不在这里挑：转格式在读入那一步做（见 `readStereo44k`），
+    /// 否则「手上只有一首 m4a」就卡住了 —— 而这首歌是不是 44.1 kHz 立体声，本来也不该由用户操心。
+    static var mixURL: URL? {
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: workingDirectory.path)) ?? []
+        guard let name = names.filter({ $0.hasPrefix("mix.") }).sorted().first else { return nil }
+        return workingDirectory.appendingPathComponent(name)
+    }
+
     static var vocalsURL: URL { workingDirectory.appendingPathComponent("vocals.wav") }
     static var backingURL: URL { workingDirectory.appendingPathComponent("backing.wav") }
 
@@ -85,6 +92,37 @@ enum KaraokeProbe {
         }
     }
 
+    /// 把一个外部音频文件复制成 `mix.<ext>`，覆盖已有的同名前缀文件。
+    ///
+    /// 为什么需要这一步：宿主是 Spotify.app，它的 Info.plist 没开文件共享，所以「文件」App
+    /// 里根本看不到这个沙盒的 `Documents` —— 唯一能把文件送进来的路，是 App 自己弹系统
+    /// 文件选择器（设置页那颗「导入」），再由这里落盘。
+    static func importMix(from url: URL) -> String {
+        let extensionName = url.pathExtension
+        guard !extensionName.isEmpty else {
+            return "import failed: the file has no extension, so its format cannot be told"
+        }
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer {
+            if scoped { url.stopAccessingSecurityScopedResource() }
+        }
+        do {
+            let fileManager = FileManager.default
+            try fileManager.createDirectory(at: workingDirectory, withIntermediateDirectories: true)
+            if let existing = mixURL {
+                try fileManager.removeItem(at: existing)
+            }
+            let destination = workingDirectory.appendingPathComponent("mix." + extensionName)
+            try fileManager.copyItem(at: url, to: destination)
+            let attributes = try? fileManager.attributesOfItem(atPath: destination.path)
+            let bytes = (attributes?[.size] as? NSNumber)?.intValue ?? 0
+            log("imported \(destination.lastPathComponent)")
+            return "imported \(destination.lastPathComponent) (\(bytes / 1024) KB)"
+        } catch {
+            return "import failed: \(error.localizedDescription)"
+        }
+    }
+
     // MARK: - 自检主体
 
     private struct Report {
@@ -106,13 +144,17 @@ enum KaraokeProbe {
         result.add("")
 
         // 2. 试听文件的准备情况。
-        let hasMix = FileManager.default.fileExists(atPath: mixURL.path)
-        result.add("mix.wav: \(hasMix ? mixURL.path : "not present (put a 44.1 kHz stereo wav at " + workingDirectory.path + "/mix.wav)")")
+        let mix = mixURL
+        if let mix = mix {
+            result.add("mix: \(mix.lastPathComponent) in \(workingDirectory.path)")
+        } else {
+            result.add("mix: none — import one from this page (any wav / m4a / mp3 works)")
+        }
         result.add("")
 
         // 3. 模型：加载、预热、计时、试听文件分离。
         if #available(iOS 18.0, *) {
-            appendModelReport(to: &result, separateFile: hasMix)
+            appendModelReport(to: &result, mix: mix)
         } else {
             result.add("model: needs iOS 18 (this is \(UIDevice.current.systemVersion))")
         }
@@ -183,7 +225,7 @@ enum KaraokeProbe {
     /// 拿它跟别的组合比会把真正跑得快的那个排到最后。所以固定「编译一窗 + 两窗计时」，
     /// 只用后面的稳态值做比较。
     @available(iOS 18.0, *)
-    private static func appendModelReport(to result: inout Report, separateFile: Bool) {
+    private static func appendModelReport(to result: inout Report, mix: URL?) {
         // 神经引擎专用的那个排前面：它才是为这颗芯片编的，先测最快能拿到答案。
         let order: [KaraokeModelStore.Kind] = [.ane, .light]
         let installed = order.filter { KaraokeModelStore.isInstalled($0) }
@@ -297,14 +339,14 @@ enum KaraokeProbe {
         }
         result.add("verdict: inside the hop — the look-ahead design is viable with this combination")
 
-        guard separateFile else { return }
+        guard let mix = mix else { return }
         do {
             // 重新加载胜出的那个组合：扫一遍时前后换过好几个模型，留着不如重来。
             let model = try KaraokeVocalModel(url: KaraokeModelStore.modelURL(for: kind),
                                               computeUnits: bestUnits)
             result.add("file: separating with \(kind.rawValue) \(title(of: bestUnits))")
             try model.warmUp()
-            result.lines.append(contentsOf: try separateMixFile(model: model))
+            result.lines.append(contentsOf: try separateMixFile(url: mix, model: model))
         } catch {
             result.add("file: failed — \(error.localizedDescription)")
         }
@@ -323,7 +365,88 @@ enum KaraokeProbe {
 
     // MARK: - 整曲分离
 
-    /// 把 `mix.wav` 的头一段分离，写 `vocals.wav` 与 `backing.wav`。
+    /// 读成 44.1 kHz 立体声 float32，只取前 `fileSeconds` 秒。
+    ///
+    /// 源格式不对时在这里转，而不是让调用方去要求用户「先转成 wav」：手机上传来的多是
+    /// m4a，桌面音源常见 48 kHz，单声道的现场录音也不少 —— 这些模型都吃不了，
+    /// 但全都是 AVAudioConverter 一行能解决的事，没有理由变成用户的负担。
+    @available(iOS 18.0, *)
+    private static func readStereo44k(_ url: URL) throws -> (left: [Float], right: [Float], note: String) {
+        let input = try AVAudioFile(forReading: url)
+        let source = input.processingFormat
+        let targetRate = Double(KaraokeFormat.sampleRate)
+        let capSeconds = Double(fileSeconds)
+        let note = "\(url.lastPathComponent) \(Int(source.sampleRate)) Hz \(source.channelCount) ch"
+
+        guard let target = AVAudioFormat(commonFormat: .pcmFormatFloat32,
+                                        sampleRate: targetRate,
+                                        channels: 2,
+                                        interleaved: false) else {
+            throw KaraokeVocalModel.ModelError.stftUnavailable
+        }
+
+        // 源已经是目标格式：直接读，不引入任何重采样。
+        if source.sampleRate == targetRate && source.channelCount == 2 {
+            let cap = AVAudioFramePosition(targetRate * capSeconds)
+            let frames = AVAudioFrameCount(min(input.length, cap))
+            guard let buffer = AVAudioPCMBuffer(pcmFormat: source, frameCapacity: frames),
+                  let channels = buffer.floatChannelData else {
+                throw KaraokeVocalModel.ModelError.stftUnavailable
+            }
+            try input.read(into: buffer, frameCount: frames)
+            let count = Int(buffer.frameLength)
+            var left = [Float](repeating: 0, count: count)
+            var right = [Float](repeating: 0, count: count)
+            for i in 0..<count {
+                left[i] = channels[0][i]
+                right[i] = channels[1][i]
+            }
+            return (left, right, note)
+        }
+
+        guard let converter = AVAudioConverter(from: source, to: target) else {
+            throw KaraokeVocalModel.ModelError.badAudioFormat("cannot convert \(note)")
+        }
+        let sourceCap = AVAudioFramePosition(source.sampleRate * capSeconds)
+        let sourceFrames = AVAudioFrameCount(min(input.length, sourceCap))
+        guard let sourceBuffer = AVAudioPCMBuffer(pcmFormat: source, frameCapacity: sourceFrames) else {
+            throw KaraokeVocalModel.ModelError.stftUnavailable
+        }
+        try input.read(into: sourceBuffer, frameCount: sourceFrames)
+
+        let capacity = AVAudioFrameCount(Double(sourceBuffer.frameLength) * targetRate / source.sampleRate) + 4096
+        guard let converted = AVAudioPCMBuffer(pcmFormat: target, frameCapacity: capacity) else {
+            throw KaraokeVocalModel.ModelError.stftUnavailable
+        }
+        // 一次性把整段喂进去：回调第二次被叫就报 endOfStream，转换器自己收尾。
+        var consumed = false
+        var conversionError: NSError?
+        let status = converter.convert(to: converted, error: &conversionError) { _, inputStatus in
+            if consumed {
+                inputStatus.pointee = .endOfStream
+                return nil
+            }
+            consumed = true
+            inputStatus.pointee = .haveData
+            return sourceBuffer
+        }
+        guard status != .error, let channels = converted.floatChannelData else {
+            throw KaraokeVocalModel.ModelError.badAudioFormat(
+                conversionError?.localizedDescription ?? "conversion of \(note) failed")
+        }
+
+        let cap = Int(targetRate * capSeconds)
+        let count = min(Int(converted.frameLength), cap)
+        var left = [Float](repeating: 0, count: count)
+        var right = [Float](repeating: 0, count: count)
+        for i in 0..<count {
+            left[i] = channels[0][i]
+            right[i] = channels[1][i]
+        }
+        return (left, right, note + " → 44100 Hz stereo")
+    }
+
+    /// 把试听文件的头一段分离，写 `vocals.wav` 与 `backing.wav`。
     ///
     /// 只取前 `fileSeconds` 秒：判断音质与分离度足够，而整曲会按 O(整曲长度) 摊开十来个
     /// Float 数组，几千万帧就上到几百 MB，探针不该把 App 拖进内存告警。
@@ -331,33 +454,17 @@ enum KaraokeProbe {
     /// 伴奏不是模型算出来的，而是「原混音减人声」：这样两者相加恒等于原信号，
     /// 不会有模型之间的相位残差，听起来也不会出现只消失了一半的乐器。
     @available(iOS 18.0, *)
-    private static func separateMixFile(model: KaraokeVocalModel) throws -> [String] {
+    private static func separateMixFile(url: URL, model: KaraokeVocalModel) throws -> [String] {
         var lines: [String] = []
-        let input = try AVAudioFile(forReading: mixURL)
-        let format = input.processingFormat
-        guard format.sampleRate == Double(KaraokeFormat.sampleRate),
-              format.channelCount == 2,
-              format.commonFormat == .pcmFormatFloat32 else {
+        let (mixLeft, mixRight, note) = try readStereo44k(url)
+        let count = mixLeft.count
+        guard count >= KaraokeFormat.windowFrames else {
             throw KaraokeVocalModel.ModelError.badAudioFormat(
-                "\(Int(format.sampleRate)) Hz / \(format.channelCount) ch — needs 44100 Hz stereo")
+                "\(note) — needs at least \(KaraokeFormat.windowFrames / KaraokeFormat.sampleRate) s of audio")
         }
-        let limit = AVAudioFramePosition(KaraokeFormat.sampleRate * fileSeconds)
-        let totalFrames = AVAudioFrameCount(min(input.length, limit))
-        guard let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: totalFrames),
-              let channels = buffer.floatChannelData else {
-            throw KaraokeVocalModel.ModelError.stftUnavailable
-        }
-        try input.read(into: buffer, frameCount: totalFrames)
-
-        let count = Int(buffer.frameLength)
-        lines.append("file: \(count) frames, \(String(format: "%.2f", Double(count) / Double(KaraokeFormat.sampleRate))) s")
-
-        var mixLeft = [Float](repeating: 0, count: count)
-        var mixRight = [Float](repeating: 0, count: count)
-        for i in 0..<count {
-            mixLeft[i] = channels[0][i]
-            mixRight[i] = channels[1][i]
-        }
+        lines.append("file: \(note)")
+        lines.append(String(format: "file: %ld frames, %.2f s",
+                            count, Double(count) / Double(KaraokeFormat.sampleRate)))
 
         var accLeft = [Float](repeating: 0, count: count)
         var accRight = [Float](repeating: 0, count: count)
