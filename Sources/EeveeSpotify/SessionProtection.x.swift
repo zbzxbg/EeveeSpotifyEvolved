@@ -171,6 +171,12 @@ class LegacyLoginControllerHook: ClassHook<NSObject> {
 // Private class holding the OAuth expiry. Forcing a far-future expiresAt keeps the
 // internal timer from marking the token expired.
 
+/// `startExpiryExtender` 的"这条 bridge 已经有循环了"标记。
+///
+/// 放在类型外面：Orion 的 hook 类里 `private static var` 会被当成要挂到目标类上的属性，
+/// 而目标类（`…OauthAccessTokenBridge`）根本没有这一栏 —— 编译能过，运行时挂不上。
+private var oauthExpiryExtenderKey: UInt8 = 0
+
 // 私有嵌套类的 mangled 名里带一个重编译判别串（`P33_…`），宿主模块也会搬：
 // 9.2.0 把它从 `Connectivity_SessionImpl` 挪进了 `Authentication_AuthAPI`。
 // 两种形态都留在这里，谁在就用谁；认不出就落到旧名（Orion 只跳过这一条）。
@@ -217,7 +223,19 @@ class OauthAccessTokenBridgeHook: ClassHook<NSObject> {
     }
 
     // orion:new
+    /// 每条 bridge 只留一条续期循环。
+    ///
+    /// `init` 对同一个 bridge 可以再跑一次（Spotify 自己会重建它），以前每跑一次就多起一条
+    /// 60 秒循环、往同一个 ivar 里写同一个值 ⇒ 线程与唤醒次数随重建次数线性涨。
+    /// 关联对象跟着 bridge 一起释放，所以"循环什么时候退出"仍然由 bridge 的生死决定。
     func startExpiryExtender() {
+        guard objc_getAssociatedObject(target, &oauthExpiryExtenderKey) == nil else { return }
+        objc_setAssociatedObject(
+            target,
+            &oauthExpiryExtenderKey,
+            NSObject(),
+            .OBJC_ASSOCIATION_RETAIN_NONATOMIC
+        )
         // genuine weak ref so the loop exits when the bridge deallocates (no leaked thread)
         weak var weakTarget = target
         DispatchQueue.global(qos: .utility).async {

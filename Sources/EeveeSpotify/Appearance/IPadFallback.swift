@@ -54,14 +54,8 @@ enum IPadFallback {
             exitApplication()
         })
 
-        // 自己找当前最上层的 VC：`WindowHelper` 在第一次访问时就强解包 key window，
-        // 启动阶段拿它不安全。
-        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-        guard let root = scenes.flatMap({ $0.windows }).first(where: { $0.isKeyWindow })?.rootViewController
-            ?? scenes.flatMap({ $0.windows }).first?.rootViewController else {
-            return
-        }
-        var top = root
+        // 弹在**最上层**的那个 VC 上：根 VC 上可能已经压着设置页，直接 `present` 会被挡掉。
+        guard var top = WindowHelper.shared.rootViewController else { return }
         while let presented = top.presentedViewController { top = presented }
         top.present(alert, animated: true)
     }
