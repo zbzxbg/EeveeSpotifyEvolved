@@ -57,6 +57,48 @@ static int openCacheFile(NSString *path, struct stat *info) {
     return descriptor;
 }
 
+// 逐个试一组变体。命中就写出 payload 与 winner 并返回 YES。
+//
+// 先用 `SAPMediaPreview` 否掉错假设：整文件解密太贵，而错的假设在第一页
+// CRC 上就会失败。只有预览命中的才值得真解一遍。
+static BOOL tryVariants(FILE *input, const SAPMediaVariant *variants, size_t count,
+                        uint8_t *buffer, size_t capacity, uint8_t *head,
+                        NSMutableData **payload, NSDictionary **winner,
+                        NSUInteger *tried, NSUInteger *budget, NSData *owner) {
+    for (size_t i = 0; i < count; i++) {
+        if (*budget == 0) return NO;
+        (*budget)--;
+        (*tried)++;
+        if (!SAPMediaPreview(input, &variants[i], 128 * 1024)) continue;
+        FILE *output = fmemopen(buffer, capacity, "w+b");
+        if (!output) return NO;
+        rewind(input);
+        BOOL copied = SAPMediaDecryptFile(input, output, &variants[i]);
+        long produced = ftell(output);
+        BOOL found = NO;
+        if (copied && produced > 0) {
+            rewind(output);
+            size_t got = fread(head, 1, 128 * 1024, output);
+            size_t offset = 0;
+            if (got >= 64 && SAPOggBufferHasVorbisBOS(head, got, &offset)) {
+                *payload = [NSMutableData dataWithBytes:buffer length:(NSUInteger)produced];
+                *winner = @{@"key_source": @(variants[i].keyLabel),
+                            @"iv_source": @(variants[i].ivLabel),
+                            @"key_owner": hexOf(owner),
+                            @"skip": @(variants[i].skip),
+                            @"counter": @(variants[i].counter),
+                            @"little_endian": @(variants[i].littleEndian != 0),
+                            @"stream_offset": @(offset),
+                            @"decrypted_bytes": @(produced)};
+                found = YES;
+            }
+        }
+        fclose(output);
+        if (found) return YES;
+    }
+    return NO;
+}
+
 // 对一个已打开的缓存文件试全部解密假设。命中就返回 YES，并把解出来的
 // 字节留在 `payload` 里（调用方负责清）。
 //
@@ -77,6 +119,13 @@ static BOOL tryDecrypt(FILE *input, NSData *identifier, NSDictionary *candidate,
     NSUInteger key24Count = SAPCopyRecentMediaKeys24(keys24, contexts, lengths, 4);
     uint8_t recentContexts[4 * 64] = {0}, recentLengths[4] = {0};
     NSUInteger contextCount = SAPCopyRecentMediaContexts(recentContexts, recentLengths, 4);
+    // 密钥 setter 末尾追加的 36 字节记录。它的编码未经证实，所以按上游那套
+    // 有界解释去试：3 个密钥窗口 × 2 个 IV 窗口 × 2 种字节序 × 4 种 skip。
+    // 这条来源单独存在、不并进 `SAPMediaBuildVariants` 的矩阵 —— 记录里的
+    // 20 字节前缀是**它自己的** file ID，与缓存映射那侧未必相同，混在一起
+    // 会让「哪个 file ID 配哪把密钥」这个关系丢掉。
+    uint8_t records[4 * 56] = {0};
+    NSUInteger recordCount = SAPCopyRecentMediaRecords(records, 4);
 
     SAPMediaVariant *variants = calloc(4096, sizeof(SAPMediaVariant));
     if (!variants) return NO;
@@ -119,38 +168,50 @@ static BOOL tryDecrypt(FILE *input, NSData *identifier, NSDictionary *candidate,
                                           contextCount ? recentContexts : NULL, recentLengths, contextCount,
                                           variants, 4096);
             *total = count;
-            for (size_t i = 0; i < count && !found; i++) {
-                if (*budget == 0) break;
-                (*budget)--;
-                (*tried)++;
-                if (!SAPMediaPreview(input, &variants[i], 128 * 1024)) continue;
-                FILE *output = fmemopen(buffer, capacity, "w+b");
-                if (!output) break;
-                rewind(input);
-                BOOL copied = SAPMediaDecryptFile(input, output, &variants[i]);
-                long produced = ftell(output);
-                if (copied && produced > 0) {
-                    rewind(output);
-                    size_t got = fread(head, 1, 128 * 1024, output);
-                    size_t offset = 0;
-                    if (got >= 64 && SAPOggBufferHasVorbisBOS(head, got, &offset)) {
-                        *payload = [NSMutableData dataWithBytes:buffer length:(NSUInteger)produced];
-                        *winner = @{@"key_source": @(variants[i].keyLabel),
-                                    @"iv_source": @(variants[i].ivLabel),
-                                    @"key_owner": hexOf(owner),
-                                    @"skip": @(variants[i].skip),
-                                    @"counter": @(variants[i].counter),
-                                    @"little_endian": @(variants[i].little_endian != 0),
-                                    @"stream_offset": @(offset),
-                                    @"decrypted_bytes": @(produced)};
-                        found = YES;
-                    }
-                }
-                fclose(output);
-            }
+            found = tryVariants(input, variants, count, buffer, capacity, head,
+                                payload, winner, tried, budget, owner);
             memset(key, 0, sizeof(key));
             memset(blob, 0, sizeof(blob));
         }
+
+        // 36 字节记录：只有它自己的 file ID 与这个缓存文件一致时才试。
+        // 记录里的密钥与 IV 窗口是按「未证实布局」枚举的，所以这一组必须
+        // 排在上面的矩阵之后 —— 先试把握大的，预算才不会被它吃光。
+        for (NSUInteger q = 0; q < recordCount && !found && *budget > 0; q++) {
+            const uint8_t *recordFile = records + q * 56;
+            const uint8_t *record = recordFile + 20;
+            if (memcmp(recordFile, identifier.bytes, 20)) continue;
+            static const uint8_t keyOffsets[3] = {20, 0, 4};
+            static const char *keyLabels[3] = {"record_key", "record_first16", "record_4"};
+            static const uint8_t ivOffsets[2] = {0, 4};
+            static const char *ivLabels[2] = {"record_iv", "record_iv4"};
+            static const uint64_t skips[4] = {0, 167, 0, 167};
+            static const uint64_t counters[4] = {0, 0, 167, 167};
+            SAPMediaVariant recordVariants[48];
+            size_t recordTotal = 0;
+            for (unsigned rk = 0; rk < 3; rk++) {
+                for (unsigned ri = 0; ri < 2; ri++) {
+                    for (unsigned endian = 0; endian < 2; endian++) {
+                        for (unsigned sm = 0; sm < 4; sm++) {
+                            SAPMediaVariant *rv = &recordVariants[recordTotal++];
+                            memset(rv, 0, sizeof(*rv));
+                            memcpy(rv->key, record + keyOffsets[rk], 16);
+                            rv->keyLength = 16;
+                            memcpy(rv->iv, record + ivOffsets[ri], 16);
+                            rv->littleEndian = (int)endian;
+                            rv->skip = skips[sm];
+                            rv->counter = counters[sm];
+                            rv->keyLabel = keyLabels[rk];
+                            rv->ivLabel = ivLabels[ri];
+                        }
+                    }
+                }
+            }
+            *total = MAX(*total, recordTotal);
+            found = tryVariants(input, recordVariants, recordTotal, buffer, capacity, head,
+                                payload, winner, tried, budget, identifier);
+        }
+        memset(records, 0, sizeof(records));
     }
 
     if (buffer) {
