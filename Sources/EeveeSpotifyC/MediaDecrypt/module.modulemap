@@ -1,0 +1,12 @@
+// Swift 侧只需要这一个头文件：探测的入口与结果对象（`SAPCacheProbe` /
+// `SAPCacheProbeResult`）。其余 MediaDecrypt 头（解码、密钥、缓存映射）是 C 内部实现，
+// 故意不进模块 —— 把 ABI 结构暴露给 Swift 没有用处，只会在改结构时连带要求 Swift 重编。
+//
+// `include/module.modulemap` 里的 `EeveeSpotifyC` 用 `umbrella "include"` 声明，
+// 覆盖不到这个目录，所以这里单独声明一个模块；`-ISources/EeveeSpotifyC/MediaDecrypt`
+// 已在 `EeveeSpotify_SWIFTFLAGS` 里，Swift 能找到它。
+module EeveeSpotifyCMediaDecrypt {
+    requires objc
+    header "CacheProbe.h"
+    export *
+}

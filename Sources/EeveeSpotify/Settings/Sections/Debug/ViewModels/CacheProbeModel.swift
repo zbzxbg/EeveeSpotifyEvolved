@@ -1,6 +1,9 @@
 import Foundation
 import SwiftUI
 import EeveeSpotifyC
+// 探测的入口与结果对象在 `MediaDecrypt/CacheProbe.h`：那个目录不在 `EeveeSpotifyC`
+// 的 umbrella（只覆盖 `include/`）里，因此单独声明了模块（见该目录的 module.modulemap）。
+import EeveeSpotifyCMediaDecrypt
 
 /// 「缓存探测」这一节的状态。
 ///
@@ -46,8 +49,10 @@ final class CacheProbeModel: ObservableObject {
     /// 把结果摊成几行可读的文本。密钥与解出的字节**一律不进日志**，
     /// 这里只报来源标签、长度与判定。
     private static func render(_ result: SAPCacheProbeResult) -> [String] {
-        var lines = [result.summary]
-        let details = result.details
+        var lines: [String] = [result.summary ?? ""]
+        // 有些阶段只写 summary、不写 details（见 CacheProbe.m 的 NoKey 分支），
+        // 直接下标会解包 nil —— 空字典兜底。
+        let details = result.details as? [String: Any] ?? [:]
 
         if let files = details["files"] { lines.append("已知资源：\(files)") }
         if let candidates = details["candidates"] { lines.append("缓存候选：\(candidates)") }
