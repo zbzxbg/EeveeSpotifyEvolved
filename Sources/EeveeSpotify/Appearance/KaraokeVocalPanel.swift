@@ -35,7 +35,11 @@ enum KaraokeVocalPanel {
     /// 工具行）—— 面板盖过去会让正在放着的歌点不到暂停。上方是歌词正文，调人声量
     /// 的那几秒挡住它不影响操作。
     static func present(from anchor: UIView, in host: UIView) {
-        dismiss()
+        // 上一张还在就**立即**收掉：留着它会让这次 present 撞上一个还没结束的转场。
+        if let previous = current {
+            current = nil
+            previous.dismiss(animated: false)
+        }
         let fallback = anchor.window ?? (host as? UIWindow)
         guard let presenter = frontPresenter(fallback: fallback) else { return }
         let overlay = OverlayController(anchor: anchor, cardSize: cardSize)
