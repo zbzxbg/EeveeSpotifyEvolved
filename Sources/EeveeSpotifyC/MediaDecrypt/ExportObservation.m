@@ -6,17 +6,32 @@
 #import "NativeCacheMap.h"
 #import "ExportKeyStore.h"
 #import "CacheStorageKey.h"
-#import <dlfcn.h>
 #import <mach/mach.h>
+#import <mach-o/dyld.h>
 #import <mach-o/loader.h>
 #include <stdatomic.h>
 #include <string.h>
 
 // 观察层本身不做判断，只分发。每个观察函数自己带守卫（UUID、指令指纹），
 // 所以某一处的二进制对不上时，只有那一个观察点失效，其余照常工作。
+//
+// ⚠️ 这段代码跑在 Spotify 自己的线程上 —— 可能是音频渲染线程、也可能是
+// 解密 worker。三条纪律由此而来：
+//
+//   · dladdr() 只在**第一次**调用。它要拿 dyld 的锁并遍历所有 image，
+//     在实时线程上每次观察都调一遍是自找麻烦；解析结果缓存下来。
+//   · 不建 autorelease pool。实时线程上 push/pop 一个池会牵扯到该线程的
+//     TLS 与运行时状态，而这些线程不是我们创建的。
+//   · 不抛不接异常。@try 会引入 unwind 表与 personality 调用，而这发生在被
+//     改写过的函数入口上 —— 一旦出问题，栈回溯会指到我们的 trampoline 上。
+//
+// 观察函数自己只用 vm_read_overwrite 读内存（失败即放弃）与原子计数，
+// 不做 ObjC 分配，也不在锁里调外部代码。
 
 static atomic_uintptr_t verifiedImage;
-static atomic_uint_fast64_t cacheBoundaries, streamBoundaries, blobBoundaries, recordBoundaries;
+static atomic_uintptr_t cachedImage;
+static atomic_uint_fast64_t cacheBoundaries, streamBoundaries, blobBoundaries, recordBoundaries,
+                            dispatchCalls, unsupportedCalls;
 
 static BOOL readBytes(uintptr_t pointer, void *out, size_t size) {
     vm_size_t copied = 0;
@@ -54,43 +69,71 @@ static BOOL supported(uintptr_t image) {
     return NO;
 }
 
-static void dispatchBoundary(unsigned kind, const uint64_t *registers, uintptr_t image) {
-    if ((kind > 7 && kind != 10) || !registers || !supported(image)) return;
-    // 观察必须绝不改变 native 执行：这里吞掉一切异常，失败就当作没看见。
-    @autoreleasepool {
-        @try {
-            if (kind == 0) {
-                atomic_fetch_add(&cacheBoundaries, 1);
-                SAPNativeCacheObserve(registers, image);
-            } else if (kind == 1) {
-                atomic_fetch_add(&streamBoundaries, 1);
-                SAPExportObserveStreamSuccess(registers, image);
-            } else if (kind >= 2 && kind <= 4) {
-                // kind 2 / 3 是两处缓存密文设置点，kind 4 是媒体密钥路径；
-                // 三者共用同一个观察函数，由它按调用者返回地址与参数长度区分形态。
-                SAPObserveCacheStorageKey(registers, image);
-            } else if (kind == 5) {
-                atomic_fetch_add(&blobBoundaries, 1);
-                SAPExportObserveMediaKeyBlob(registers, image);
-            } else if (kind == 6) {
-                SAPObserveMediaContext(registers, image);
-            } else if (kind == 7) {
-                atomic_fetch_add(&recordBoundaries, 1);
-                SAPObserveMediaRecord(registers, image);
-            } else if (kind == 10) {
-                SAPExportObserveUnsealedMediaKey((const SAPExportRegisterFrame *)registers, image);
-            }
-        } @catch (__unused NSException *exception) {
-            // 观察失败不能变成 Spotify 的崩溃。
+// 从返回地址反推 image 基址：用 mach 头的 __TEXT 段 vmaddr。
+//
+// 为什么不用 dladdr：它在实时线程上要拿 dyld 锁。这里的做法是沿 4 KiB 向下
+// 扫，找 MH_MAGIC_64 —— 加载器保证 mach 头就在段的起始页上。
+static uintptr_t imageForAddress(uintptr_t address) {
+    if (!address) return 0;
+    uintptr_t candidate = address & ~(uintptr_t)0xFFF;
+    for (unsigned page = 0; page < 0x10000; page++) {
+        struct mach_header_64 header;
+        if (!readBytes(candidate, &header, sizeof(header))) {
+            // 读不到就继续往上找：中间可能有未映射的页。
+            candidate -= 0x1000;
+            continue;
         }
+        if (header.magic == MH_MAGIC_64 && header.filetype == MH_DYLIB) return candidate;
+        if (header.magic == MH_MAGIC_64 && header.filetype == MH_EXECUTE) return candidate;
+        candidate -= 0x1000;
+    }
+    return 0;
+}
+
+static void dispatchBoundary(unsigned kind, const uint64_t *registers, uintptr_t image) {
+    atomic_fetch_add(&dispatchCalls, 1);
+    if ((kind > 7 && kind != 10) || !registers || !supported(image)) {
+        atomic_fetch_add(&unsupportedCalls, 1);
+        return;
+    }
+    if (kind == 0) {
+        atomic_fetch_add(&cacheBoundaries, 1);
+        SAPNativeCacheObserve(registers, image);
+    } else if (kind == 1) {
+        atomic_fetch_add(&streamBoundaries, 1);
+        SAPExportObserveStreamSuccess(registers, image);
+    } else if (kind >= 2 && kind <= 4) {
+        // kind 2 / 3 是两处缓存密文设置点，kind 4 是媒体密钥路径；
+        // 三者共用同一个观察函数，由它按调用者返回地址与参数长度区分形态。
+        SAPObserveCacheStorageKey(registers, image);
+    } else if (kind == 5) {
+        atomic_fetch_add(&blobBoundaries, 1);
+        SAPExportObserveMediaKeyBlob(registers, image);
+    } else if (kind == 6) {
+        SAPObserveMediaContext(registers, image);
+    } else if (kind == 7) {
+        atomic_fetch_add(&recordBoundaries, 1);
+        SAPObserveMediaRecord(registers, image);
+    } else if (kind == 10) {
+        SAPExportObserveUnsealedMediaKey((const SAPExportRegisterFrame *)registers, image);
     }
 }
 
 __attribute__((visibility("default")))
 void SAPObserveExportBoundaryV2(unsigned kind, const SAPExportRegisterFrame *frame) {
-    Dl_info info = {0};
-    if (!frame || !dladdr(__builtin_return_address(0), &info)) return;
-    dispatchBoundary(kind, frame->x, (uintptr_t)info.dli_fbase);
+    if (!frame) return;
+    // cave 在 Spotify 的 __TEXT 里，trampoline 在 cave 内 blr 到本函数，
+    // 所以这里的返回地址是 cave 的下一条指令 —— 它属于 Spotify 的 image，
+    // dladdr 因此给出宿主二进制的基址。解析一次就够：整个进程里 cave 的位置
+    // 不变，image 也不会重新加载。
+    uintptr_t image = atomic_load(&cachedImage);
+    if (!image) {
+        Dl_info info = {0};
+        if (!dladdr(__builtin_return_address(0), &info) || !info.dli_fbase) return;
+        image = (uintptr_t)info.dli_fbase;
+        atomic_store(&cachedImage, image);
+    }
+    dispatchBoundary(kind, frame->x, image);
 }
 
 NSDictionary *SAPExportObservationReport(void) {
@@ -99,6 +142,8 @@ NSDictionary *SAPExportObservationReport(void) {
              @"stream_success_boundary_calls": @(atomic_load(&streamBoundaries)),
              @"media_key_blob_boundary_calls": @(atomic_load(&blobBoundaries)),
              @"media_record_boundary_calls": @(atomic_load(&recordBoundaries)),
+             @"dispatch_calls": @(atomic_load(&dispatchCalls)),
+             @"unsupported_calls": @(atomic_load(&unsupportedCalls)),
              @"image_verified": @(base != 0),
              @"spotify_version": @(SAP_SPOTIFY_VERSION),
              @"counter_scope": @"process lifetime"};

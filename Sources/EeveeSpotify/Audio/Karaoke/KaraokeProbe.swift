@@ -495,6 +495,14 @@ enum KaraokeProbe {
                 )
                 if let firstError = firstError {
                     result.add("  first window failed — \(firstError.localizedDescription)")
+                    // 超时意味着那次推理还在后台跑，而它写的是这一组共享的
+                    // 输出缓冲区。继续用同一组缓冲区测下一个组合，两边会互相
+                    // 覆盖 —— 结果没有意义，而且写入是并发的。
+                    // 所以超时之后直接收尾，不再测剩下的组合。
+                    if isInferenceTimeout(firstError) {
+                        result.add("  stopping here — the abandoned prediction still owns these buffers")
+                        return
+                    }
                     comboIndex += 1
                     continue
                 }
@@ -511,6 +519,7 @@ enum KaraokeProbe {
                 var total = 0.0
                 var windows = 0
                 var peak: Float = 0
+                var abandoned = false
                 while windows < 2 {
                     if isCancelled() { break }
                     let started = CFAbsoluteTimeGetCurrent()
@@ -523,6 +532,8 @@ enum KaraokeProbe {
                     )
                     if let error = error {
                         result.add("  separate failed — \(error.localizedDescription)")
+                        // 同上：超时的那次还在写这些缓冲区，后面不能再测了。
+                        if isInferenceTimeout(error) { abandoned = true }
                         break
                     }
                     let ms = (CFAbsoluteTimeGetCurrent() - started) * 1000
@@ -534,6 +545,10 @@ enum KaraokeProbe {
                     if ms > abortMS { break }
                 }
                 comboIndex += 1
+                if abandoned {
+                    result.add("  stopping here — the abandoned prediction still owns these buffers")
+                    return
+                }
                 guard windows > 0 else { continue }
 
                 let average = total / Double(windows)
@@ -603,6 +618,43 @@ enum KaraokeProbe {
     /// `@Sendable` —— 那样写要么编不过，要么得加一堆 `@unchecked` 把真实风险藏起来。
     /// 这里干脆用 GCD 起一条线程、主流程在信号量上等：等待是**有上限**的，
     /// 所以不会像裸 `separate` 那样把界面按住几十秒。
+    /// 超时之后仍在跑推理的模型，在这里挂着不放。
+    ///
+    /// 为什么必须有这个集合：Core ML 没有取消入口，`separate` 一旦开始就只能等它
+    /// 自己结束。而 `KaraokeVocalModel` 持有一个 `UnsafeMutablePointer<Float>`，
+    /// 它的 `deinit` 会 `deallocate()` —— 如果超时后让模型被 ARC 释放，后台那次
+    /// 推理就继续往一块已经还给分配器的内存里写。这条路径的崩溃不产生 `.ips`：
+    /// 损坏发生在 Core ML 与 GPU 驱动内部，进程常常被直接带走。
+    ///
+    /// 代价是一次超时泄漏一个模型（几十到两百 MB）。自检是低频操作，而崩一次
+    /// 就再也拿不到任何结果 —— 泄漏明显更划算。真正跑完之后可以把它们放掉，
+    /// 但这里不做：判断"那次推理真的结束了"需要 Core ML 给出信号，而它不给。
+    @available(iOS 18.0, *)
+    private static let abandonedModels = AbandonedModels()
+
+    @available(iOS 18.0, *)
+    private final class AbandonedModels: @unchecked Sendable {
+        private let lock = NSLock()
+        private var models: [KaraokeVocalModel] = []
+
+        func adopt(_ model: KaraokeVocalModel) {
+            lock.lock()
+            models.append(model)
+            lock.unlock()
+        }
+
+        var count: Int {
+            lock.lock()
+            defer { lock.unlock() }
+            return models.count
+        }
+    }
+
+    /// 跑一次推理，超过 `inferenceTimeout` 就放弃等待。
+    ///
+    /// ⚠️ 超时**不等于**推理停止。Core ML 没有取消入口，那条线程会一直跑到算完。
+    /// 所以超时时必须把模型交给 `abandonedModels` 挂住 —— 否则模型被释放、
+    /// 它内部的缓冲区被回收，而推理还在往里写。
     @available(iOS 18.0, *)
     private static func separateWithTimeout(
         model: KaraokeVocalModel,
@@ -645,9 +697,24 @@ enum KaraokeProbe {
         }
 
         if waited == .timedOut {
+            // 推理还在后台跑，模型不能交给 ARC 释放：它的 deinit 会回收
+            // 那块仍在被写入的缓冲区。挂进集合里等它自然结束。
+            abandonedModels.adopt(model)
             return KaraokeVocalModel.ModelError.inferenceTimedOut
         }
         return box.error
+    }
+
+    /// 这次失败是不是「我们不等了」而不是「推理真的出错」。
+    ///
+    /// 两者要分开：真出错说明这个组合不可用，换下一个组合是对的；超时则意味着
+    /// 后台还有一次推理在跑、并且正持有共享的输出缓冲区，这时候换组合只会让
+    /// 两次写入互相覆盖。
+    @available(iOS 18.0, *)
+    private static func isInferenceTimeout(_ error: Error) -> Bool {
+        guard let modelError = error as? KaraokeVocalModel.ModelError else { return false }
+        if case .inferenceTimedOut = modelError { return true }
+        return false
     }
 
     @available(iOS 18.0, *)
