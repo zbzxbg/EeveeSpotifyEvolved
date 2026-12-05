@@ -104,6 +104,9 @@ final class CacheProbeModel: ObservableObject {
             if let alloc = diag["variant_alloc_failures"] as? NSNumber, alloc.intValue > 0 {
                 lines.append("　└ 假设表分配失败：\(alloc)")
             }
+            if let early = diag["early_returns"] as? NSNumber, early.intValue > 0 {
+                lines.append("　└ 早退（stat 失败 / 尺寸异常）：\(early) 个文件")
+            }
         }
         // 密钥挂在哪些 file ID 上（只报 ID 前缀，不含密钥字节）。与缓存侧那套
         // 标识是不是同一个空间，看这组字符串最快。

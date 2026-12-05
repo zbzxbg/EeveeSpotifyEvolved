@@ -50,6 +50,7 @@ typedef struct {
     NSUInteger variantsBuilt;
     NSUInteger variantAllocFailures;
     NSUInteger recordMatches;
+    NSUInteger earlyReturns;
 } SAPProbeDiagnostics;
 
 static NSString *pathForCacheID(NSString *root, NSString *cacheID) {
@@ -334,7 +335,10 @@ static BOOL tryDecrypt(FILE *input, NSData *identifier, NSDictionary *candidate,
 
     struct stat info;
     size_t capacity = 0;
-    if (!fstat(fileno(input), &info) || info.st_size <= 0) {
+    // `fstat` 成功返回 0 —— 判失败要写 `fstat(...) ||`，不能写 `!fstat(...)`
+    // （写反了就是每次都当成 stat 失败退出，`tried` 停在 0，读起来像「没有密钥」）。
+    if (fstat(fileno(input), &info) || info.st_size <= 0) {
+        if (diag) diag->earlyReturns += 1;
         free(variants);
         return NO;
     }
@@ -595,6 +599,7 @@ static BOOL tryDecrypt(FILE *input, NSData *identifier, NSDictionary *candidate,
                          @"variants_built": @(diag.variantsBuilt),
                          @"variant_alloc_failures": @(diag.variantAllocFailures),
                          @"record_matches": @(diag.recordMatches),
+                         @"early_returns": @(diag.earlyReturns),
                          @"any_key": @(anyKey)};
     NSMutableArray<NSString *> *ownerIDs = [NSMutableArray array];
     for (NSData *owner in keyOwners) {
