@@ -1,3 +1,4 @@
+import AudioToolbox
 import AVFoundation
 import Foundation
 import UIKit
@@ -362,11 +363,17 @@ enum KaraokeProbe {
         return lines
     }
 
+    /// 写 16 位整数 WAV 试听文件，处理格式仍是 float32 非交织。
+    ///
+    /// 文件格式必须显式写成交织的整数 PCM：直接把 `format.settings`（float32、非交织）
+    /// 交给 `AVAudioFile` 是拿非交织参数去描述一个 WAV，能不能落盘取决于文件类型支持，
+    /// 而 16 位整数 WAV 哪儿都能播 —— 探针的产物要是打不开，整个试听就没意义了。
     @available(iOS 18.0, *)
     private static func writeStereo(_ left: [Float], _ right: [Float], to url: URL) throws {
         try FileManager.default.createDirectory(at: workingDirectory, withIntermediateDirectories: true)
+        let sampleRate = Double(KaraokeFormat.sampleRate)
         guard let format = AVAudioFormat(commonFormat: .pcmFormatFloat32,
-                                        sampleRate: Double(KaraokeFormat.sampleRate),
+                                        sampleRate: sampleRate,
                                         channels: 2,
                                         interleaved: false),
               let buffer = AVAudioPCMBuffer(pcmFormat: format,
@@ -379,7 +386,19 @@ enum KaraokeProbe {
             channels[0][i] = left[i]
             channels[1][i] = right[i]
         }
-        let file = try AVAudioFile(forWriting: url, settings: format.settings)
+        let settings: [String: Any] = [
+            AVFormatIDKey: kAudioFormatLinearPCM,
+            AVSampleRateKey: sampleRate,
+            AVNumberOfChannelsKey: 2,
+            AVLinearPCMBitDepthKey: 16,
+            AVLinearPCMIsFloatKey: false,
+            AVLinearPCMIsBigEndianKey: false,
+            AVLinearPCMIsNonInterleaved: false,
+        ]
+        let file = try AVAudioFile(forWriting: url,
+                                   settings: settings,
+                                   commonFormat: .pcmFormatFloat32,
+                                   interleaved: false)
         try file.write(from: buffer)
     }
 
