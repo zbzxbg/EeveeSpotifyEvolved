@@ -192,8 +192,13 @@ private func loadCustomLyricsForCurrentTrack() throws -> Lyrics {
         // 只靠 `primaryArtist` 会被同曲异名 / 翻唱骗过去。
         artistNames: allArtistNames(from: track),
         titleVariants: titleVariants,
-        albumTitle: (metadataAlbum?.isEmpty == false) ? metadataAlbum : nil
+        albumTitle: (metadataAlbum?.isEmpty == false) ? metadataAlbum : nil,
+        // ISRC 只能按曲目 id 问 Web API（播放器 metadata 里没有这一栏）。
+        // 这一首没有缓存时这里只挂一个后台请求，**本次不等**：取词链路有预算，
+        // 多等一次往返会把本来够用的源挤出去。下一次（重播 / 切回来）就命中了。
+        isrc: TrackISRC.cached(for: track.trackIdentifier)
     )
+    TrackISRC.prefetch(for: track.trackIdentifier)
 
     let options = UserDefaults.lyricsOptions
     lyricsState = LyricsLoadingState()

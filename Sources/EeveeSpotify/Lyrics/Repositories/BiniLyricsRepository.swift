@@ -37,6 +37,14 @@ final class BiniLyricsRepository: LyricsRepository {
     /// 秒。翻唱/伴奏与原版通常差得比这多；同曲异名的不同母带差得比这少。
     private static let lengthToleranceSeconds = 4
 
+    /// 正文站点。Bini 只是索引，TTML 正文由 lrc.red 按 ISRC 直接给
+    /// （`https://lrc.red/s/<isrc>.ttml`）。
+    ///
+    /// lrc.red 的条款要求「凡是展示其数据的地方都要有可见的、带链接的署名」，
+    /// 所以正文来自它时要把署名换成它，见 `creditedForLyricsBody`。
+    static let lyricsBodySiteURL = URL(string: "https://lrc.red")
+    static let lyricsBodyProviderName = "lrc.red"
+
     // MARK: - 取词
 
     func getLyrics(_ query: LyricsSearchQuery, options: LyricsOptions) throws -> LyricsDto {
@@ -45,6 +53,12 @@ final class BiniLyricsRepository: LyricsRepository {
         guard !title.isEmpty, !artist.isEmpty else {
             writeDebugLog("[Bini] search skipped — empty title or artist")
             throw LyricsError.noSuchSong
+        }
+
+        // 有 ISRC 就先按它查：这个索引按 ISRC 建，命中即**这一条录音**，
+        // 不用再过"标题 + 歌手 + 时长"三道闸（那三道闸本来就是为了补名字搜索的模糊性）。
+        if let byISRC = try? Self.lyrics(byISRC: query) {
+            return byISRC
         }
 
         guard let searchURL = Self.searchURL(title: title, artist: artist, query: query) else {
@@ -82,8 +96,82 @@ final class BiniLyricsRepository: LyricsRepository {
             throw LyricsError.noSuchSong
         }
 
-        writeDebugLog("[Bini] \(pick.label): \(dto.lines.count) line(s)")
-        return dto
+        let credited = Self.creditedForLyricsBody(dto, source: pick.url)
+
+        writeDebugLog("[Bini] \(pick.label): \(credited.lines.count) line(s)")
+        return credited
+    }
+
+    /// 按**正文来自哪一家**写署名。
+    ///
+    /// Bini 是索引服务：搜索结果里的 `lyricsUrl` 实际指向 lrc.red（`/s/<isrc>.ttml`）。
+    /// lrc.red 的条款要求「凡是展示其数据的地方都要有可见的、带链接的署名」，
+    /// 而署名位置只有两处（听歌页歌手行 / 注入 payload 的 `providedBy`），都读
+    /// `providerName` 与 `providerURL` ⇒ 正文来自它时这两项必须写它，否则屏幕上
+    /// 一个 lrc.red 的字都没有。
+    ///
+    /// `lyricsUrl` 指向别处（Bini 自己或别的镜像）时保持原样：那种情况没有这条义务，
+    /// 而把署名改写成 lrc.red 等于给一家没提供数据的站点署名。
+    private static func creditedForLyricsBody(_ dto: LyricsDto, source: URL) -> LyricsDto {
+        guard LyricsSourceHTTP.isLrcRed(host: source.host) else { return dto }
+
+        var credited = dto
+        credited.providerName = lyricsBodyProviderName
+        credited.providerURL = lyricsBodySiteURL
+        credited.providerCredit = lyricsBodyProviderName
+        return credited
+    }
+
+    // MARK: - 按 ISRC 直查
+
+    /// 用 ISRC 直查这一条录音的词。
+    ///
+    /// 接口认 `isrc=`（不带参数打根路径时它自己会回 `provide one of: q / isrc /
+    /// track(+artist)`），回包形状与按名字搜**完全一样**，所以候选处理走同一套。
+    ///
+    /// ⚠️ 这里**不跑** `fitting` 那三道闸：ISRC 相等就是同一条录音，再拿标题去比
+    /// 只会因为一个后缀把它挡掉。但 `timing_type` 那一档排序照旧（同一份录音可能有
+    /// 逐字与逐行两条记录）。
+    private static func lyrics(byISRC query: LyricsSearchQuery) throws -> LyricsDto {
+        guard let isrc = query.isrc?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !isrc.isEmpty else {
+            throw LyricsError.noSuchSong
+        }
+
+        guard var components = URLComponents(string: endpoint) else {
+            throw LyricsError.decodingError
+        }
+        components.queryItems = [URLQueryItem(name: "isrc", value: isrc)]
+
+        guard let url = components.url else { throw LyricsError.decodingError }
+
+        guard let payload = LyricsSourceHTTP.getJSON(url, tag: "Bini"),
+              let rows = LyricsSourceHTTP.dig(payload, ["results"]) as? [Any] else {
+            writeDebugLog("[Bini] isrc \(isrc): search returned no results array")
+            throw LyricsError.noSuchSong
+        }
+
+        let candidates = rows.compactMap { candidate(from: $0) }
+        // 逐字优先，其次保持接口给的顺序 —— 同一份录音可能同时有逐字与逐行两条记录。
+        guard let pick = candidates.first(where: { $0.wordTimed }) ?? candidates.first else {
+            writeDebugLog("[Bini] isrc \(isrc): no candidate")
+            throw LyricsError.noSuchSong
+        }
+
+        writeDebugLog("[Bini] isrc \(isrc): picking \(pick.label)")
+
+        guard let ttml = LyricsSourceHTTP.getText(pick.url, tag: "Bini"), !ttml.isEmpty else {
+            writeDebugLog("[Bini] isrc \(isrc) \(pick.label): TTML came back empty")
+            throw LyricsError.noSuchSong
+        }
+
+        guard let dto = makeDto(fromTTML: ttml) else {
+            writeDebugLog("[Bini] isrc \(isrc) \(pick.label): TTML parsed to no lines")
+            throw LyricsError.noSuchSong
+        }
+
+        writeDebugLog("[Bini] isrc \(isrc) \(pick.label): \(dto.lines.count) line(s)")
+        return creditedForLyricsBody(dto, source: pick.url)
     }
 
     // MARK: - 搜索

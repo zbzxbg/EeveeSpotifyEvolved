@@ -17,6 +17,33 @@ enum LyricsSourceHTTP {
         "Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15"
         + " (KHTML, like Gecko) Version/18.6 Mobile/15E148 Safari/604.1"
 
+    /// 我们自己身份的 UA：应用名 + 版本 + 仓库地址。
+    ///
+    /// 谁要求它：lrc.red 的条款明写「每次请求都带标识性 User-Agent（应用名、仓库链接）」，
+    /// 而它的正文由 BiniLyrics 的 `lyricsUrl` 转交给我们
+    /// （`https://lrc.red/s/<isrc>.ttml`）—— 那条请求必须用这一个，不能伪装成浏览器。
+    ///
+    /// 地址取自构建期的 `repoSlug`（见 `EeveeSpotify.identifyingUserAgent`），
+    /// 所以 fork 出去的人发出去的也是他们自己的仓库地址，不是本仓库的。
+    static var identifyingUserAgent: String { EeveeSpotify.identifyingUserAgent }
+
+    /// 正文站点对应的 UA：`lrc.red` 用标识性的，其余仍用浏览器的。
+    ///
+    /// 判据按**主机名后缀**而不是包含：`lrc.red` 与 `lyrics-api.binimum.org` 是两家，
+    /// 前者要标识、后者要浏览器身份（Bini 的搜索接口不挑，但它自己那条也走浏览器最稳）。
+    static func userAgent(for host: String?) -> String {
+        isLrcRed(host: host) ? identifyingUserAgent : browserUserAgent
+    }
+
+    /// 这个主机是不是 lrc.red（含它的镜像子域）。
+    ///
+    /// 两个地方要它：UA 的选择（上面）与署名（Bini 的 `lyricsUrl` 指向这里时要写它的名字）。
+    /// 判据只有一份 —— 两处各写一套的话，改了域名就会只剩一半生效。
+    static func isLrcRed(host: String?) -> Bool {
+        guard let host = host?.lowercased() else { return false }
+        return host == "lrc.red" || host.hasSuffix(".lrc.red")
+    }
+
     private static let session: URLSession = {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.timeoutIntervalForRequest = 10
@@ -85,7 +112,10 @@ enum LyricsSourceHTTP {
         tag: String
     ) -> Data? {
         var request = original
-        request.setValue(browserUserAgent, forHTTPHeaderField: "User-Agent")
+        request.setValue(
+            userAgent(for: request.url?.host),
+            forHTTPHeaderField: "User-Agent"
+        )
         for (name, value) in headers {
             request.setValue(value, forHTTPHeaderField: name)
         }

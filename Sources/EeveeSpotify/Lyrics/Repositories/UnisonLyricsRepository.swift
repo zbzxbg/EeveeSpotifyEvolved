@@ -72,6 +72,12 @@ final class UnisonLyricsRepository: LyricsRepository {
             URLQueryItem(name: "artist", value: artist)
         ]
 
+        // 服务端按 `v` → `isrc` → `song + artist` 的顺序找，给了 ISRC 它就先按它找
+        // —— 那一步落到的是**这一条录音**，不是名字碰巧对上的那一份。
+        if let isrc = query.isrc?.trimmingCharacters(in: .whitespacesAndNewlines), !isrc.isEmpty {
+            items.append(URLQueryItem(name: "isrc", value: isrc))
+        }
+
         // 秒。给了它，服务端就按 ±2 秒收窄候选。
         if let durationMs = query.durationMs, durationMs > 0 {
             items.append(URLQueryItem(name: "duration", value: String(durationMs / 1000)))

@@ -1655,7 +1655,10 @@ final class LockScreenLyricsController {
             durationMs: track.trackDurationMilliseconds,
             artistNames: Self.allArtistNames(in: metadata),
             titleVariants: titleVariants,
-            albumTitle: (album?.isEmpty == false) ? album : nil
+            albumTitle: (album?.isEmpty == false) ? album : nil,
+            // 锁屏这一路与播放页共用同一份 ISRC 缓存：先播过的曲目在这里直接命中，
+            // 没命中也只挂一个后台请求（锁屏取词同样是同步链路，不能为它多等一次往返）。
+            isrc: TrackISRC.cached(for: track.trackIdentifier)
         )
     }
 

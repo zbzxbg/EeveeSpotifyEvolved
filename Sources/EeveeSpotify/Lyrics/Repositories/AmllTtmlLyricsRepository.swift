@@ -266,7 +266,7 @@ class AmllTtmlLyricsRepository: LyricsRepository {
         request.httpMethod = "GET"
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         request.setValue(
-            "EeveeSpotify v\(EeveeSpotify.version) https://github.com/zbzxbg/EeveeSpotifyEvolved",
+            EeveeSpotify.identifyingUserAgent,
             forHTTPHeaderField: "User-Agent"
         )
 
@@ -390,7 +390,7 @@ class AmllTtmlLyricsRepository: LyricsRepository {
         request.httpMethod = "GET"
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         request.setValue(
-            "EeveeSpotify v\(EeveeSpotify.version) https://github.com/zbzxbg/EeveeSpotifyEvolved",
+            EeveeSpotify.identifyingUserAgent,
             forHTTPHeaderField: "User-Agent"
         )
 

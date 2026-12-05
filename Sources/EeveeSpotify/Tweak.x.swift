@@ -343,6 +343,17 @@ func eeveeEnvFlag(_ name: String) -> Bool {
 struct EeveeSpotify: Tweak {
     static let version = "2.4.0"
     static let repoSlug = GeneratedConfig.repoSlug
+
+    /// 对外自称的那一串：`EeveeSpotify v2.4.0 https://github.com/<slug>`。
+    ///
+    /// 谁用它：第三方歌词源要求的标识性 `User-Agent`（AMLL / LRCLIB / lrc.red）。
+    /// 那些服务要找人时按这一串找 —— 所以**必须跟着构建仓库走**，不能写死本仓库：
+    /// fork 出去的人构建时 `Makefile` 从自己的 `git remote` 生成 `repoSlug`
+    /// （CI 里是 `${{ github.repository }}`），UA 里就是他们自己的地址，
+    /// 上游收到的问题也就落在真正构建这份 IPA 的仓库上。
+    static var identifyingUserAgent: String {
+        "EeveeSpotify v\(version) https://github.com/\(repoSlug)"
+    }
     
     static var hookTarget: VersionHookTarget {
         let version = Bundle.main.infoDictionary!["CFBundleShortVersionString"] as! String

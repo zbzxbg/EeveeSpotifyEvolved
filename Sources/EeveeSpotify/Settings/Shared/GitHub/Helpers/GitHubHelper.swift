@@ -89,7 +89,7 @@ final class GitHubHelper {
         var request = URLRequest(url: URL(string: "\(apiUrl)\(path)")!)
         request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
         request.setValue(
-            "EeveeSpotify v\(EeveeSpotify.version) https://github.com/\(repoSlug)",
+            EeveeSpotify.identifyingUserAgent,
             forHTTPHeaderField: "User-Agent"
         )
         if let etag = cachedEntry(path)?.etag {

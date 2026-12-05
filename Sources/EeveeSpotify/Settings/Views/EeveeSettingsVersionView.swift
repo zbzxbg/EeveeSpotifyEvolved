@@ -182,9 +182,12 @@ struct EeveeSettingsVersionView: View {
     var body: some View {
         Section {
             if isUpdateAvailable {
+                // 与"检查更新"问的是**同一个仓库**：`GitHubHelper` 用构建期的
+                // `EeveeSpotify.repoSlug` 去查 `/releases/latest`，这里若写死本仓库，
+                // fork 出来的构建会"查到自己的新版本、却把人送到上游的 release 页"。
                 Link(
                     "update_available".localized,
-                    destination: URL(string: "https://github.com/zbzxbg/EeveeSpotifyEvolved/releases")!
+                    destination: URL(string: "https://github.com/\(EeveeSpotify.repoSlug)/releases")!
                 )
             }
         } footer: {
