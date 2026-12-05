@@ -158,7 +158,8 @@ static void freeChunks(ChunkPiece *pieces, size_t count) {
 static BOOL assembleChunks(NSData *identifier, NSDictionary *candidate,
                            NSArray<NSData *> *keyOwners,
                            NSMutableData **payload, NSDictionary **winner,
-                           NSUInteger *piecesOut, NSUInteger *budget) {
+                           NSUInteger *piecesOut, NSUInteger *budget,
+                           const char **envelopeFailure) {
     NSString *cacheID = candidate[@"cache_id_hex"];
     if (cacheID.length != 40) return NO;
     unsigned kind = [candidate[@"descriptor_kind"] unsignedIntValue];
@@ -212,7 +213,13 @@ static BOOL assembleChunks(NSData *identifier, NSDictionary *candidate,
             &details, NULL, NULL);
         memset(storageKey, 0, sizeof(storageKey));
         fclose(physical);
-        if (!decoded) { fclose(scratch); continue; }
+        if (!decoded) {
+            // 记下失败的那一步：容器没解出来与「解出来了但不是 Ogg」是两回事，
+            // 前者要查 storage key / 容器格式，后者才轮到密钥。
+            if (envelopeFailure) *envelopeFailure = details.status ? details.status : "unknown";
+            fclose(scratch);
+            continue;
+        }
 
         long size = ftell(scratch);
         if (size <= 0) { fclose(scratch); continue; }
@@ -284,7 +291,7 @@ static BOOL tryDecrypt(FILE *input, NSData *identifier, NSDictionary *candidate,
                        NSArray<NSData *> *keyOwners,
                        NSMutableData **payload, NSDictionary **winner,
                        NSUInteger *tried, NSUInteger *total, BOOL *anyKey,
-                       NSUInteger *budget) {
+                       NSUInteger *budget, NSUInteger *allocationFailures) {
     unsigned kind = [candidate[@"descriptor_kind"] unsignedIntValue];
     unsigned index = [candidate[@"index"] unsignedIntValue];
 
@@ -311,12 +318,30 @@ static BOOL tryDecrypt(FILE *input, NSData *identifier, NSDictionary *candidate,
         return NO;
     }
     capacity = (size_t)info.st_size;
+    // 解密输出要有地方放。按源文件大小分配，但**上限 8 MB**：缓存文件里有
+    // 几百 MB 的整文件条目，逐个按实际大小分配会在几十个文件之后把 4 GB 的
+    // 机器顶到 jetsam 线以上 —— 而 `calloc` 失败时下面的循环会被整体跳过，
+    // 表现成「一把密钥都没有」，把排查方向引到密钥上去。
+    //
+    // 8 MB 够覆盖一个完整分块与绝大多数整文件条目；更大的条目本来也解不出
+    // 合法 Vorbis 头（Spotify 的曲目没有那么大）。
+    enum { DecryptBufferCap = 8 * 1024 * 1024 };
+    if (capacity > DecryptBufferCap) capacity = DecryptBufferCap;
     uint8_t *buffer = calloc(1, capacity);
     uint8_t *head = malloc(128 * 1024);
     BOOL found = NO;
     size_t count = 0;
 
-    if (buffer && head) {
+    if (!buffer || !head) {
+        // 分配失败要能被看见。静默跳过会让结果读成「没有密钥」。
+        free(buffer);
+        free(head);
+        free(variants);
+        *allocationFailures += 1;
+        return NO;
+    }
+
+    {
         // 先试挂在缓存映射自己这个 file ID 上的密钥（如果恰好有），
         // 再试其它 file ID 的密钥 —— 后者才是常态。
         NSMutableArray<NSData *> *owners = [NSMutableArray arrayWithObject:identifier];
@@ -415,6 +440,8 @@ static BOOL tryDecrypt(FILE *input, NSData *identifier, NSDictionary *candidate,
     // 这个设备上流式缓存才是常态，所以"有没有分块可拼"和"拼了几块"是两条独立的
     // 诊断事实 —— 前者为零说明缓存映射根本没给出分块，后者为零说明给了但没拼成。
     NSUInteger fileCount = 0, candidateCount = 0, openedCount = 0, chunkPieces = 0;
+    NSUInteger allocationFailures = 0;
+    const char *envelopeFailure = NULL;
     NSUInteger bestTried = 0, bestTotal = 0;
     BOOL anyKey = NO;
 
@@ -440,7 +467,8 @@ static BOOL tryDecrypt(FILE *input, NSData *identifier, NSDictionary *candidate,
             NSMutableData *assembled = nil;
             NSDictionary *assembledWinner = nil;
             if (assembleChunks(identifier, candidate, keyOwners,
-                               &assembled, &assembledWinner, &pieceCount, &previewBudget)) {
+                               &assembled, &assembledWinner, &pieceCount, &previewBudget,
+                               &envelopeFailure)) {
                 result.stage = SAPCacheProbeStageValid;
                 details[@"file_identifier"] = hexOf(identifier);
                 details[@"cache_id"] = candidate[@"cache_id_hex"];
@@ -480,7 +508,8 @@ static BOOL tryDecrypt(FILE *input, NSData *identifier, NSDictionary *candidate,
                 NSDictionary *winner = nil;
                 NSUInteger tried = 0, total = 0;
                 BOOL ok = tryDecrypt(input, identifier, candidate, keyOwners,
-                                     &payload, &winner, &tried, &total, &anyKey, &previewBudget);
+                                     &payload, &winner, &tried, &total, &anyKey, &previewBudget,
+                                     &allocationFailures);
                 fclose(input);
                 bestTried = MAX(bestTried, tried);
                 bestTotal = MAX(bestTotal, total);
@@ -525,6 +554,9 @@ static BOOL tryDecrypt(FILE *input, NSData *identifier, NSDictionary *candidate,
     details[@"opened"] = @(openedCount);
     details[@"chunk_pieces"] = @(chunkPieces);
     details[@"key_owners"] = @(keyOwners.count);
+    // 分配失败会让整个文件被静默跳过，读起来像「没有密钥」。单独报出来。
+    details[@"allocation_failures"] = @(allocationFailures);
+    if (envelopeFailure) details[@"envelope_failure"] = @(envelopeFailure);
     details[@"budget_exhausted"] = @(previewBudget == 0);
     details[@"cache_map"] = SAPNativeCacheMapReport();
     details[@"key_store"] = SAPExportKeyStoreReport();
@@ -556,3 +588,6 @@ static BOOL tryDecrypt(FILE *input, NSData *identifier, NSDictionary *candidate,
 }
 
 @end
+
+
+

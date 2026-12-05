@@ -389,6 +389,16 @@ enum KaraokeProbe {
     /// （Core ML 没有取消入口），但能让界面与自检继续往下走，而不是永远停在那一步。
     private static let inferenceTimeout: UInt64 = 45 * 1_000_000_000
 
+    /// 第一窗的上限，比稳态宽松得多。
+    ///
+    /// 第一窗含着 Core ML 的一次性编译：它要为这一档计算单元把整张图特化并编译，
+    /// 在 A13 这种机器上可以远超稳态推理一个数量级。用同一个 45 秒卡它，结果是
+    /// 「这一档被判定超时」——而它其实只是还没编译完。
+    ///
+    /// 3 分钟的依据：编译是纯 CPU/GPU 工作，不看音频长度；给到 3 分钟之后仍然
+    /// 没回来的组合，基本可以确定是这一档跑不动，而不是还在编译。
+    private static let firstWindowTimeout: UInt64 = 180 * 1_000_000_000
+
     /// 扫「模型 × 计算单元」组合的稳态耗时，取最快的那个去跑试听文件。
     ///
     /// 为什么必须扫，而不是信 `computeUnits`：它只是倾向，不是承诺。模型里有神经引擎
@@ -490,7 +500,9 @@ enum KaraokeProbe {
                     left: left,
                     right: right,
                     vocalsLeft: outLeft,
-                    vocalsRight: outRight
+                    vocalsRight: outRight,
+                    // 第一窗含着一次性编译，用宽松的上限。
+                    timeout: firstWindowTimeout
                 )
                 result.add("  memory after first window: \(memoryFootprintLine())")
                 if let firstError = firstError {
@@ -509,11 +521,9 @@ enum KaraokeProbe {
                 let compileMS = (CFAbsoluteTimeGetCurrent() - compileStarted) * 1000
                 result.add(String(format: "  first window %.0f ms (one-time compile included)", compileMS))
 
-                if compileMS > abortMS {
-                    result.add(String(format: "  skipped: first window over the %.0f ms stop line", abortMS))
-                    comboIndex += 1
-                    continue
-                }
+                // 这里**不**用首窗时间去判断"这档太慢"：首窗含着 Core ML 的
+                // 一次性编译，那个时间与稳态推理不是一个量级。拿它当门槛会把
+                // 唯一可能达标的组合提前淘汰掉。要不要继续，看下面的稳态窗口。
 
                 progress(comboStart + comboWidth * 0.6, "\(label): steady windows")
                 var total = 0.0
@@ -693,7 +703,8 @@ enum KaraokeProbe {
         left: UnsafePointer<Float>,
         right: UnsafePointer<Float>,
         vocalsLeft: UnsafeMutablePointer<Float>,
-        vocalsRight: UnsafeMutablePointer<Float>
+        vocalsRight: UnsafeMutablePointer<Float>,
+        timeout: UInt64 = inferenceTimeout
     ) async -> Error? {
         let semaphore = DispatchSemaphore(value: 0)
         // 结果盒子：写的一方在后台线程，读的一方在等待返回之后，信号量保证先后。
@@ -721,7 +732,6 @@ enum KaraokeProbe {
         }
 
         // 在后台队列上等，别占住协作线程池。
-        let timeout = inferenceTimeout
         let waited: DispatchTimeoutResult = await withCheckedContinuation { continuation in
             DispatchQueue.global(qos: .utility).async {
                 continuation.resume(returning: semaphore.wait(timeout: .now() + .nanoseconds(Int(timeout))))
