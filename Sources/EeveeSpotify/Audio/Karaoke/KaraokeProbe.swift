@@ -437,17 +437,15 @@ enum KaraokeProbe {
         let ram = Double(ProcessInfo.processInfo.physicalMemory) / 1_000_000_000
         result.add(String(format: "model: %.1f GB RAM, %ld installed, hop budget %.0f ms",
                           ram, installed.count, hopMS))
+        result.add("  memory now: \(memoryFootprintLine())")
 
-        // ⚠️ 两档都要测，**热的时候也不例外**。
+        // 计算单元的顺序按**物理内存**排，而不是固定把 `.all` 放前面。
         //
-        // 原来热到 `serious` 时只测 `cpu+neuralEngine`，理由是"别再把 GPU 点起来"。
-        // 那条判断是错的：`cpu+neuralEngine` 按定义**不含 GPU**，而模型很可能根本
-        // 用不上神经引擎（`MLComputePlan` 会给出 `neuralEngine 0`）——
-        // 于是热的时候测的恰恰是**纯 CPU** 那条最慢的路，还把唯一可能达标的
-        // `.all`（GPU）跳过了，结论必然是"跑不动"。
-        //
-        // `.all` 排前面：它同时包含 GPU 与神经引擎，是唯一可能快的那档。
-        let unitList: [MLComputeUnits] = [.all, .cpuAndNeuralEngine]
+        // `.all` 同时开 GPU 与神经引擎，首次预测要编译并特化整个模型 —— 那一步的
+        // 峰值内存远超模型本身的体积。4 GB 的机器上这一步会把进程顶到 jetsam
+        // 线以上，被系统直接杀掉，而且**不留 .ips**（不是崩溃，是内存回收）。
+        // 所以内存小的机器先测不含 GPU 的那档：它慢，但活着。
+        let unitList: [MLComputeUnits] = orderedComputeUnits(ramGB: ram)
         if isTooHot {
             result.add("model: thermal \(thermalName()) — timings will be pessimistic, and this run heats the device further")
         }
@@ -483,6 +481,7 @@ enum KaraokeProbe {
                 let loadMS = (CFAbsoluteTimeGetCurrent() - loadStarted) * 1000
                 result.add("\(label): loaded in \(Int(loadMS)) ms")
                 result.add("  tensors \(model.declaredShapes)")
+                result.add("  memory after load: \(memoryFootprintLine())")
 
                 progress(comboStart + comboWidth * 0.35, "\(label): first window")
                 let compileStarted = CFAbsoluteTimeGetCurrent()
@@ -493,6 +492,7 @@ enum KaraokeProbe {
                     vocalsLeft: outLeft,
                     vocalsRight: outRight
                 )
+                result.add("  memory after first window: \(memoryFootprintLine())")
                 if let firstError = firstError {
                     result.add("  first window failed — \(firstError.localizedDescription)")
                     // 超时意味着那次推理还在后台跑，而它写的是这一组共享的
@@ -594,6 +594,38 @@ enum KaraokeProbe {
         } catch {
             result.add("file: failed — \(error.localizedDescription)")
         }
+    }
+
+    /// 当前进程占用的物理内存，单位 MB。
+    ///
+    /// 自检崩在「第一次预测」上、且不留 `.ips`，最常见的解释是被 jetsam 回收：
+    /// 那不是崩溃，系统不会生成崩溃报告。把每一步前后的占用打出来，才能把
+    /// 「模型太慢」和「内存不够」分开 —— 这两者的下一步完全不同。
+    static func memoryFootprintLine() -> String {
+        var info = task_vm_info_data_t()
+        var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<natural_t>.size)
+        let result = withUnsafeMutablePointer(to: &info) { pointer in
+            pointer.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
+                task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count)
+            }
+        }
+        guard result == KERN_SUCCESS else { return "unknown" }
+        let used = Double(info.phys_footprint) / 1_000_000
+        let available = Double(ProcessInfo.processInfo.physicalMemory) / 1_000_000
+        return String(format: "%.0f MB of %.0f MB", used, available)
+    }
+
+    /// 计算单元的尝试顺序，按物理内存排。
+    ///
+    /// 4 GB 及以下的机器把不含 GPU 的那档排前面：`.all` 首次预测的编译峰值
+    /// 会把进程顶过 jetsam 线，而被系统回收时**没有任何报告可看**。慢一档至少
+    /// 能跑完，拿到数字。
+    ///
+    /// 6 GB 及以上先试 `.all` —— 那是唯一可能达标的档，先测它能把「能不能用」
+    /// 这个问题尽早回答掉。
+    @available(iOS 18.0, *)
+    static func orderedComputeUnits(ramGB: Double) -> [MLComputeUnits] {
+        ramGB >= 5.5 ? [.all, .cpuAndNeuralEngine] : [.cpuAndNeuralEngine, .all]
     }
 
     private static func thermalName() -> String {

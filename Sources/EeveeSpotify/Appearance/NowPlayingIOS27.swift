@@ -1188,32 +1188,6 @@ enum NowPlayingIOS27 {
         } else {
             NowPlayingKaraokeButton.remove()
         }
-        // 人声剥离滑杆：尺寸与位置全从锚点推（见 `KaraokeVocalLevelSlider.place`）。
-        //   · 竖屏：挂在收藏键（＋/✓）上方。那一带在歌词容器的命中范围里，放行区由
-        //     `updateLyricsStage` 每一拍登记；
-        //   · 横屏：挂在右缘队列字形下方，宽度取那颗字形的实际宽度。队列字形本身可能
-        //     是隐掉的（这台设备没有队列入口），那时**不画** —— 不拿收藏键顶替，
-        //     横屏里收藏键是被按下去的，挂在它上面等于悬空。
-        if KaraokeEngine.isAvailable, KaraokeEngine.isEnabled {
-            if isLandscapePage(page) {
-                if let queue = visibleView(
-                    identifier: footerGlyphIdentifierPrefix + "queue",
-                    in: page,
-                    requireAlpha: true
-                ) {
-                    KaraokeVocalLevelSlider.place(in: page, below: queue)
-                } else {
-                    KaraokeVocalLevelSlider.remove()
-                }
-            } else if lyricsModeActive, lyricsModeRevealed,
-                      let like = visibleView(identifier: "Components.UI.AddToButton", in: page) {
-                KaraokeVocalLevelSlider.place(in: page, above: like)
-            } else {
-                KaraokeVocalLevelSlider.remove()
-            }
-        } else {
-            KaraokeVocalLevelSlider.remove()
-        }
         // 歌词区左下角那块「歌词来源 / 提供者/翻译者」。
         // 收起时保留视图、alpha 归 0（和歌词一起淡出），下一次打开直接淡入。
         if placeLyricsCredit(in: page) { changed = true }
@@ -1353,11 +1327,6 @@ enum NowPlayingIOS27 {
             // pager 里还有相邻页的副本 ⇒ 用 visibleView（margin 0）只认当前页那一颗。
             if let like = visibleView(identifier: "Components.UI.AddToButton", in: page) {
                 let rect = like.convert(like.bounds, to: page).insetBy(dx: -6, dy: -6)
-                passThrough.append(container.convert(rect, from: page))
-            }
-            // 卡拉OK滑杆就摆在收藏键上方，同样落在容器命中范围里 ⇒ 一起放行。
-            if let slider = KaraokeVocalLevelSlider.existing(in: page) {
-                let rect = slider.convert(slider.bounds, to: page).insetBy(dx: -6, dy: -6)
                 passThrough.append(container.convert(rect, from: page))
             }
             // 竖屏的歌词区在导航条下面，不会碰到它们 ⇒ 只在横屏查（省两次全页 BFS）。
