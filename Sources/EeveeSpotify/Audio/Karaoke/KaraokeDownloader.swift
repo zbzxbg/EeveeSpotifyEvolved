@@ -177,11 +177,23 @@ final class KaraokeDownloader: NSObject {
     }
 
     /// 丢掉某个模型残留的续传数据与暂存目录。
+    ///
+    /// **同步等它做完再返回**：调用方紧接着要删正式目录，而这两步都碰同一个
+    /// `Application Support/EeveeSpotify/Karaoke`。异步排进去的话，删除可能先跑完、
+    /// 而这里再把 `.staging-*` 写回来 —— 下一次 `missingFiles` 就会读到一半的目录。
+    ///
+    /// ⚠️ 只在主线程上调。`stateQueue` 同时是 URLSession 的 delegate 队列，
+    /// 从 delegate 回调里 `sync` 到它自己会当场死锁；`dispatchPrecondition` 把这条
+    /// 约束变成运行期可查的，而不是靠注释。
     func reset(_ kind: KaraokeModelStore.Kind) {
-        stateQueue.async {
+        dispatchPrecondition(condition: .onQueue(.main))
+        stateQueue.sync {
             if let job = self.activeJob, job.kind == kind {
                 job.cancelled = true
                 job.task?.cancel()
+                // 任务已取消，但它可能还挂在 `activeJob` 上：直接收尾，
+                // 否则下一次 `download` 会撞上 `.busy`。
+                finish(job, error: DownloadError.cancelled)
             }
             KaraokeModelStore.clearResumeData(of: kind)
             try? FileManager.default.removeItem(at: KaraokeModelStore.stagingURL(for: kind))

@@ -58,6 +58,15 @@ final class KaraokeProbeModel: ObservableObject {
     /// 上一次的结果，每步一行。
     @Published private(set) var lines: [String] = []
 
+    /// 模型装没装。
+    ///
+    /// 单独一个 `@Published` 而不是让视图去调 `KaraokeProbe.modelTitle(kind)`：
+    /// 那个函数读的是磁盘，SwiftUI 无从知道它变了 —— 删完模型那一行文字不会重算，
+    /// 用户看到的是"删了但还写着 ready"，自然觉得删除键没生效。
+    ///
+    /// 每次删除 / 下载结束 / 页面出现都重算一次。
+    @Published private(set) var installed: [KaraokeModelStore.Kind: Bool] = [:]
+
     private let cancelToken = KaraokeCancelToken()
 
     /// 进度回调每秒能来几十次，全推给 SwiftUI 会把主线程压住。
@@ -84,6 +93,7 @@ final class KaraokeProbeModel: ObservableObject {
             DispatchQueue.main.async {
                 self.lines = result
                 self.finish()
+                self.refreshInstalled()
             }
         }
     }
@@ -125,6 +135,16 @@ final class KaraokeProbeModel: ObservableObject {
         lines = [KaraokeProbe.remove(kind)]
         fraction = nil
         status = ""
+        refreshInstalled()
+    }
+
+    /// 重新问一遍磁盘：哪些模型装好了。删除 / 下载结束 / 页面出现时各调一次。
+    func refreshInstalled() {
+        var state: [KaraokeModelStore.Kind: Bool] = [:]
+        for kind in KaraokeModelStore.Kind.allCases {
+            state[kind] = KaraokeModelStore.isInstalled(kind)
+        }
+        installed = state
     }
 
     func importMix(from url: URL) {

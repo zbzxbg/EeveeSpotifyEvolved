@@ -189,8 +189,8 @@ enum KaraokeEngine {
 
     /// 等淡出走完再清环。
     ///
-    /// 曲线实测：淡出到 0.005 约 100 ms（44100 Hz、k = 0.0012），这里等 200 ms 留足余量。
-    /// 期间 render 侧还在读环，所以**不能**当场清。
+    /// 淡出到 0.005 要 100 ms（44100 Hz、k = 0.0012，按 `(1−k)^n` 反解），
+    /// 这里等 200 ms 留一倍余量。期间 render 侧还在读环，所以**不能**当场清。
     private static func scheduleClearAfterFadeOut() {
         let expected = generation
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {

@@ -184,7 +184,9 @@ struct EeveeDebugSettingsView: View {
         ) {
             ForEach(KaraokeModelStore.Kind.allCases, id: \.rawValue) { kind in
                 HStack {
-                    Text(verbatim: KaraokeProbe.modelTitle(kind))
+                    // 读的是 `karaoke.installed`（`@Published`）而不是当场问磁盘：
+                    // 后者删完模型这一行不会重算，看起来就像删除键没生效。
+                    Text(verbatim: Self.modelTitle(kind, installed: karaoke.installed[kind] ?? false))
                         .font(.footnote)
                     Spacer()
                     Button("karaoke_download".localized) {
@@ -255,6 +257,15 @@ struct EeveeDebugSettingsView: View {
                     .textSelection(.enabled)
             }
         }
+        // 进页面先问一遍磁盘：下载可能在别的页面完成过。
+        .onAppear { karaoke.refreshInstalled() }
+    }
+
+    /// 一行「模型名 + 装没装」。状态由 `karaoke.installed` 传入，视图不直接碰磁盘。
+    private static func modelTitle(_ kind: KaraokeModelStore.Kind, installed: Bool) -> String {
+        installed
+            ? "\(kind.displayName): ready"
+            : "\(kind.displayName): not downloaded"
     }
 
     /// 「测试 Apple Music 令牌」：结果直接画在按钮下面，同时写调试日志。
