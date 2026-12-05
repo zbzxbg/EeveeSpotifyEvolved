@@ -3,6 +3,7 @@
 #import "NativeCacheMap.h"
 #import "ExportKeyStore.h"
 #import "CacheStorageKey.h"
+#import "ExportObservation.h"
 #import "OggValidate.h"
 #include <fcntl.h>
 #include <sys/stat.h>
