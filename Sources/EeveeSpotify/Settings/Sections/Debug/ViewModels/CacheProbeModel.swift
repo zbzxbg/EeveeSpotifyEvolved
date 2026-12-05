@@ -114,6 +114,30 @@ final class CacheProbeModel: ObservableObject {
             lines.append("密钥资源：\(ids.joined(separator: " · "))")
         }
 
+        // 容器路线：缓存文件是不是「64 字节头 + 块表 + 负载」那种容器、头是不是明文、
+        // 水印字节是多少、以及哪把钥匙能过它的 adler 校验。整文件假设全失败时，
+        // 这一组字段是唯一能把「密钥不对」和「文件不是那条裸流」分开的东西。
+        if let container = details["container"] as? [String: Any] {
+            let kind = container["kind"].map { "\($0)" } ?? "?"
+            let index = container["index"].map { "\($0)" } ?? "?"
+            let storage = (container["storage_key"] as? NSNumber)?.boolValue == true ? "有" : "无"
+            let keys = container["keys"].map { "\($0)" } ?? "?"
+            lines.append("容器：kind \(kind) · 序号 \(index) · 存储密钥 \(storage) · 钥匙 \(keys) 把")
+            if let head = container["head"] as? [String: Any], !head.isEmpty {
+                let magic = (head["magic"] as? NSNumber)?.boolValue == true
+                let adler = (head["adler_ok"] as? NSNumber)?.boolValue == true
+                let size = head["declared_size"].map { "\($0)" } ?? "?"
+                let mark = head["descriptor_byte"].map { "\($0)" } ?? "?"
+                let hex = head["head_hex"] as? String ?? ""
+                lines.append("　└ 明文头：\(magic ? "魔数对" : "魔数不对") / "
+                             + "\(adler ? "校验对" : "校验不对") · 声明 \(size)B · 水印 \(mark)")
+                lines.append("　└ 前 32 字节：\(String(hex.prefix(64)))")
+            }
+            if let status = container["status"] as? String {
+                lines.append("　└ 容器状态：\(status)")
+            }
+        }
+
         if let map = details["cache_map"] as? [String: Any] {
             if let entries = map["entries"] { lines.append("映射条目：\(entries)") }
             if let observations = map["observations"] { lines.append("观察次数：\(observations)") }
@@ -140,6 +164,8 @@ final class CacheProbeModel: ObservableObject {
         }
 
         if let storage = details["key_storage"] as? [String: Any] {
+            if let keys = storage["contexts"] { lines.append("存储密钥：\(keys)") }
+            if let captures = storage["captures"] { lines.append("存储密钥捕获：\(captures)") }
             if let keys24 = storage["media_keys_24"] { lines.append("24 字节密钥：\(keys24)") }
             if let contexts = storage["media_contexts"] { lines.append("上下文：\(contexts)") }
             if let records = storage["media_records"] { lines.append("媒体记录：\(records)") }

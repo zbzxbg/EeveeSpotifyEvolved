@@ -7,6 +7,7 @@
 #import "CacheEnvelope.h"
 #import "OggValidate.h"
 #include <fcntl.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -160,6 +161,39 @@ static void freeChunks(ChunkPiece *pieces, size_t count) {
     free(pieces);
 }
 
+// 缓存容器的明文头：64 字节，[4..7] 是魔数，[0..3] 是 [4..63] 的 adler32。
+// 头是明文时，不借任何密钥就能确认这个文件是不是那种容器，并读出水印字节
+// `head[32]` —— 描述符里那一格必须等于它。
+static uint32_t le32(const uint8_t *p) {
+    return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
+}
+
+static uint32_t adler32(const uint8_t *p, size_t length) {
+    uint32_t a = 1, b = 0;
+    for (size_t i = 0; i < length; i++) { a = (a + p[i]) % 65521; b = (b + a) % 65521; }
+    return b << 16 | a;
+}
+
+static BOOL readContainerHead(FILE *file, NSDictionary **info) {
+    uint8_t head[64] = {0};
+    if (fseeko(file, 0, SEEK_SET)) return NO;
+    size_t got = fread(head, 1, sizeof(head), file);
+    BOOL magic = got == sizeof(head) && le32(head + 4) == 0x617233ab;
+    BOOL adlerOK = magic && le32(head) == adler32(head + 4, 60);
+    uint64_t padding = (uint64_t)head[34] | (uint64_t)head[35] << 8 | (uint64_t)head[44] << 16;
+    if (info) {
+        *info = @{@"magic": @(magic),
+                  @"adler_ok": @(adlerOK),
+                  @"declared_size": @(got == sizeof(head) ? le32(head + 8) : 0),
+                  @"descriptor_byte": @(got == sizeof(head) ? head[32] : 0),
+                  @"reserved_33": @(got == sizeof(head) ? head[33] : 0),
+                  @"padding": @(padding),
+                  @"head_hex": hexOf([NSData dataWithBytes:head length:got])};
+    }
+    memset(head, 0, sizeof(head));
+    return magic && adlerOK;
+}
+
 // 把同一首歌的流式分块拼成一条完整流。
 //
 // 为什么必须有这一步：Spotify 的流式播放只缓存**分块**，不是完整文件。每块是
@@ -173,29 +207,67 @@ static BOOL assembleChunks(NSData *identifier, NSDictionary *candidate,
                            NSArray<NSData *> *keyOwners,
                            NSMutableData **payload, NSDictionary **winner,
                            NSUInteger *piecesOut, NSUInteger *budget,
+                           NSDictionary **containerReport,
                            const char **envelopeFailure) {
     NSString *cacheID = candidate[@"cache_id_hex"];
     if (cacheID.length != 40) return NO;
     unsigned kind = [candidate[@"descriptor_kind"] unsignedIntValue];
     unsigned index = [candidate[@"index"] unsignedIntValue];
-    // 分块描述符的 kind 是 7。别的 kind 是整文件与密钥路径，不走这条。
-    if (kind != 7) return NO;
     if (![identifier isKindOfClass:NSData.class] || identifier.length != 20) return NO;
 
-    uint8_t key[16] = {0}, blob[28] = {0};
-    BOOL haveKey = NO, haveBlob = NO;
+    // 容器是**有头**的：64 字节头 + 块表 + 负载。密钥按可核实性排序：按命名空间
+    // 取到的存储密钥 → 每个密钥资源的 16 字节密钥 → 28 字节记录的头/尾 16 字节。
+    uint8_t keys[8][16] = {{0}};
+    const char *labels[8] = {0};
+    NSUInteger keyCount = 0;
+    uint8_t storageKey[16] = {0};
+    BOOL haveStorage = SAPCopyCacheStorageKey(candidate[@"namespace_id_hex"], storageKey);
+    if (haveStorage) {
+        memcpy(keys[keyCount], storageKey, 16);
+        labels[keyCount] = "storage";
+        keyCount++;
+    }
+    memset(storageKey, 0, sizeof(storageKey));
     for (NSData *owner in keyOwners) {
-        if (SAPExportKeyStoreCopyKey(owner, key)) { haveKey = YES; break; }
-        if (SAPExportKeyStoreCopyBlob(owner, blob)) { haveBlob = YES; break; }
+        if (keyCount >= 8) break;
+        uint8_t key[16] = {0};
+        if (SAPExportKeyStoreCopyKey(owner, key)) {
+            memcpy(keys[keyCount], key, 16);
+            labels[keyCount] = "callback";
+            keyCount++;
+        }
+        memset(key, 0, sizeof(key));
+    }
+    if (keyCount == 0) {
+        // 只有 28 字节记录时按两个 16 字节窗口去试：长度不同的来源可能是同一条
+        // 密钥链上的不同表示，容器头的 adler 校验是唯一能判它对不对的判据。
+        for (NSData *owner in keyOwners) {
+            if (keyCount >= 8) break;
+            uint8_t blob[28] = {0};
+            if (SAPExportKeyStoreCopyBlob(owner, blob)) {
+                memcpy(keys[keyCount], blob, 16);
+                labels[keyCount] = "blob_head";
+                keyCount++;
+                if (keyCount < 8) {
+                    memcpy(keys[keyCount], blob + 12, 16);
+                    labels[keyCount] = "blob_tail";
+                    keyCount++;
+                }
+            }
+            memset(blob, 0, sizeof(blob));
+        }
     }
 
     ChunkPiece *pieces = calloc(64, sizeof(ChunkPiece));
     if (!pieces) {
-        memset(key, 0, sizeof(key));
-        memset(blob, 0, sizeof(blob));
+        memset(keys, 0, sizeof(keys));
         return NO;
     }
     size_t count = 0;
+    NSDictionary *headInfo = nil;
+    BOOL plaintextContainer = NO;
+    const char *lastStatus = NULL;
+    NSUInteger winningKey = 0;
 
     // 同一个 cache ID 在两个缓存根里都可能存在；只取能解开的那个。
     for (NSString *root in cacheRoots()) {
@@ -206,58 +278,68 @@ static BOOL assembleChunks(NSData *identifier, NSDictionary *candidate,
         FILE *physical = fdopen(descriptor, "rb");
         if (!physical) { close(descriptor); continue; }
 
-        // 载荷解到一个临时文件里，再读出来。用 `tmpfile()` 而不是落盘到沙盒：
-        // 这些字节不该在磁盘上留下任何痕迹。
-        FILE *scratch = tmpfile();
-        if (!scratch) { fclose(physical); continue; }
+        NSDictionary *head = nil;
+        if (readContainerHead(physical, &head)) plaintextContainer = YES;
+        if (!headInfo) headInfo = head;
+        // 明文头里的水印字节就是描述符 [20] 必须等于的那一格；读不出来时退回 kind。
+        unsigned watermark = head ? [head[@"descriptor_byte"] unsignedIntValue] : kind;
 
-        // 描述符：file ID + kind + index。`SAPExtractCacheEnvelope` 用它算
-        // 每个块的 AES-CTR 计数器，所以必须与观察到的原生描述符一致。
-        uint8_t nativeDescriptor[24] = {0};
-        memcpy(nativeDescriptor, identifier.bytes, 20);
-        nativeDescriptor[20] = (uint8_t)kind;
-        nativeDescriptor[22] = (uint8_t)index;
-        nativeDescriptor[23] = (uint8_t)(index >> 8);
+        BOOL collected = NO;
+        for (NSUInteger k = 0; k < keyCount && !collected; k++) {
+            // 描述符：前 20 字节是 file ID，[20] 水印，[22]/[23] 参与计数器。
+            // 那两格的位序没被证实，两种都试；只认容器头校验通过的那一次。
+            for (unsigned order = 0; order < 2 && !collected; order++) {
+                uint8_t nativeDescriptor[24] = {0};
+                memcpy(nativeDescriptor, identifier.bytes, 20);
+                nativeDescriptor[20] = (uint8_t)watermark;
+                nativeDescriptor[22] = (uint8_t)(order ? (index >> 8) : index);
+                nativeDescriptor[23] = (uint8_t)(order ? index : (index >> 8));
+                // 载荷解到一个临时文件里，再读出来。`tmpfile()` 的文件建完立刻
+                // 就匿名化了，关闭即消失，目录里不留条目。
+                FILE *scratch = tmpfile();
+                if (!scratch) break;
+                SAPCacheEnvelopeDetails details = {0};
+                BOOL decoded = SAPExtractCacheEnvelopeCancellable(
+                    physical, scratch, keys[k], nativeDescriptor, &details, NULL, NULL);
+                if (!decoded) {
+                    // 记下失败的那一步：容器没解出来与「解出来了但不是 Ogg」是两回事，
+                    // 前者要查密钥 / 描述符 / 容器格式，后者才轮到密钥对错。
+                    lastStatus = details.status ? details.status : "unknown";
+                    if (envelopeFailure) *envelopeFailure = lastStatus;
+                    fclose(scratch);
+                    continue;
+                }
+                long size = ftell(scratch);
+                if (size <= 0) { fclose(scratch); continue; }
+                rewind(scratch);
+                uint8_t *buffer = malloc((size_t)size);
+                if (!buffer) { fclose(scratch); continue; }
+                size_t got = fread(buffer, 1, (size_t)size, scratch);
+                fclose(scratch);
+                if (got != (size_t)size) { free(buffer); continue; }
 
-        uint8_t storageKey[16] = {0};
-        BOOL haveStorage = SAPCopyCacheStorageKey(candidate[@"namespace_id_hex"], storageKey);
-        SAPCacheEnvelopeDetails details = {0};
-        BOOL decoded = SAPExtractCacheEnvelopeCancellable(
-            physical, scratch, haveStorage ? storageKey : NULL, nativeDescriptor,
-            &details, NULL, NULL);
-        memset(storageKey, 0, sizeof(storageKey));
+                size_t offset = 0;
+                uint32_t serial = 0, sequence = 0;
+                int bos = 0;
+                if (!oggPageFields(buffer, got, &offset, &serial, &sequence, &bos)) {
+                    // 容器解开了但载荷不是 Ogg ⇒ 密钥不对（头是明文时就是这样）。
+                    lastStatus = "payload_not_ogg";
+                    if (envelopeFailure) *envelopeFailure = lastStatus;
+                    free(buffer);
+                    continue;
+                }
+                pieces[count].payload = buffer;
+                pieces[count].length = got;
+                pieces[count].sequence = sequence;
+                pieces[count].index = index;
+                pieces[count].bos = bos;
+                pieces[count].offset = offset;
+                count++;
+                winningKey = k;
+                collected = YES;
+            }
+        }
         fclose(physical);
-        if (!decoded) {
-            // 记下失败的那一步：容器没解出来与「解出来了但不是 Ogg」是两回事，
-            // 前者要查 storage key / 容器格式，后者才轮到密钥。
-            if (envelopeFailure) *envelopeFailure = details.status ? details.status : "unknown";
-            fclose(scratch);
-            continue;
-        }
-
-        long size = ftell(scratch);
-        if (size <= 0) { fclose(scratch); continue; }
-        rewind(scratch);
-        uint8_t *buffer = malloc((size_t)size);
-        if (!buffer) { fclose(scratch); continue; }
-        size_t got = fread(buffer, 1, (size_t)size, scratch);
-        fclose(scratch);
-        if (got != (size_t)size) { free(buffer); continue; }
-
-        size_t offset = 0;
-        uint32_t serial = 0, sequence = 0;
-        int bos = 0;
-        if (!oggPageFields(buffer, got, &offset, &serial, &sequence, &bos)) {
-            free(buffer);
-            continue;
-        }
-        pieces[count].payload = buffer;
-        pieces[count].length = got;
-        pieces[count].sequence = sequence;
-        pieces[count].index = index;
-        pieces[count].bos = bos;
-        pieces[count].offset = offset;
-        count++;
     }
 
     BOOL ok = NO;
@@ -278,7 +360,7 @@ static BOOL assembleChunks(NSData *identifier, NSDictionary *candidate,
                 *payload = assembled;
                 *winner = @{@"route": @"chunk_assembly",
                             @"chunks": @(count),
-                            @"key_source": @(haveKey ? "callback" : (haveBlob ? "blob" : "none")),
+                            @"key_source": @(labels[winningKey] ? labels[winningKey] : "none"),
                             @"stream_offset": @(offset),
                             @"decrypted_bytes": @(assembled.length)};
                 ok = YES;
@@ -286,10 +368,22 @@ static BOOL assembleChunks(NSData *identifier, NSDictionary *candidate,
         }
     }
 
+    if (containerReport) {
+        NSString *status = lastStatus ? [NSString stringWithUTF8String:lastStatus]
+                                      : (keyCount ? @"no_payload" : @"no_key");
+        *containerReport = @{@"cache_id": [cacheID substringToIndex:8],
+                             @"kind": @(kind),
+                             @"index": @(index),
+                             @"plaintext_header": @(plaintextContainer),
+                             @"storage_key": @(haveStorage),
+                             @"keys": @(keyCount),
+                             @"head": headInfo ?: @{},
+                             @"status": status};
+    }
+
     if (piecesOut) *piecesOut = count;
     freeChunks(pieces, count);
-    memset(key, 0, sizeof(key));
-    memset(blob, 0, sizeof(blob));
+    memset(keys, 0, sizeof(keys));
     (void)budget;
     return ok;
 }
@@ -472,6 +566,7 @@ static BOOL tryDecrypt(FILE *input, NSData *identifier, NSDictionary *candidate,
     NSUInteger fileCount = 0, candidateCount = 0, openedCount = 0, chunkPieces = 0;
     NSUInteger allocationFailures = 0;
     SAPProbeDiagnostics diag = {0};
+    NSDictionary *containerReport = nil;
     const char *envelopeFailure = NULL;
     NSUInteger bestTried = 0, bestTotal = 0;
     BOOL anyKey = NO;
@@ -489,17 +584,17 @@ static BOOL tryDecrypt(FILE *input, NSData *identifier, NSDictionary *candidate,
         NSArray *candidates = SAPNativeCacheCandidates(identifier);
         candidateCount += candidates.count;
 
-        // 先试分块拼接：流式播放的缓存就是分块形态，单块永远校验不过。
-        // 这一步排在最前面，因为它是这个设备上**实际**存在的形态 —— 完整文件
-        // 只会出现在主动离线下载过的曲目里。
+        // 先走容器这条路：分块缓存是"64 字节头 + 块表 + 负载"的容器，
+        // 不剥掉头就永远对不上 Ogg 页。
         for (NSDictionary *candidate in candidates) {
             if (previewBudget == 0) break;
             NSUInteger pieceCount = 0;
             NSMutableData *assembled = nil;
             NSDictionary *assembledWinner = nil;
+            NSDictionary *containerInfo = nil;
             if (assembleChunks(identifier, candidate, keyOwners,
                                &assembled, &assembledWinner, &pieceCount, &previewBudget,
-                               &envelopeFailure)) {
+                               &containerInfo, &envelopeFailure)) {
                 result.stage = SAPCacheProbeStageValid;
                 details[@"file_identifier"] = hexOf(identifier);
                 details[@"cache_id"] = candidate[@"cache_id_hex"];
@@ -518,6 +613,8 @@ static BOOL tryDecrypt(FILE *input, NSData *identifier, NSDictionary *candidate,
                 return result;
             }
             if (pieceCount >= 2) chunkPieces += pieceCount;
+            // 只留第一份：它是"这个设备上的缓存文件到底是不是那种容器"的第一个答案。
+            if (!containerReport && containerInfo) containerReport = containerInfo;
         }
 
         for (NSDictionary *candidate in candidates) {
@@ -587,6 +684,7 @@ static BOOL tryDecrypt(FILE *input, NSData *identifier, NSDictionary *candidate,
     details[@"key_owners"] = @(keyOwners.count);
     // 分配失败会让整个文件被静默跳过，读起来像「没有密钥」。单独报出来。
     details[@"allocation_failures"] = @(allocationFailures);
+    if (containerReport) details[@"container"] = containerReport;
     if (envelopeFailure) details[@"envelope_failure"] = @(envelopeFailure);
     details[@"budget_exhausted"] = @(previewBudget == 0);
     // 「试 0」的分诊：四层计数逐层往下，先停住的那一层就是卡点。
