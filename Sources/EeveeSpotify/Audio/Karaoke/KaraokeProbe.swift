@@ -165,25 +165,32 @@ enum KaraokeProbe {
         result.add(String(format: "stft round-trip: max error %.3e over %ld frames, %.1f ms", worst, count, elapsed))
     }
 
+    /// 一窗 2 秒的预算：实时方案要提前拉缓冲，每 1.5 秒就必须交出一个 2 秒窗，
+    /// 所以稳态耗时得明显低于这个 hop，留出余量给交叉淡化与调度抖动。
+    private static let hopMS = 1500.0
+
+    /// 单个组合的止损线：第一窗计时一旦超过它就不再测第二窗。
+    /// 没有这道闸，一个跑在 CPU 上的慢组合会把整个自检拖到十几分钟。
+    private static let abortMS = 6000.0
+
+    /// 扫「模型 × 计算单元」两种组合的稳态耗时，取最快的那个去跑试听文件。
+    ///
+    /// 为什么必须扫，而不是信 `computeUnits`：它只是倾向，不是承诺。模型里有神经引擎
+    /// 不吃的算子时，Core ML 会悄悄把整张图留在 CPU 上 —— 加载照样成功、形状照样全对，
+    /// 只有耗时能暴露这件事。所以同一个模型换几种计算单元各测一遍，是唯一可靠的判据。
+    ///
+    /// 计时口径：**第一次预测含着 Core ML 的一次性编译**，在神经引擎上是几十秒量级，
+    /// 拿它跟别的组合比会把真正跑得快的那个排到最后。所以固定「编译一窗 + 两窗计时」，
+    /// 只用后面的稳态值做比较。
     @available(iOS 18.0, *)
     private static func appendModelReport(to result: inout Report, separateFile: Bool) {
-        let kind = KaraokeModelStore.Kind.light
-        guard KaraokeModelStore.isInstalled(kind) else {
-            result.add("model: \(kind.rawValue) not installed — download it first")
+        // 神经引擎专用的那个排前面：它才是为这颗芯片编的，先测最快能拿到答案。
+        let order: [KaraokeModelStore.Kind] = [.ane, .light]
+        let installed = order.filter { KaraokeModelStore.isInstalled($0) }
+        guard !installed.isEmpty else {
+            result.add("model: nothing installed — download one first")
             return
         }
-
-        let model: KaraokeVocalModel
-        let loadStarted = CFAbsoluteTimeGetCurrent()
-        do {
-            model = try KaraokeVocalModel(url: KaraokeModelStore.modelURL(for: kind))
-        } catch {
-            result.add("model: load failed — \(error.localizedDescription)")
-            return
-        }
-        let loadMS = (CFAbsoluteTimeGetCurrent() - loadStarted) * 1000
-        result.add(String(format: "model: loaded in %.0f ms (cpu+neuralEngine)", loadMS))
-        result.add("model: \(model.declaredShapes)")
 
         let count = KaraokeFormat.windowFrames
         let left = UnsafeMutablePointer<Float>.allocate(capacity: count)
@@ -208,47 +215,109 @@ enum KaraokeProbe {
             right[i] = voice * 0.9 + chord
         }
 
-        let warmStarted = CFAbsoluteTimeGetCurrent()
-        do {
-            try model.warmUp()
-        } catch {
-            result.add("model: warm-up failed — \(error.localizedDescription)")
+        let windowSeconds = Double(count) / Double(KaraokeFormat.sampleRate)
+        let ram = Double(ProcessInfo.processInfo.physicalMemory) / 1_000_000_000
+        result.add(String(format: "model: %.1f GB RAM, %ld installed, hop budget %.0f ms",
+                          ram, installed.count, hopMS))
+
+        var bestKind: KaraokeModelStore.Kind?
+        var bestUnits = MLComputeUnits.cpuAndNeuralEngine
+        var bestMS = Double.infinity
+
+        for kind in installed {
+            for units in [MLComputeUnits.cpuAndNeuralEngine, .all] {
+                let label = "\(kind.rawValue) \(title(of: units))"
+                let model: KaraokeVocalModel
+                let loadStarted = CFAbsoluteTimeGetCurrent()
+                do {
+                    model = try KaraokeVocalModel(url: KaraokeModelStore.modelURL(for: kind),
+                                                  computeUnits: units)
+                } catch {
+                    result.add("\(label): load failed — \(error.localizedDescription)")
+                    continue
+                }
+                result.add("\(label): loaded in \(Int((CFAbsoluteTimeGetCurrent() - loadStarted) * 1000)) ms")
+                result.add("  tensors \(model.declaredShapes)")
+
+                let compileStarted = CFAbsoluteTimeGetCurrent()
+                do {
+                    try model.separate(left: left, right: right,
+                                       vocalsLeft: outLeft, vocalsRight: outRight)
+                } catch {
+                    result.add("  first window failed — \(error.localizedDescription)")
+                    continue
+                }
+                let compileMS = (CFAbsoluteTimeGetCurrent() - compileStarted) * 1000
+                result.add(String(format: "  first window %.0f ms (one-time compile included)", compileMS))
+
+                var total = 0.0
+                var windows = 0
+                var peak: Float = 0
+                while windows < 2 {
+                    let started = CFAbsoluteTimeGetCurrent()
+                    do {
+                        try model.separate(left: left, right: right,
+                                           vocalsLeft: outLeft, vocalsRight: outRight)
+                    } catch {
+                        result.add("  separate failed — \(error.localizedDescription)")
+                        break
+                    }
+                    let ms = (CFAbsoluteTimeGetCurrent() - started) * 1000
+                    total += ms
+                    windows += 1
+                    for i in 0..<count {
+                        peak = max(peak, abs(outLeft[i]))
+                    }
+                    if ms > abortMS { break }
+                }
+                guard windows > 0 else { continue }
+
+                let average = total / Double(windows)
+                result.add(String(format: "  steady %.0f ms per window over %ld window(s), vocals peak %.3f",
+                                  average, windows, Double(peak)))
+                result.add(String(format: "  %.2fx realtime", windowSeconds / (average / 1000)))
+                if average < bestMS {
+                    bestMS = average
+                    bestKind = kind
+                    bestUnits = units
+                }
+            }
+        }
+
+        guard let kind = bestKind else {
+            result.add("model: every combination failed")
             return
         }
-        result.add(String(format: "model: warm-up %.0f ms", (CFAbsoluteTimeGetCurrent() - warmStarted) * 1000))
+        result.add(String(format: "best: %@ %@ at %.0f ms per window",
+                          kind.rawValue, title(of: bestUnits), bestMS))
 
-        var total = 0.0
-        var peak: Float = 0
-        let windows = 5
-        for _ in 0..<windows {
-            let started = CFAbsoluteTimeGetCurrent()
-            do {
-                try model.separate(left: left, right: right, vocalsLeft: outLeft, vocalsRight: outRight)
-            } catch {
-                result.add("model: separate failed — \(error.localizedDescription)")
-                return
-            }
-            total += (CFAbsoluteTimeGetCurrent() - started) * 1000
-            for i in 0..<count {
-                peak = max(peak, abs(outLeft[i]))
-            }
+        guard bestMS <= hopMS else {
+            result.add("verdict: over the \(Int(hopMS)) ms hop — the look-ahead design cannot keep up on this device")
+            return
         }
-        let average = total / Double(windows)
-        let windowSeconds = Double(count) / Double(KaraokeFormat.sampleRate)
-        result.add(String(format: "model: %.0f ms per 2 s window (vocals peak %.3f inside the model's range), %ld windows",
-                          average, Double(peak), windows))
-        if average > 0 {
-            let realtimeFactor = (windowSeconds / (average / 1000))
-            result.add(String(format: "model: %.2fx realtime — a 1.5 s hop needs the window under 1500 ms",
-                              realtimeFactor))
-        }
+        result.add("verdict: inside the hop — the look-ahead design is viable with this combination")
 
         guard separateFile else { return }
         do {
-            let lines = try separateMixFile(model: model)
-            result.lines.append(contentsOf: lines)
+            // 重新加载胜出的那个组合：扫一遍时前后换过好几个模型，留着不如重来。
+            let model = try KaraokeVocalModel(url: KaraokeModelStore.modelURL(for: kind),
+                                              computeUnits: bestUnits)
+            result.add("file: separating with \(kind.rawValue) \(title(of: bestUnits))")
+            try model.warmUp()
+            result.lines.append(contentsOf: try separateMixFile(model: model))
         } catch {
             result.add("file: failed — \(error.localizedDescription)")
+        }
+    }
+
+    @available(iOS 18.0, *)
+    private static func title(of units: MLComputeUnits) -> String {
+        switch units {
+        case .cpuAndNeuralEngine: return "cpu+neuralEngine"
+        case .all: return "all"
+        case .cpuAndGPU: return "cpu+gpu"
+        case .cpuOnly: return "cpuOnly"
+        @unknown default: return "unknown"
         }
     }
 
