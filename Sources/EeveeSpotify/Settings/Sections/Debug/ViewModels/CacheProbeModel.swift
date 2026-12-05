@@ -38,7 +38,7 @@ final class CacheProbeModel: ObservableObject {
             let result = SAPCacheProbe.probeFileIDs([], expectedDurationMs: 0)
             // ObjC 头没标 nullability，Swift 把返回值导成可选；实现里总是新建一个
             // 结果对象返回，所以 nil 只可能是导入层面的，按"没结果"处理即可。
-            let report = result.map { Self.render($0) } ?? ["探测没有返回结果"]
+            let report = result.map { Self.render($0) } ?? ["probe returned no result"]
             DispatchQueue.main.async {
                 guard let self else { return }
                 self.lines = report
