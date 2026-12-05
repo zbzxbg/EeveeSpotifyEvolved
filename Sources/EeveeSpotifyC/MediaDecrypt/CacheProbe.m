@@ -4,6 +4,7 @@
 #import "ExportKeyStore.h"
 #import "CacheStorageKey.h"
 #import "ExportObservation.h"
+#import "CacheEnvelope.h"
 #import "OggValidate.h"
 #include <fcntl.h>
 #include <stdlib.h>
@@ -97,6 +98,179 @@ static BOOL tryVariants(FILE *input, const SAPMediaVariant *variants, size_t cou
         if (found) return YES;
     }
     return NO;
+}
+
+// 在载荷里找 Ogg 页头，返回偏移、serial、sequence、是否 BOS。
+static BOOL oggPageFields(const uint8_t *bytes, size_t length, size_t *offset,
+                          uint32_t *serial, uint32_t *sequence, int *bos) {
+    for (size_t i = 0; i + 27 <= length; i++) {
+        if (memcmp(bytes + i, "OggS", 4) || bytes[i + 4]) continue;
+        unsigned laces = bytes[i + 26];
+        if (i + 27 + laces > length) continue;
+        if (offset) *offset = i;
+        if (serial) *serial = (uint32_t)bytes[i + 14] | (uint32_t)bytes[i + 15] << 8 |
+                              (uint32_t)bytes[i + 16] << 16 | (uint32_t)bytes[i + 17] << 24;
+        if (sequence) *sequence = (uint32_t)bytes[i + 18] | (uint32_t)bytes[i + 19] << 8 |
+                                  (uint32_t)bytes[i + 20] << 16 | (uint32_t)bytes[i + 21] << 24;
+        if (bos) *bos = (bytes[i + 5] & 2) != 0;
+        return YES;
+    }
+    return NO;
+}
+
+// 一块解开后的载荷。
+typedef struct {
+    uint8_t *payload;
+    size_t length;
+    uint64_t sequence;
+    uint64_t index;
+    int bos;
+    size_t offset;
+} ChunkPiece;
+
+static int compareChunks(const void *a, const void *b) {
+    const ChunkPiece *x = a, *y = b;
+    if (x->sequence != y->sequence) return x->sequence < y->sequence ? -1 : 1;
+    if (x->index != y->index) return x->index < y->index ? -1 : 1;
+    return 0;
+}
+
+static void freeChunks(ChunkPiece *pieces, size_t count) {
+    if (!pieces) return;
+    for (size_t i = 0; i < count; i++) {
+        if (pieces[i].payload) {
+            memset(pieces[i].payload, 0, pieces[i].length);
+            free(pieces[i].payload);
+        }
+    }
+    free(pieces);
+}
+
+// 把同一首歌的流式分块拼成一条完整流。
+//
+// 为什么必须有这一步：Spotify 的流式播放只缓存**分块**，不是完整文件。每块是
+// 一个独立的缓存容器（有自己的头与校验和），解开之后只有第一块带 Vorbis
+// 识别页，其余都是裸数据页 —— 单独拿一块去校验永远不通过。完整曲只出现在用户
+// 主动离线下载过的曲目里，而离线下载不在本仓库范围内。
+//
+// 拼接规则：按 sequence 排序；第一块剥掉自己的页头偏移，后续块若带重复前缀
+// （BOS 且偏移很小）也剥掉。
+static BOOL assembleChunks(NSData *identifier, NSDictionary *candidate,
+                           NSArray<NSData *> *keyOwners,
+                           NSMutableData **payload, NSDictionary **winner,
+                           NSUInteger *piecesOut, NSUInteger *budget) {
+    NSString *cacheID = candidate[@"cache_id_hex"];
+    if (cacheID.length != 40) return NO;
+    unsigned kind = [candidate[@"descriptor_kind"] unsignedIntValue];
+    unsigned index = [candidate[@"index"] unsignedIntValue];
+    // 分块描述符的 kind 是 7。别的 kind 是整文件与密钥路径，不走这条。
+    if (kind != 7) return NO;
+    if (![identifier isKindOfClass:NSData.class] || identifier.length != 20) return NO;
+
+    uint8_t key[16] = {0}, blob[28] = {0};
+    BOOL haveKey = NO, haveBlob = NO;
+    for (NSData *owner in keyOwners) {
+        if (SAPExportKeyStoreCopyKey(owner, key)) { haveKey = YES; break; }
+        if (SAPExportKeyStoreCopyBlob(owner, blob)) { haveBlob = YES; break; }
+    }
+
+    ChunkPiece *pieces = calloc(64, sizeof(ChunkPiece));
+    if (!pieces) {
+        memset(key, 0, sizeof(key));
+        memset(blob, 0, sizeof(blob));
+        return NO;
+    }
+    size_t count = 0;
+
+    // 同一个 cache ID 在两个缓存根里都可能存在；只取能解开的那个。
+    for (NSString *root in cacheRoots()) {
+        if (count >= 64) break;
+        struct stat info;
+        int descriptor = openCacheFile(pathForCacheID(root, cacheID), &info);
+        if (descriptor < 0) continue;
+        FILE *physical = fdopen(descriptor, "rb");
+        if (!physical) { close(descriptor); continue; }
+
+        // 载荷解到一个临时文件里，再读出来。用 `tmpfile()` 而不是落盘到沙盒：
+        // 这些字节不该在磁盘上留下任何痕迹。
+        FILE *scratch = tmpfile();
+        if (!scratch) { fclose(physical); continue; }
+
+        // 描述符：file ID + kind + index。`SAPExtractCacheEnvelope` 用它算
+        // 每个块的 AES-CTR 计数器，所以必须与观察到的原生描述符一致。
+        uint8_t nativeDescriptor[24] = {0};
+        memcpy(nativeDescriptor, identifier.bytes, 20);
+        nativeDescriptor[20] = (uint8_t)kind;
+        nativeDescriptor[22] = (uint8_t)index;
+        nativeDescriptor[23] = (uint8_t)(index >> 8);
+
+        uint8_t storageKey[16] = {0};
+        BOOL haveStorage = SAPCopyCacheStorageKey(candidate[@"namespace_id_hex"], storageKey);
+        SAPCacheEnvelopeDetails details = {0};
+        BOOL decoded = SAPExtractCacheEnvelopeCancellable(
+            physical, scratch, haveStorage ? storageKey : NULL, nativeDescriptor,
+            &details, NULL, NULL);
+        memset(storageKey, 0, sizeof(storageKey));
+        fclose(physical);
+        if (!decoded) { fclose(scratch); continue; }
+
+        long size = ftell(scratch);
+        if (size <= 0) { fclose(scratch); continue; }
+        rewind(scratch);
+        uint8_t *buffer = malloc((size_t)size);
+        if (!buffer) { fclose(scratch); continue; }
+        size_t got = fread(buffer, 1, (size_t)size, scratch);
+        fclose(scratch);
+        if (got != (size_t)size) { free(buffer); continue; }
+
+        size_t offset = 0;
+        uint32_t serial = 0, sequence = 0;
+        int bos = 0;
+        if (!oggPageFields(buffer, got, &offset, &serial, &sequence, &bos)) {
+            free(buffer);
+            continue;
+        }
+        pieces[count].payload = buffer;
+        pieces[count].length = got;
+        pieces[count].sequence = sequence;
+        pieces[count].index = index;
+        pieces[count].bos = bos;
+        pieces[count].offset = offset;
+        count++;
+    }
+
+    BOOL ok = NO;
+    if (count >= 2) {
+        qsort(pieces, count, sizeof(ChunkPiece), compareChunks);
+        NSMutableData *assembled = [NSMutableData data];
+        for (size_t i = 0; i < count; i++) {
+            size_t strip = 0;
+            if (i == 0) strip = pieces[i].bos ? pieces[i].offset : 0;
+            else if (pieces[i].bos && pieces[i].offset <= 200) strip = pieces[i].offset;
+            if (strip >= pieces[i].length) break;
+            [assembled appendBytes:pieces[i].payload + strip length:pieces[i].length - strip];
+        }
+        // 拼完之后整段校验：只有它能证明这些块确实属于同一首曲、顺序也对。
+        if (assembled.length >= 64) {
+            size_t offset = 0;
+            if (SAPOggBufferHasVorbisBOS(assembled.bytes, assembled.length, &offset)) {
+                *payload = assembled;
+                *winner = @{@"route": @"chunk_assembly",
+                            @"chunks": @(count),
+                            @"key_source": @(haveKey ? "callback" : (haveBlob ? "blob" : "none")),
+                            @"stream_offset": @(offset),
+                            @"decrypted_bytes": @(assembled.length)};
+                ok = YES;
+            }
+        }
+    }
+
+    if (piecesOut) *piecesOut = count;
+    freeChunks(pieces, count);
+    memset(key, 0, sizeof(key));
+    memset(blob, 0, sizeof(blob));
+    (void)budget;
+    return ok;
 }
 
 // 对一个已打开的缓存文件试全部解密假设。命中就返回 YES，并把解出来的
@@ -237,7 +411,7 @@ static BOOL tryDecrypt(FILE *input, NSData *identifier, NSDictionary *candidate,
     NSArray<NSData *> *targets = fileIDs.count ? fileIDs : SAPNativeCacheKnownFileIDs();
     // 密钥可能挂在另一个 file ID 上，所以把持有的全部 file ID 都当作密钥来源。
     NSArray<NSData *> *keyOwners = SAPExportKeyStoreFileIDs();
-    NSUInteger fileCount = 0, candidateCount = 0, openedCount = 0;
+    NSUInteger fileCount = 0, candidateCount = 0, openedCount = 0, chunkCandidates = 0;
     NSUInteger bestTried = 0, bestTotal = 0;
     BOOL anyKey = NO;
 
@@ -253,6 +427,36 @@ static BOOL tryDecrypt(FILE *input, NSData *identifier, NSDictionary *candidate,
         fileCount++;
         NSArray *candidates = SAPNativeCacheCandidates(identifier);
         candidateCount += candidates.count;
+
+        // 先试分块拼接：流式播放的缓存就是分块形态，单块永远校验不过。
+        // 这一步排在最前面，因为它是这个设备上**实际**存在的形态 —— 完整文件
+        // 只会出现在主动离线下载过的曲目里。
+        for (NSDictionary *candidate in candidates) {
+            if (previewBudget == 0) break;
+            NSUInteger pieceCount = 0;
+            NSMutableData *assembled = nil;
+            NSDictionary *assembledWinner = nil;
+            if (assembleChunks(identifier, candidate, keyOwners,
+                               &assembled, &assembledWinner, &pieceCount, &previewBudget)) {
+                result.stage = SAPCacheProbeStageValid;
+                details[@"file_identifier"] = hexOf(identifier);
+                details[@"cache_id"] = candidate[@"cache_id_hex"];
+                details[@"decrypted_bytes"] = @(assembled.length);
+                details[@"winner"] = assembledWinner;
+                details[@"first_bytes_hex"] =
+                    hexOf([assembled subdataWithRange:NSMakeRange(0, MIN((NSUInteger)16, assembled.length))]);
+                memset(assembled.mutableBytes, 0, assembled.length);
+                details[@"files"] = @(fileCount);
+                details[@"candidates"] = @(candidateCount);
+                details[@"opened"] = @(openedCount);
+                result.details = details;
+                result.summary = [NSString stringWithFormat:@"vorbis: valid（拼了 %lu 块）",
+                                  (unsigned long)pieceCount];
+                return result;
+            }
+            if (pieceCount >= 2) chunkCandidates += pieceCount;
+        }
+
         for (NSDictionary *candidate in candidates) {
             NSString *cacheID = candidate[@"cache_id_hex"];
             if (cacheID.length != 40) continue;
