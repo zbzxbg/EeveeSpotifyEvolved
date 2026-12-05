@@ -38,11 +38,11 @@ EeveeSpotify_FILES = $(shell find Sources/EeveeSpotify -name '*.swift') $(shell 
 EeveeSpotify_FILES += Sources/EeveeSpotifyC/SpeedPitch/SpeedPitchClock.x
 # 当前曲目的兜底来源也是 Logos 文件（借 `SPTPlayerState` 的 `-position` 读 `-track`）。
 EeveeSpotify_FILES += Sources/EeveeSpotifyC/PlayerStateTrack.x
-EeveeSpotify_SWIFTFLAGS = -ISources/EeveeSpotifyC/include -Osize
+EeveeSpotify_SWIFTFLAGS = -ISources/EeveeSpotifyC/include -ISources/EeveeSpotifyC/MediaDecrypt -ISources/EeveeSpotifyC/Generated -Osize
 EeveeSpotify_EXTRA_FRAMEWORKS = EeveeSwiftProtobuf
 # `modules/fishhook`: 音频输出探针用它重绑 `AudioUnitSetProperty` / `AudioOutputUnitStart`
 # 的符号指针（inline hook 这两个系统 framework 函数会被内核按 CODESIGNING 杀掉）。
-EeveeSpotify_CFLAGS = -fobjc-arc -ISources/EeveeSpotifyC/include -Imodules/fishhook -Os
+EeveeSpotify_CFLAGS = -fobjc-arc -ISources/EeveeSpotifyC/include -ISources/EeveeSpotifyC/MediaDecrypt -ISources/EeveeSpotifyC/Generated -Imodules/fishhook -Os
 
 # ── 系统翻译：Translation.framework 现在是**强链接**（最低版本 17.4 起它一定在）──
 # `Sources/EeveeSpotify/Lyrics/OnDeviceLyricsTranslation.swift` 里有 `import Translation`。

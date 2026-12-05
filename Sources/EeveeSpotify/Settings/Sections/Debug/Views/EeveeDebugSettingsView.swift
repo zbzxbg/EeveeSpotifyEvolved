@@ -29,6 +29,9 @@ struct EeveeDebugSettingsView: View {
     /// 而任务本身挂在单例上 —— 见 `KaraokeProbeModel` 的说明。
     @StateObject private var karaoke = KaraokeProbeModel.shared
 
+    /// 「缓存探测」的运行状态，同样是单例：一次探测要试几十个解密假设。
+    @StateObject private var cacheProbe = CacheProbeModel.shared
+
     /// 试听文件的系统选择器。宿主 App 没开文件共享，所以只能从这里把文件拿进沙盒。
     @State private var karaokeImportShown = false
 
@@ -52,6 +55,9 @@ struct EeveeDebugSettingsView: View {
 
             // 「卡拉OK人声分离自检」：模型能不能加载、一窗要多久、整曲分离成什么样。
             karaokeSection()
+
+            // 「缓存探测」：密钥抓不抓得到、缓存文件解不解得开。
+            cacheProbeSection()
 
             // 「转储某个类的方法/ivar」：与上面同一目的、答的是另一半问题
             // —— 视图树给"谁在谁里面"，这个给"这个类里有什么"。
@@ -154,7 +160,7 @@ struct EeveeDebugSettingsView: View {
     /// 「转储某个类」—— 把类名 + 方法表 + ivar 表写进调试日志（见 `ClassDumper`）。
     ///
     /// 与上面那节的分工：`ViewTreeDumper` 答"谁在谁里面"，这里答"这个类里有什么"。
-    /// 界面工作反复卡在后者上（AMOLED 的导航栏、隐藏区块、播放器手势都卡过）。
+    /// 界面工作反复卡在后半句上（AMOLED 的导航栏、隐藏区块、播放器手势都卡过）。
     ///
     /// ⚠️ 只读：runtime 反射**枚举**而已，找到的方法一个都不会被调用 ——
     /// 猜 `value(forKey:)` 在键不存在时会抛不可捕获的异常、把 Spotify 直接弄崩。
@@ -169,6 +175,39 @@ struct EeveeDebugSettingsView: View {
                 ClassDumper.dump(name: dumpClassName)
             }
             .disabled(dumpClassName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        }
+    }
+
+    /// 「缓存探测」：验证「密钥抓得到 + 缓存文件解得开」这一条链路。
+    ///
+    /// 只读且只解到内存：不写文件、不产生可分享的东西。解出来的字节在
+    /// `SAPCacheProbe` 里校验完立刻清掉，这一页只显示判定与来源标签。
+    ///
+    /// 必须先播一首歌并让它缓存一会儿 —— 观察层要等 Spotify 自己走过
+    /// 缓存键构造与密钥设置，才有映射和密钥可用。
+    @ViewBuilder private func cacheProbeSection() -> some View {
+        Section(
+            header: Text("cache_probe_section".localized),
+            footer: Text("cache_probe_description".localized)
+        ) {
+            if cacheProbe.isRunning {
+                Button("cache_probe_cancel_hint".localized, role: .destructive) {}
+                    .disabled(true)
+            } else {
+                Button("cache_probe_run".localized) {
+                    cacheProbe.run()
+                }
+            }
+
+            if !cacheProbe.lines.isEmpty {
+                ForEach(Array(cacheProbe.lines.enumerated()), id: \.offset) { _, line in
+                    Text(verbatim: line)
+                        .font(.footnote)
+                        .foregroundStyle(
+                            cacheProbe.succeeded ? Color.primary : Color.secondary
+                        )
+                }
+            }
         }
     }
 

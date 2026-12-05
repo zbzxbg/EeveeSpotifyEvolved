@@ -1,0 +1,114 @@
+{
+ "id": "eevee-spotify-9.2.2-pixie-1.4",
+ "spotify_version": "9.2.2",
+ "spotify_build": "920202587",
+ "uuid": "bedf0071845d39bbb2d096f9a8095e66",
+ "preferred_address": "0x100000000",
+ "native": {
+  "dlsym_stub": "0x10a868de0",
+  "dlsym_stub_head": "909701f0106646f900021fd6"
+ },
+ "export": {
+  "comment": "Spotify 9.2.2 sites located by structure against the 9.2.0 binary (normalised ARM64 matching, then call-graph and disassembly checks); every cave is in the zero padding after the last __TEXT section, the header padding being out of branch range.",
+  "cave_base": "0x10d11ace0",
+  "cave_stride": 512,
+  "points": {
+   "CacheKey": {
+    "address": "0x1092c36e8",
+    "original": "ff0301d1fd7b03a9fdc30091e20308aa",
+    "kind": 0,
+    "cave": "0x10d11ace0"
+   },
+   "StreamKey": {
+    "address": "0x109ee7bcc",
+    "original": "ff0302d1f65705a9f44f06a9fd7b07a9",
+    "kind": 1,
+    "cave": "0x10d11ae80"
+   },
+   "CacheCipher": {
+    "address": "0x10936b554",
+    "original": "f657bda9f44f01a9fd7b02a9fd830091",
+    "kind": 2,
+    "cave": "0x10d11b020"
+   },
+   "CacheCipherApple": {
+    "address": "0x10936b8a8",
+    "original": "fa67bba9f85f01a9f65702a9f44f03a9",
+    "kind": 3,
+    "cave": "0x10d11b1c0"
+   },
+   "MediaKeyPath": {
+    "address": "0x1098d054c",
+    "original": "ff4305d1fc6f0fa9fa6710a9f85f11a9",
+    "kind": 4,
+    "cave": "0x10d11b360"
+   },
+   "MediaKeyBlob": {
+    "address": "0x10993139c",
+    "original": "f657bda9f44f01a9fd7b02a9fd830091",
+    "kind": 5,
+    "cave": "0x10d11b500"
+   },
+   "MediaContext": {
+    "address": "0x109361888",
+    "original": "a15e4039",
+    "kind": 6,
+    "cave": "0x10d11b6a0"
+   },
+   "MediaRecord": {
+    "address": "0x10993142c",
+    "original": "fd7b42a9",
+    "kind": 7,
+    "cave": "0x10d11b830"
+   },
+   "UnsealedMediaKey": {
+    "address": "0x109362d60",
+    "original": "e003803d",
+    "kind": 10,
+    "cave": "0x10d11b9c0"
+   }
+  },
+  "windows": {
+   "layout0": {
+    "address": "0x1098d0a20",
+    "bytes": "130040f92000c03de003803d20c0c03ce0c3803c688640f8000540f9ff2300b9e103009195ffff97"
+   },
+   "layout1": {
+    "address": "0x1098d08bc",
+    "bytes": "600e40f9689240f9090040f9290940f90111009120013fd6"
+   },
+   "layout2": {
+    "address": "0x10a7bc700",
+    "bytes": "150040f9e00315aa130442f8"
+   },
+   "layout3": {
+    "address": "0x10a7bc844",
+    "bytes": "e00313aa9da2dc17e00313aa"
+   },
+   "cache_storage_owner": {
+    "address": "0x1092c1888",
+    "bytes": "e2b30291e02340f9e1031caa61ae0294e81740f9000140f9ea644f9488654f94000340f9e7644f9485654f94e023019169a9029434008052b4831638e0230191a16302d122008052f1ad0294e0230191e1b3029182028052edad0294e023019161e20a9123ae0294"
+   },
+   "unseal_guard": {
+    "address": "0x109362d58",
+    "bytes": "dd1d4d94c04af83ce003803d"
+   },
+   "unseal_caller": {
+    "address": "0x1099313fc",
+    "bytes": "000540f9080040f9081540f921510091e20313aa00013fd6"
+   },
+   "share_wrapper_guard": {
+    "address": "0x100ed2b88",
+    "bytes": "e00314aa6da1b595010080d2f40318aaed000094"
+   },
+   "share_constructor_guard": {
+    "address": "0x100ed2fac",
+    "bytes": "e00314aae20313aae30316aaed89b595"
+   },
+   "cache_key_body": {
+    "address": "0x1092c36f8",
+    "bytes": "08c842b9e81300b908e00a910001c03de003803d2000c03de043813c"
+   }
+  }
+ }
+}

@@ -52,6 +52,24 @@ The following projects shaped this one. Some of their code was modified to fit; 
 
 All of the above was read from a locally supplied copy for reference only. If a rights holder disagrees with this use, open an issue and it will be reworked or removed.
 
+## Native cache decryption (GPL-3.0, ported)
+
+The code under `Sources/EeveeSpotifyC/MediaDecrypt/` and the trampoline encoder in `Tools/karaoke/` are **ported from [EeveeSpotifyReincarnated](https://github.com/SideloadLabs/EeveeSpotifyReincarnated)** (`NativeDownloads/src/Export/`), which is GPL-3.0 — the same licence as this repository, so the code can be carried over with attribution. Unlike the Taurus entry above, this is **not** a reimplementation: the files are the upstream ones, with the changes listed below.
+
+Ported with changes:
+
+- `MediaDecode.c/h` — AES-CTR with a bounded candidate matrix. Upstream includes `OggExport.h`; here it includes `OggValidate.h`, because the export side was not carried over.
+- `NativeCacheMap.m/h`, `ExportKeyStore.m/h`, `CacheStorageKey.m/h`, `ExportObservation.m/h`, `ExportRegisterFrame.h` — the observation layer.
+
+Written for this repository:
+
+- `OggValidate.c/h` — upstream's `OggExport.c` is the export pipeline (it also writes files). Only `SAPOggChecksum` and `SAPOggBufferHasVorbisBOS` are needed here, so those two are reimplemented against the same algorithm. The CRC table is computed rather than transcribed; `Tests/MediaDecrypt/test_ogg_validate.py` pins it to the upstream constants bit for bit.
+- `CacheProbe.m/h` — the in-memory probe that drives the above.
+- `Tools/karaoke/trampoline.py` — upstream builds the observation trampolines by compiling a `.S` file with `xcrun clang`. That is unavailable on Windows and should not be a build dependency on CI, so the instruction encoding is computed directly. `Tests/KaraokeTrampoline/test.py` pins the output to the nine machine-code blocks upstream generated.
+- `Tools/karaoke/patch_export.py`, `patch_ipa.py` — which bytes to write, and the checks that make a mismatched profile fail loudly.
+
+**What was deliberately not ported**: `TrackCacheExport.m` (the export orchestration), `M4AExport.m` (transcoding), `OggExport.c`, `OggArtwork.c`, `ExportShareFolder.m`, `ShareFilePromise.m`, `ExportKeyVault.m` (Keychain persistence) and the download orchestration that feeds them. The decrypted bytes here stay in process memory and are discarded after validation; there is no code path that writes audio to disk, and no entry point that produces a shareable file.
+
 ## Look and feel
 
 - **[spoti.pw](https://spoti.pw)** — the liquid glass look, and the code several screens were built from: the Home header (`Redesigned/Home/HomeHeader.x`), library rows (`Redesigned/Library/LibraryRows.x`), the Home shortcut tiles (`Redesigned/Home/HomeTiles.m`), the album / playlist field (`Redesigned/Playlist/PlaylistHeader.x`, `PlaylistField.x`, whose `SGRField` constants gave us the "fade to black from 55%" recipe), and the Now Playing background on the iOS 27-style player (`Redesigned/Player/PlayerField.x`). Code from v0.21.1 and earlier is GPL-3.0 (© Vojtěch Škopek); the licence text is `LICENSE` in the repository root. v0.22.0+ is PolyForm Strict: none of its source code was read or reused.

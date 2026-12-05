@@ -653,3 +653,24 @@ jobs:
       # 那条"相对 pc 编码的指令不能搬进 cave"的判据。
       - name: Karaoke — trampoline encoder
         run: python3 Tests/KaraokeTrampoline/test.py
+
+      # 打补丁流程：造一个最小 Mach-O 走完整条路径，逐条验证入口的 b、cave 里的
+      # 机器码、跳回地址，以及"除了这些位置一个字节都没变"。写错一个字节的症状
+      # 是设备上跳飞、Spotify 起不来，而那时离改动已经隔了一次 CI 构建 + 签名 + 安装。
+      - name: Karaoke — patch export
+        run: python3 Tests/KaraokeTrampoline/test_patch_export.py
+
+      # 解密链路的两个纯 Python 对照测试。
+      #
+      # `OggValidate.c` 是这套代码里少数**无法在本地编译验证**的部分，而它一旦
+      # 算错，症状是"所有密钥假设都解不开"，排查方向会被误导到密钥上。这里用
+      # Python 独立实现同一套 CRC 与识别页判定，钉住累加顺序与拒绝条件。
+      #
+      # `test_c_structure.py` 补 Swift 守卫脚本覆盖不到的一层：括号 / pragma
+      # 配对、头文件声明与源文件定义是否对得上、观察帧的 ABI 断言。它挡不住
+      # 类型错误（那要 clang），但挡得住编辑时漏删一行这类最难在真机上定位的问题。
+      - name: Media decrypt — Ogg validation reference
+        run: python3 Tests/MediaDecrypt/test_ogg_validate.py
+
+      - name: Media decrypt — C/ObjC structure
+        run: python3 Tests/MediaDecrypt/test_c_structure.py

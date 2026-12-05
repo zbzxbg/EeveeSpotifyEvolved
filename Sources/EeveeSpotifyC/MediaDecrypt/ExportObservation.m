@@ -1,0 +1,105 @@
+#import "ExportObservation.h"
+#import "ExportRegisterFrame.h"
+#import "ExportObservationV2Patch.h"
+#import "ExportMediaUnsealPatch.h"
+#import "TargetProfile.h"
+#import "NativeCacheMap.h"
+#import "ExportKeyStore.h"
+#import "CacheStorageKey.h"
+#import <dlfcn.h>
+#import <mach/mach.h>
+#import <mach-o/loader.h>
+#include <stdatomic.h>
+#include <string.h>
+
+// 观察层本身不做判断，只分发。每个观察函数自己带守卫（UUID、指令指纹），
+// 所以某一处的二进制对不上时，只有那一个观察点失效，其余照常工作。
+
+static atomic_uintptr_t verifiedImage;
+static atomic_uint_fast64_t cacheBoundaries, streamBoundaries, blobBoundaries, recordBoundaries;
+
+static BOOL readBytes(uintptr_t pointer, void *out, size_t size) {
+    vm_size_t copied = 0;
+    return pointer && vm_read_overwrite(mach_task_self(), pointer, size,
+                                        (vm_address_t)out, &copied) == KERN_SUCCESS
+           && copied == size;
+}
+
+// 用 LC_UUID 确认这是 profile 对应的那份二进制。只在第一次命中时读一遍
+// 加载命令，之后走缓存 —— 这条路径在每个边界上都会跑，不能每次都遍历。
+static BOOL supported(uintptr_t image) {
+    if (image && image == atomic_load(&verifiedImage)) return YES;
+    static const uint8_t uuid[] = SAP_SPOTIFY_UUID_BYTES;
+    struct mach_header_64 header;
+    if (!readBytes(image, &header, sizeof(header)) || header.magic != MH_MAGIC_64 ||
+        header.ncmds > 1024 || header.sizeofcmds > 1048576)
+        return NO;
+    uintptr_t cursor = image + sizeof(header), end = cursor + header.sizeofcmds;
+    for (unsigned i = 0; i < header.ncmds; i++) {
+        struct load_command command;
+        if (cursor > end || end - cursor < sizeof(command) ||
+            !readBytes(cursor, &command, sizeof(command)) ||
+            command.cmdsize < sizeof(command) || command.cmdsize > end - cursor)
+            return NO;
+        if (command.cmd == LC_UUID) {
+            struct uuid_command value;
+            if (command.cmdsize < sizeof(value) || !readBytes(cursor, &value, sizeof(value)) ||
+                memcmp(value.uuid, uuid, 16))
+                return NO;
+            atomic_store(&verifiedImage, image);
+            return YES;
+        }
+        cursor += command.cmdsize;
+    }
+    return NO;
+}
+
+static void dispatchBoundary(unsigned kind, const uint64_t *registers, uintptr_t image) {
+    if ((kind > 7 && kind != 10) || !registers || !supported(image)) return;
+    // 观察必须绝不改变 native 执行：这里吞掉一切异常，失败就当作没看见。
+    @autoreleasepool {
+        @try {
+            if (kind == 0) {
+                atomic_fetch_add(&cacheBoundaries, 1);
+                SAPNativeCacheObserve(registers, image);
+            } else if (kind == 1) {
+                atomic_fetch_add(&streamBoundaries, 1);
+                SAPExportObserveStreamSuccess(registers, image);
+            } else if (kind >= 2 && kind <= 4) {
+                // kind 2 / 3 是两处缓存密文设置点，kind 4 是媒体密钥路径；
+                // 三者共用同一个观察函数，由它按调用者返回地址与参数长度区分形态。
+                SAPObserveCacheStorageKey(registers, image);
+            } else if (kind == 5) {
+                atomic_fetch_add(&blobBoundaries, 1);
+                SAPExportObserveMediaKeyBlob(registers, image);
+            } else if (kind == 6) {
+                SAPObserveMediaContext(registers, image);
+            } else if (kind == 7) {
+                atomic_fetch_add(&recordBoundaries, 1);
+                SAPObserveMediaRecord(registers, image);
+            } else if (kind == 10) {
+                SAPExportObserveUnsealedMediaKey((const SAPExportRegisterFrame *)registers, image);
+            }
+        } @catch (__unused NSException *exception) {
+            // 观察失败不能变成 Spotify 的崩溃。
+        }
+    }
+}
+
+__attribute__((visibility("default")))
+void SAPObserveExportBoundaryV2(unsigned kind, const SAPExportRegisterFrame *frame) {
+    Dl_info info = {0};
+    if (!frame || !dladdr(__builtin_return_address(0), &info)) return;
+    dispatchBoundary(kind, frame->x, (uintptr_t)info.dli_fbase);
+}
+
+NSDictionary *SAPExportObservationReport(void) {
+    uintptr_t base = atomic_load(&verifiedImage);
+    return @{@"cache_boundary_calls": @(atomic_load(&cacheBoundaries)),
+             @"stream_success_boundary_calls": @(atomic_load(&streamBoundaries)),
+             @"media_key_blob_boundary_calls": @(atomic_load(&blobBoundaries)),
+             @"media_record_boundary_calls": @(atomic_load(&recordBoundaries)),
+             @"image_verified": @(base != 0),
+             @"spotify_version": @(SAP_SPOTIFY_VERSION),
+             @"counter_scope": @"process lifetime"};
+}

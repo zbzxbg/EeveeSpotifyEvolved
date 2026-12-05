@@ -254,20 +254,200 @@ def patch(data: bytes, profile: dict) -> tuple[bytes, dict]:
                         "register_frame_bytes": T.FRAME_SIZE, "boundaries": changes}
 
 
+# ── 生成头文件 ──────────────────────────────────────────────────────────────
+#
+# C 侧要知道的东西全在这里，而且全部从 profile 的窗口字节**推导**出来，
+# 不写死偏移。换一份 profile 时，如果 Spotify 改了字段布局，推导会失败而不是
+# 悄悄读错内存。
+
+def _word(code: bytes, index: int) -> int:
+    return struct.unpack_from("<I", code, index * 4)[0]
+
+
+def _is_bl(word: int) -> bool:
+    return word >> 26 == 0b100101
+
+
+def _bytes(value: bytes) -> str:
+    return ",".join(f"0x{x:02x}" for x in value)
+
+
+def _window(profile: dict, name: str) -> tuple[int, bytes]:
+    value = profile["export"]["windows"][name]
+    return int(value["address"], 16), bytes.fromhex(value["bytes"])
+
+
+def _points_header(profile: dict, points, prefix: str, title: str) -> str:
+    lines = [f"// {title}", "#pragma once", "#include <stdint.h>"]
+    base = int(profile["preferred_address"], 16)
+    for point in points:
+        head = struct.pack("<I", branch(point["entry"], point["cave"]))
+        lines += [
+            f"static const uintptr_t {prefix}{point['name']}Offset=0x{point['entry'] - base:x};",
+            f"static const uintptr_t {prefix}{point['name']}CaveOffset=0x{point['cave'] - base:x};",
+            f"static const uint8_t {prefix}{point['name']}Head[]={{{_bytes(head)}}};",
+            f"static const uint8_t {prefix}{point['name']}Code[]={{{_bytes(point['code'])}}};",
+        ]
+    return "\n".join(lines) + "\n"
+
+
+def observation_header(profile: dict, points) -> str:
+    """八个 V2 观察点的入口地址、cave 与整段机器码。"""
+    return _points_header(profile, [p for p in points if p["kind"] != 10],
+                          "SAPExportV2", "观察式 trampoline 的入口与 cave（解密观察用）。")
+
+
+def unseal_header(profile: dict, points) -> str:
+    """UnsealedMediaKey 观察点，外加它前后两段用于自证的原始指令。"""
+    base = int(profile["preferred_address"], 16)
+    unseal = [p for p in points if p["kind"] == 10]
+    guard_address, guard = _window(profile, "unseal_guard")
+    caller_address, caller = _window(profile, "unseal_caller")
+    text = _points_header(profile, unseal, "SAPExportV2", "解封密钥观察点（UnsealedMediaKey）。")
+    text += (f"static const uintptr_t SAPMediaUnsealCodeOffset=0x{guard_address - base:x};\n"
+             f"static const uint8_t SAPMediaUnsealCode[]={{{_bytes(guard[:8])}}};\n"
+             f"static const uintptr_t SAPMediaUnsealCallerOffset=0x{caller_address - base:x};\n"
+             f"static const uint8_t SAPMediaUnsealCallerCode[]={{{_bytes(caller)}}};\n")
+    return text
+
+
+def layout_header(profile: dict) -> str:
+    """回调字段访问的原始指令，用来在运行时确认 ABI 没变。"""
+    base = int(profile["preferred_address"], 16)
+    lines = ["// 回调字段访问的原始指令（运行时自证 ABI）。", "#pragma once", "#include <stdint.h>"]
+    for index in range(4):
+        address, code = _window(profile, f"layout{index}")
+        lines += [f"static const uintptr_t SAPExportLayoutOffset{index}=0x{address - base:x};",
+                  f"static const uint8_t SAPExportLayoutCode{index}[]={{{_bytes(code)}}};"]
+    return "\n".join(lines) + "\n"
+
+
+def storage_layout_header(profile: dict) -> str:
+    """缓存所有者里的 SHA1 / AES 设置 / 命名空间构造。"""
+    base = int(profile["preferred_address"], 16)
+    address, code = _window(profile, "cache_storage_owner")
+    return "\n".join(["// 缓存所有者的 SHA1、AES 密钥设置与命名空间构造。", "#pragma once",
+                      "#include <stdint.h>",
+                      f"static const uintptr_t SAPCacheStorageOwnerOffset=0x{address - base:x};",
+                      f"static const uint8_t SAPCacheStorageOwnerCode[]={{{_bytes(code)}}};"]) + "\n"
+
+
+def sites_header(profile: dict, points) -> str:
+    """运行时要用、但只能从窗口字节推出来的字段偏移。"""
+    base = int(profile["preferred_address"], 16)
+    layout1 = _window(profile, "layout1")[1]
+    second = _word(layout1, 1)
+    # ldr x8,[x19,#imm] 必须是 add x1,x8,#4 之前那次所有者描述符读取。
+    if second & 0xFFC003FF != 0xF9400268 or _word(layout1, 4) != 0x91001101:
+        raise ProfileError("layout1 里的所有者描述符访问与预期不符")
+    descriptor = ((second >> 10) & 0xFFF) * 8
+
+    caller, caller_code = _window(profile, "unseal_caller")
+    if _word(caller_code, 5) != 0xD63F0100:
+        raise ProfileError("unseal_caller 窗口没有以 blr x8 结束")
+
+    owner, owner_code = _window(profile, "cache_storage_owner")
+    for offset in (0x20, 0x2C):
+        if not _is_bl(_word(owner_code, offset // 4 - 1)):
+            raise ProfileError("缓存所有者的返回地址前面不是一条调用")
+
+    body_address, body = _window(profile, "cache_key_body")
+    first = _word(body, 0)
+    if first & 0xFFC003FF == 0x3DC00000:      # ldr q0,[x0,#imm*16]
+        namespace = ((first >> 10) & 0xFFF) * 16
+        if _word(body, 2) != 0xB9400008 | ((namespace + 16) // 4 << 10):
+            raise ProfileError("缓存命名空间的尾随读取与预期不符")
+    elif first & 0xFFC003FF == 0xB9400008 and len(body) >= 28:
+        add = _word(body, 2)                   # add x8,x0,#member ; ldr q0,[x8]
+        if add & 0xFFC003FF != 0x91000008 or _word(body, 3) != 0x3DC00100:
+            raise ProfileError("缓存命名空间的向量读取与预期不符")
+        namespace = (add >> 10) & 0xFFF
+        if ((first >> 10) & 0xFFF) * 4 != namespace + 16:
+            raise ProfileError("缓存命名空间成员不连续")
+    else:
+        raise ProfileError("不支持的缓存命名空间读取布局")
+
+    context = int(profile["export"]["points"]["MediaContext"]["address"], 16)
+    return "\n".join([
+        "// 从已验证的窗口推导出的运行时字段偏移。", "#pragma once", "#include <stdint.h>",
+        f"static const uintptr_t SAPExportOwnerDescriptorOffset=0x{descriptor:x};",
+        f"static const uintptr_t SAPExportCacheNamespaceOffset=0x{namespace:x};",
+        f"static const uintptr_t SAPExportUnsealCallerReturnOffset=0x{caller - base + 0x18:x};",
+        f"static const uintptr_t SAPExportCacheKeyBodyOffset=0x{body_address - base:x};",
+        f"static const uint8_t SAPExportCacheKeyBody[]={{{_bytes(body)}}};",
+        f"static const uintptr_t SAPCacheStorageOwnerReturnA=0x{owner - base + 0x20:x};",
+        f"static const uintptr_t SAPCacheStorageOwnerReturnB=0x{owner - base + 0x2C:x};",
+        f"static const uintptr_t SAPExportMediaContextOffset=0x{context - base:x};"]) + "\n"
+
+
+def target_header(profile: dict) -> str:
+    """Spotify 版本与 UUID：观察层用它拒绝在不匹配的二进制上工作。"""
+    return "\n".join([
+        "// 目标 Spotify 的版本与 UUID。", "#pragma once", "#include <stdint.h>",
+        f'#define SAP_SPOTIFY_VERSION "{profile["spotify_version"]}"',
+        f'#define SAP_SPOTIFY_UUID_HEX "{profile["uuid"]}"',
+        f'#define SAP_SPOTIFY_UUID_BYTES {{{_bytes(bytes.fromhex(profile["uuid"]))}}}']) + "\n"
+
+
+def headers(profile: dict, points) -> dict[str, str]:
+    """生成全部头文件的内容；构建时与仓库里的逐字节比对。
+
+    `points` 必须来自 `plan()` —— 头文件里的机器码和入口偏移都是实际要写进
+    二进制的那一份，不能另算一遍，否则两边可能悄悄分叉。
+    """
+    return {
+        "ExportObservationV2Patch.h": observation_header(profile, points),
+        "ExportMediaUnsealPatch.h": unseal_header(profile, points),
+        "ExportLayout.h": layout_header(profile),
+        "CacheStorageLayout.h": storage_layout_header(profile),
+        "ExportSites.h": sites_header(profile, points),
+        "TargetProfile.h": target_header(profile),
+    }
+
+
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description="把观察式 trampoline 装进 Spotify 可执行文件")
     parser.add_argument("binary", type=Path, help="Payload/Spotify.app/Spotify")
     parser.add_argument("--profile", type=Path, required=True, help="target profile 的 JSON")
     parser.add_argument("-o", "--output", type=Path, help="输出路径；省略则只核对")
+    parser.add_argument("--headers", type=Path, metavar="DIR",
+                        help="生成 C 侧头文件到 DIR（通常是 Sources/EeveeSpotifyC/Generated）")
+    parser.add_argument("--check-headers", action="store_true",
+                        help="只校验 DIR 里的头文件与当前 profile 一致；不一致时退出码 1")
     args = parser.parse_args(argv)
 
     profile = json.loads(args.profile.read_text(encoding="utf-8"))
     data = args.binary.read_bytes()
     try:
+        image = Image(data)
+        points = plan(image, profile)
         patched, report = patch(data, profile)
+        generated = headers(profile, points)
     except ProfileError as error:
         print(f"拒绝打补丁：{error}", file=sys.stderr)
         return 1
+
+    if args.headers or args.check_headers:
+        folder = args.headers
+        if folder is None:
+            print("--check-headers 需要同时给出 --headers DIR", file=sys.stderr)
+            return 1
+        stale = []
+        for name, expected in generated.items():
+            path = folder / name
+            if args.check_headers:
+                if not path.is_file() or path.read_text(encoding="utf-8") != expected:
+                    stale.append(name)
+            else:
+                folder.mkdir(parents=True, exist_ok=True)
+                path.write_text(expected, encoding="utf-8")
+                print(f"  写出 {name}")
+        if stale:
+            print("头文件已过期，请重新生成：" + "、".join(stale), file=sys.stderr)
+            return 1
+        if args.check_headers:
+            print(f"头文件一致（{len(generated)} 个）")
+        return 0
 
     for change in report["boundaries"]:
         print(f"  {change['boundary']:18s} kind={change['kind']:2d} "
