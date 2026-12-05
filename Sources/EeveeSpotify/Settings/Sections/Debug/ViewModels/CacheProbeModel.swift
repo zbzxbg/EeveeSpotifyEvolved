@@ -114,9 +114,9 @@ final class CacheProbeModel: ObservableObject {
             lines.append("密钥资源：\(ids.joined(separator: " · "))")
         }
 
-        // 容器路线：缓存文件是不是「64 字节头 + 块表 + 负载」那种容器、头是不是明文、
-        // 水印字节是多少、以及哪把钥匙能过它的 adler 校验。整文件假设全失败时，
-        // 这一组字段是唯一能把「密钥不对」和「文件不是那条裸流」分开的东西。
+        // 容器路线：缓存文件是不是「64 字节头 + 块表 + 负载」那种容器、头排在文件头
+        // 还是文件尾、里面的字段是什么。整文件假设全失败时，这一组字段是唯一能把
+        // 「密钥不对」和「文件不是那种容器」分开的东西。
         if let container = details["container"] as? [String: Any] {
             let kind = container["kind"].map { "\($0)" } ?? "?"
             let index = container["index"].map { "\($0)" } ?? "?"
@@ -126,12 +126,16 @@ final class CacheProbeModel: ObservableObject {
             if let head = container["head"] as? [String: Any], !head.isEmpty {
                 let magic = (head["magic"] as? NSNumber)?.boolValue == true
                 let adler = (head["adler_ok"] as? NSNumber)?.boolValue == true
+                let tail = (head["at_tail"] as? NSNumber)?.intValue == 1
                 let size = head["declared_size"].map { "\($0)" } ?? "?"
                 let mark = head["descriptor_byte"].map { "\($0)" } ?? "?"
+                let reserved = head["reserved_33"].map { "\($0)" } ?? "?"
+                let padding = head["padding"].map { "\($0)" } ?? "?"
                 let hex = head["head_hex"] as? String ?? ""
-                lines.append("　└ 明文头：\(magic ? "魔数对" : "魔数不对") / "
-                             + "\(adler ? "校验对" : "校验不对") · 声明 \(size)B · 水印 \(mark)")
-                lines.append("　└ 前 32 字节：\(String(hex.prefix(64)))")
+                lines.append("　└ 明文头（\(tail ? "文件尾" : "文件头")）："
+                             + "\(magic ? "魔数对" : "魔数不对") / \(adler ? "校验对" : "校验不对")"
+                             + " · 声明 \(size)B · 种类 \(mark) · 保留 \(reserved) · 填充 \(padding)")
+                lines.append("　└ 头 32 字节：\(String(hex.prefix(64)))")
             }
             if let status = container["status"] as? String {
                 lines.append("　└ 容器状态：\(status)")

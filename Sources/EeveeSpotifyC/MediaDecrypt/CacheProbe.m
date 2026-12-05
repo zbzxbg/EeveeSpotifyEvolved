@@ -162,8 +162,10 @@ static void freeChunks(ChunkPiece *pieces, size_t count) {
 }
 
 // 缓存容器的明文头：64 字节，[4..7] 是魔数，[0..3] 是 [4..63] 的 adler32。
-// 头是明文时，不借任何密钥就能确认这个文件是不是那种容器，并读出水印字节
-// `head[32]` —— 描述符里那一格必须等于它。
+//
+// 头可能排在文件**开头**（负载在后面），也可能排在文件**尾**（块表与元数据在后、
+// 负载在前）。两处都要看：只看开头会把"负载在前"那种容器的前 64 字节密文当成
+// 「不是这种容器」，而那种文件的水印字节恰恰只在尾部那 64 字节里。
 static uint32_t le32(const uint8_t *p) {
     return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
 }
@@ -174,24 +176,36 @@ static uint32_t adler32(const uint8_t *p, size_t length) {
     return b << 16 | a;
 }
 
+static NSDictionary *containerHeadInfo(const uint8_t head[64], unsigned tail) {
+    return @{@"at_tail": @(tail),
+             @"magic": @(le32(head + 4) == 0x617233ab),
+             @"adler_ok": @(le32(head) == adler32(head + 4, 60)),
+             @"declared_size": @(le32(head + 8)),
+             @"descriptor_byte": @(head[32]),
+             @"reserved_33": @(head[33]),
+             @"padding": @((uint64_t)head[34] | (uint64_t)head[35] << 8 | (uint64_t)head[44] << 16),
+             @"head_hex": hexOf([NSData dataWithBytes:head length:64])};
+}
+
 static BOOL readContainerHead(FILE *file, NSDictionary **info) {
     uint8_t head[64] = {0};
-    if (fseeko(file, 0, SEEK_SET)) return NO;
-    size_t got = fread(head, 1, sizeof(head), file);
-    BOOL magic = got == sizeof(head) && le32(head + 4) == 0x617233ab;
-    BOOL adlerOK = magic && le32(head) == adler32(head + 4, 60);
-    uint64_t padding = (uint64_t)head[34] | (uint64_t)head[35] << 8 | (uint64_t)head[44] << 16;
-    if (info) {
-        *info = @{@"magic": @(magic),
-                  @"adler_ok": @(adlerOK),
-                  @"declared_size": @(got == sizeof(head) ? le32(head + 8) : 0),
-                  @"descriptor_byte": @(got == sizeof(head) ? head[32] : 0),
-                  @"reserved_33": @(got == sizeof(head) ? head[33] : 0),
-                  @"padding": @(padding),
-                  @"head_hex": hexOf([NSData dataWithBytes:head length:got])};
+    if (fseeko(file, 0, SEEK_END)) return NO;
+    off_t total = ftello(file);
+    if (total < 64) return NO;
+    BOOL found = NO;
+    for (unsigned tail = 0; tail < 2; tail++) {
+        off_t offset = tail ? (off_t)((uint64_t)total - 64) : 0;
+        if (fseeko(file, offset, SEEK_SET)) break;
+        if (fread(head, 1, sizeof(head), file) != sizeof(head)) break;
+        NSDictionary *candidate = containerHeadInfo(head, tail);
+        if (info) *info = candidate;   // 两处都没命中时留下的是文件尾那一份
+        if ([candidate[@"magic"] boolValue] && [candidate[@"adler_ok"] boolValue]) {
+            found = YES;
+            break;
+        }
     }
     memset(head, 0, sizeof(head));
-    return magic && adlerOK;
+    return found;
 }
 
 // 把同一首歌的流式分块拼成一条完整流。
