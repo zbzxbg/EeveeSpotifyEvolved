@@ -161,6 +161,11 @@ enum KaraokeVocalPanel {
         }
 
         @objc private func hostTapped() {
+            // 先把自己那枚识别器摘掉再撤面板：识别器由宿主持有，靠 `deinit` 摘是
+            // 看释放时机，这里显式收干净。
+            if let outsideTap, let view = outsideTap.view {
+                view.removeGestureRecognizer(outsideTap)
+            }
             KaraokeVocalPanel.dismiss()
         }
 
