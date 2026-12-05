@@ -644,3 +644,12 @@ jobs:
       # 这里只做一次语法检查 —— 免得日志来了才发现脚本自己坏了。
       - name: Tool — log triage (python syntax)
         run: python3 -m py_compile Tools/log_triage.py
+
+      # 观察式 trampoline 的机器码编码器（`Tools/karaoke/trampoline.py`）。
+      # 期望值是上游用 `xcrun clang` 编出来的那 9 段 `__text` 的 sha256：改了
+      # 编码器立刻知道有没有动到产物，也不需要 Xcode。顺带钉住四个改得出
+      # "看起来合理"的字节、但会让设备上跳飞的编码细节（adrp 的页数差、
+      # 跳回用 b 而不是 bl、displaced 的占位、符号串偏移），以及装补丁时
+      # 那条"相对 pc 编码的指令不能搬进 cave"的判据。
+      - name: Karaoke — trampoline encoder
+        run: python3 Tests/KaraokeTrampoline/test.py
