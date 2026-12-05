@@ -411,7 +411,10 @@ static BOOL tryDecrypt(FILE *input, NSData *identifier, NSDictionary *candidate,
     NSArray<NSData *> *targets = fileIDs.count ? fileIDs : SAPNativeCacheKnownFileIDs();
     // 密钥可能挂在另一个 file ID 上，所以把持有的全部 file ID 都当作密钥来源。
     NSArray<NSData *> *keyOwners = SAPExportKeyStoreFileIDs();
-    NSUInteger fileCount = 0, candidateCount = 0, openedCount = 0, chunkCandidates = 0;
+    // `chunkPieces`：分块形态的候选一共多少块（只统计 pieceCount >= 2 的）。
+    // 这个设备上流式缓存才是常态，所以"有没有分块可拼"和"拼了几块"是两条独立的
+    // 诊断事实 —— 前者为零说明缓存映射根本没给出分块，后者为零说明给了但没拼成。
+    NSUInteger fileCount = 0, candidateCount = 0, openedCount = 0, chunkPieces = 0;
     NSUInteger bestTried = 0, bestTotal = 0;
     BOOL anyKey = NO;
 
@@ -449,12 +452,13 @@ static BOOL tryDecrypt(FILE *input, NSData *identifier, NSDictionary *candidate,
                 details[@"files"] = @(fileCount);
                 details[@"candidates"] = @(candidateCount);
                 details[@"opened"] = @(openedCount);
+                details[@"chunk_pieces"] = @(chunkPieces);
                 result.details = details;
                 result.summary = [NSString stringWithFormat:@"vorbis: valid（拼了 %lu 块）",
                                   (unsigned long)pieceCount];
                 return result;
             }
-            if (pieceCount >= 2) chunkCandidates += pieceCount;
+            if (pieceCount >= 2) chunkPieces += pieceCount;
         }
 
         for (NSDictionary *candidate in candidates) {
@@ -519,6 +523,7 @@ static BOOL tryDecrypt(FILE *input, NSData *identifier, NSDictionary *candidate,
     details[@"files"] = @(fileCount);
     details[@"candidates"] = @(candidateCount);
     details[@"opened"] = @(openedCount);
+    details[@"chunk_pieces"] = @(chunkPieces);
     details[@"key_owners"] = @(keyOwners.count);
     details[@"budget_exhausted"] = @(previewBudget == 0);
     details[@"cache_map"] = SAPNativeCacheMapReport();

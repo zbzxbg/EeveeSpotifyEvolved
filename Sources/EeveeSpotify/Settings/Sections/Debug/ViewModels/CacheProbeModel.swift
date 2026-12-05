@@ -59,6 +59,9 @@ final class CacheProbeModel: ObservableObject {
         if let files = details["files"] { lines.append("已知资源：\(files)") }
         if let candidates = details["candidates"] { lines.append("缓存候选：\(candidates)") }
         if let opened = details["opened"] { lines.append("打开成功：\(opened)") }
+        // 这个设备上流式缓存是常态：0 表示缓存映射没给出分块（连拼的机会都没有），
+        // 非 0 却仍解不开，才说明问题在密钥或解密假设上。
+        if let pieces = details["chunk_pieces"] { lines.append("分块总数：\(pieces)") }
         // 缓存映射与密钥观察看到的是两套标识：这个数字非零、却仍然解不开，
         // 说明密钥确实抓到了，问题在解密假设而不是密钥来源。
         if let owners = details["key_owners"] { lines.append("持有密钥的资源：\(owners)") }
