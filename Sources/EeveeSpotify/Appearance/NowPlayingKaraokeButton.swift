@@ -20,7 +20,9 @@ final class NowPlayingKaraokeTarget: NSObject {
     static let shared = NowPlayingKaraokeTarget()
 
     @objc func tapped() {
-        NowPlayingKaraokeButton.toggle()
+        // `NowPlayingKaraokeButton.toggle` 是 `@MainActor` 的，UI 控件的 target/action
+        // 只在主线程来 —— 用仓库既有的 `onMainThreadSync` 把这件事显式表达出来。
+        onMainThreadSync { NowPlayingKaraokeButton.toggle() }
     }
 }
 

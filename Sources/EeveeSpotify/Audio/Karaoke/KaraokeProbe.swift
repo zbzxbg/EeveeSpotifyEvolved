@@ -21,6 +21,12 @@ enum KaraokeProbe {
 
     static let logTag = "[Karaoke]"
 
+    /// 系统版本。`UIDevice.current` 在新 SDK 里是 main-actor 隔离的，而自检跑在后台，
+    /// 统一在主 actor 上读一次，非隔离上下文里就不必碰它。
+    private static func systemVersion() async -> String {
+        await MainActor.run { UIDevice.current.systemVersion }
+    }
+
     /// 试听文件放这里。文件名以 `mix.` 开头就算，wav / m4a / mp3 都认。
     static var workingDirectory: URL {
         let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
@@ -244,7 +250,8 @@ enum KaraokeProbe {
         var result = Report()
         progress(0, "starting")
 
-        result.add("iOS \(UIDevice.current.systemVersion)  karaoke self-test")
+        let version = await systemVersion()
+        result.add("iOS \(version)  karaoke self-test")
         result.add("container: \(KaraokeModelStore.containerURL.path)")
 
         // 试听目录顺手建出来：这条路径要写进结果里给人照着拷文件，
@@ -284,7 +291,8 @@ enum KaraokeProbe {
                 isCancelled: isCancelled
             )
         } else {
-            result.add("model: needs iOS 18 (this is \(UIDevice.current.systemVersion))")
+            let version = await systemVersion()
+            result.add("model: needs iOS 18 (this is \(version))")
         }
 
         progress(1, "done")
@@ -586,7 +594,8 @@ enum KaraokeProbe {
         if #available(iOS 18.0, *) {
             return await computeUnitsReport()
         }
-        return ["plan: needs iOS 18 (this is \(UIDevice.current.systemVersion))"]
+        let version = await systemVersion()
+        return ["plan: needs iOS 18 (this is \(version))"]
     }
 
     @available(iOS 18.0, *)

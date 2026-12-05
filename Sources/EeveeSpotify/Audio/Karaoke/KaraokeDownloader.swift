@@ -147,7 +147,7 @@ final class KaraokeDownloader: NSObject {
 
         // 强引用 `self`：这是个单例，不存在"活着的时候被释放"的情况，而 `[weak self]`
         // 一旦真的取到 nil，`continuation` 就永远没人 resume —— 调用方永久挂起。
-        try await withCheckedThrowingContinuation { continuation in
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
             stateQueue.async {
                 guard self.activeJob == nil else {
                     continuation.resume(throwing: DownloadError.busy)
