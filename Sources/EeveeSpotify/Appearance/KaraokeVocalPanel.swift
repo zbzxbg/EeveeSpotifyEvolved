@@ -5,19 +5,17 @@ import UIKit
 ///
 /// 为什么是面板而不是常驻滑杆：常驻控件要抢听歌页的版面与触摸，而它的锚点在
 /// 竖屏与横屏下不是同一个 —— 收藏键在横屏是被按下去的，队列字形在有些设备上
-/// 根本不出现，挂上去就是悬空。面板挂在键自己身上，键在哪它就在哪，不依赖
-/// 任何别的位置。
+/// 根本不出现，挂上去就是悬空。面板锚在键自己身上，键在哪它就在哪。
 ///
 /// 滑杆直接驱动 `KaraokeEngine.setVocalLevel`：那是我们自己的分离链路（模型在
 /// 进程内跑），所以可以连续调。Spotify 自带的掩码那条路只有开/关，不在这条
 /// 滑杆上。
 ///
-/// 面板自己管生命周期：点面板外、或再点一次键，都收掉。它不进入听歌页的视图
-/// 层级管理（不进 `passThrough` 那套），因为面板是浮层，收掉之后不该留下任何
-/// 登记。
-///
-/// 面板挂在 `host`（调用方给的是窗口）上，「点面板外收掉」的识别器也装在那里 ——
-/// 见 `PanelView.installOutsideTap(in:)`。
+/// **呈现方式是一层模态浮层**（`.overFullScreen` + 半透明底），不是听歌页里的
+/// 子视图。「点面板外收掉」靠的是浮层自己那张全屏底视图，它是窗口最上面的一层，
+/// 底视图收到 `.touchUpInside` 就收面板 —— 听歌页的触摸分工（歌词容器的放行区、
+/// 页内那几层 relay）碰不到它。挂在页面或窗口上的点击识别器做不到这件事：
+/// 那些点击先被上面那一层吃掉。
 ///
 /// ⚠️ 这里**不加** `@available(iOS 18.0, *)`：面板只用 `KaraokeEngine` 的控制接口
 /// （开关 / 人声量），那些在低版本上照常存在；真正需要 18 的模型与 worker 已经
@@ -25,51 +23,123 @@ import UIKit
 /// 面板根本不会被弹出来。
 enum KaraokeVocalPanel {
 
-    /// 当前展开的面板。同一时刻只允许一个。
-    private static weak var current: UIView?
+    /// 面板卡片的尺寸。浮层要按它算落点。
+    private static let cardSize = CGSize(width: 232, height: 116)
 
-    /// 在 `host` 里弹出面板，位置贴着 `anchor` 的上方。
+    /// 当前展开的浮层。同一时刻只允许一个。
+    private static weak var current: OverlayController?
+
+    /// 在 `host`（键所在的窗口）里弹出面板，位置贴着 `anchor` 的上方。
     ///
     /// 贴着上方而不是下方：键在收藏键上方，它下面就是收藏键与控件条（进度、传输、
     /// 工具行）—— 面板盖过去会让正在放着的歌点不到暂停。上方是歌词正文，调人声量
     /// 的那几秒挡住它不影响操作。
     static func present(from anchor: UIView, in host: UIView) {
         dismiss()
-
-        let anchorFrame = anchor.convert(anchor.bounds, to: host)
-        let width: CGFloat = 232
-        let height: CGFloat = 116
-
-        // 右对齐到键的右沿，再夹进安全区 —— 键本身贴近屏幕右沿，直接居中对齐
-        // 会让面板越界。
-        var x = anchorFrame.maxX - width
-        x = max(host.safeAreaInsets.left + 8,
-                min(x, host.bounds.width - host.safeAreaInsets.right - width - 8))
-        var y = anchorFrame.minY - height - 10
-        // 上方放不下时翻到下方。
-        if y < host.safeAreaInsets.top + 8 {
-            y = anchorFrame.maxY + 10
-        }
-
-        let panel = PanelView(frame: CGRect(x: x, y: y, width: width, height: height))
-        host.addSubview(panel)
-        current = panel
-        // 「点面板外收掉」必须在面板已经进到宿主之后才装：`superview` 在 `init` 里
-        // 还是 nil，那一步挂上去等于没挂。
-        panel.installOutsideTap(in: host)
+        let fallback = anchor.window ?? (host as? UIWindow)
+        guard let presenter = frontPresenter(fallback: fallback) else { return }
+        let overlay = OverlayController(anchor: anchor, cardSize: cardSize)
+        overlay.modalPresentationStyle = .overFullScreen
+        overlay.modalTransitionStyle = .crossDissolve
+        presenter.present(overlay, animated: true)
+        current = overlay
     }
 
     static func dismiss() {
-        current?.removeFromSuperview()
+        guard let overlay = current else { return }
         current = nil
+        overlay.dismiss(animated: true)
     }
 
-    static var isPresented: Bool { current != nil }
+    /// 从窗口根往下取**最上面**那个还没在收起的控制器。
+    ///
+    /// 不能直接拿 `rootViewController`：听歌页自己可能正被 Spotify 以 modal 形式
+    /// 盖着（队列页、分享页），从根上 present 会失败。落点用的是键当前所在的窗口，
+    /// 而"谁能 present"用的是前台窗口 —— 两者可以不是同一个窗口。
+    private static func frontPresenter(fallback: UIWindow?) -> UIViewController? {
+        let window = EntityPageAppearance.frontWindow() ?? fallback
+        guard let window, var host = window.rootViewController else { return nil }
+        while let presented = host.presentedViewController, !presented.isBeingDismissed {
+            host = presented
+        }
+        return host
+    }
+
+    // MARK: - 浮层
+
+    /// 半透明底 + 一张面板卡。底是 `UIControl`，点它就是"点面板外"。
+    private final class OverlayController: UIViewController {
+
+        private weak var anchor: UIView?
+        private let cardSize: CGSize
+        private let dimming = UIControl()
+        private let card: PanelView
+
+        init(anchor: UIView, cardSize: CGSize) {
+            self.anchor = anchor
+            self.cardSize = cardSize
+            self.card = PanelView(frame: CGRect(origin: .zero, size: cardSize))
+            super.init(nibName: nil, bundle: nil)
+        }
+
+        required init?(coder: NSCoder) {
+            fatalError("init(coder:) is not used")
+        }
+
+        override func viewDidLoad() {
+            super.viewDidLoad()
+            view.backgroundColor = .clear
+
+            // 底视图铺满，自己吃点击。半透明而不是全黑：听歌页的封面取色还要透出来。
+            dimming.backgroundColor = UIColor.black.withAlphaComponent(0.3)
+            dimming.frame = view.bounds
+            dimming.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            dimming.addTarget(self, action: #selector(backdropTapped), for: .touchUpInside)
+            view.addSubview(dimming)
+
+            view.addSubview(card)
+        }
+
+        override func viewDidLayoutSubviews() {
+            super.viewDidLayoutSubviews()
+            placeCard()
+        }
+
+        @objc private func backdropTapped() {
+            KaraokeVocalPanel.dismiss()
+        }
+
+        /// 贴着锚点上方；锚点不在了（页面已经拆掉）就摆到中间，别把卡留在一个
+        /// 已经没人知道的坐标上。
+        private func placeCard() {
+            guard let anchor, anchor.window != nil else {
+                card.frame = CGRect(
+                    x: ((view.bounds.width - cardSize.width) / 2).rounded(),
+                    y: ((view.bounds.height - cardSize.height) / 2).rounded(),
+                    width: cardSize.width,
+                    height: cardSize.height
+                )
+                return
+            }
+            let frame = anchor.convert(anchor.bounds, to: view)
+            let safe = view.safeAreaInsets
+            // 右对齐到键的右沿，再夹进安全区 —— 键本身贴近屏幕右沿，直接居中对齐
+            // 会让面板越界。
+            let x = max(safe.left + 8,
+                        min(frame.maxX - cardSize.width,
+                            view.bounds.width - safe.right - cardSize.width - 8))
+            var y = frame.minY - cardSize.height - 10
+            // 上方放不下时翻到下方。
+            if y < safe.top + 8 { y = frame.maxY + 10 }
+            card.frame = CGRect(x: x.rounded(), y: y.rounded(),
+                                width: cardSize.width, height: cardSize.height)
+        }
+    }
 
     // MARK: - 面板
 
-    /// 面板本体。不是 `private`：下面的 `UIGestureRecognizerDelegate` 扩展要引用它。
-    final class PanelView: UIView {
+    /// 面板本体：标题 + 人声量滑杆 + 开关。
+    private final class PanelView: UIView {
 
         private let title = UILabel()
         private let slider = UISlider()
@@ -140,35 +210,6 @@ enum KaraokeVocalPanel {
             fatalError("init(coder:) is not used")
         }
 
-        private weak var outsideTap: UITapGestureRecognizer?
-
-        /// 挂「点面板外收掉」的识别器。**由 `present` 在入宿主之后调**，不能放在
-        /// `init` 里：`init` 跑的时候 `superview` 还是 nil。
-        ///
-        /// 装在宿主（窗口）上、点一次就随面板一起撤；不常驻，免得页面自己那套
-        /// 触摸分工每拍都要多走一遍识别。
-        func installOutsideTap(in host: UIView) {
-            let tap = UITapGestureRecognizer(target: self, action: #selector(hostTapped))
-            tap.delegate = self
-            host.addGestureRecognizer(tap)
-            outsideTap = tap
-        }
-
-        deinit {
-            if let outsideTap, let view = outsideTap.view {
-                view.removeGestureRecognizer(outsideTap)
-            }
-        }
-
-        @objc private func hostTapped() {
-            // 先把自己那枚识别器摘掉再撤面板：识别器由宿主持有，靠 `deinit` 摘是
-            // 看释放时机，这里显式收干净。
-            if let outsideTap, let view = outsideTap.view {
-                view.removeGestureRecognizer(outsideTap)
-            }
-            KaraokeVocalPanel.dismiss()
-        }
-
         @objc private func sliderChanged() {
             KaraokeEngine.setVocalLevel(slider.value)
             // 拖到 0 以上就意味着"要用这个功能"，顺手把开关打开 ——
@@ -195,13 +236,5 @@ enum KaraokeVocalPanel {
             slider.alpha = enabled ? 1 : 0.4
             valueLabel.alpha = enabled ? 1 : 0.4
         }
-    }
-}
-
-extension KaraokeVocalPanel.PanelView: UIGestureRecognizerDelegate {
-    /// 面板内部的点击不该被"点外面收掉"吃掉。
-    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
-        guard let touched = touch.view else { return true }
-        return !touched.isDescendant(of: self)
     }
 }
