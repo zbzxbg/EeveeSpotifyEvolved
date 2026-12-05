@@ -189,14 +189,22 @@ struct EeveeDebugSettingsView: View {
                     Text(verbatim: Self.modelTitle(kind, installed: karaoke.installed[kind] ?? false))
                         .font(.footnote)
                     Spacer()
-                    Button("karaoke_download".localized) {
-                        karaoke.startDownload(kind)
+                    // 两颗键按状态**只出现一颗**。
+                    //
+                    // 并排放的时候它们都是绿色的、只差一个字，靠右又贴在一起，
+                    // 想删模型却点中"下载"是很容易发生的事 —— 而"下载"在已装好的
+                    // 模型上会把整份重下一遍。装好了就没有可下的，没装就没有可删的。
+                    if karaoke.installed[kind] == true {
+                        Button("karaoke_remove".localized, role: .destructive) {
+                            karaoke.remove(kind)
+                        }
+                        .disabled(karaoke.activity.isBusy)
+                    } else {
+                        Button("karaoke_download".localized) {
+                            karaoke.startDownload(kind)
+                        }
+                        .disabled(karaoke.activity.isBusy)
                     }
-                    .disabled(karaoke.activity.isBusy)
-                    Button("karaoke_remove".localized) {
-                        karaoke.remove(kind)
-                    }
-                    .disabled(karaoke.activity.isBusy)
                 }
             }
 

@@ -75,7 +75,18 @@ final class KaraokeProbeModel: ObservableObject {
 
     private var lastPublished: Double = -1
 
-    private init() {}
+    private init() {
+        // 初始化时先问一遍磁盘。
+        //
+        // 不能只靠页面的 `onAppear`：那一下要等 SwiftUI 排到第一次布局之后，
+        // 而在这之前 `installed` 是空字典 —— 视图拿到 `nil` 就会当成"没装"，
+        // 于是**已经装好的模型先显示成可下载**。点下去就是重下一遍。
+        var state: [KaraokeModelStore.Kind: Bool] = [:]
+        for kind in KaraokeModelStore.Kind.allCases {
+            state[kind] = KaraokeModelStore.isInstalled(kind)
+        }
+        installed = state
+    }
 
     // MARK: - 下载
 
