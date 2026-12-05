@@ -594,7 +594,8 @@ static BOOL tryDecrypt(FILE *input, NSData *identifier, NSDictionary *candidate,
                          @"blobs_matched": @(diag.blobsMatched),
                          @"variants_built": @(diag.variantsBuilt),
                          @"variant_alloc_failures": @(diag.variantAllocFailures),
-                         @"record_matches": @(diag.recordMatches)};
+                         @"record_matches": @(diag.recordMatches),
+                         @"any_key": @(anyKey)};
     NSMutableArray<NSString *> *ownerIDs = [NSMutableArray array];
     for (NSData *owner in keyOwners) {
         if (ownerIDs.count >= 4) break;

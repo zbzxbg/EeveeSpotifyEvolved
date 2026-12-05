@@ -100,7 +100,7 @@ final class CacheProbeModel: ObservableObject {
             }
             lines.append("分诊：调用 \(number("try_calls")) · 遍历 \(number("owners_visited"))"
                          + " · 取钥 \(number("keys_matched")) · 取记录 \(number("blobs_matched"))"
-                         + " · 假设 \(number("variants_built"))")
+                         + " · 假设 \(number("variants_built")) · 有钥 \(number("any_key"))")
             if let alloc = diag["variant_alloc_failures"] as? NSNumber, alloc.intValue > 0 {
                 lines.append("　└ 假设表分配失败：\(alloc)")
             }
