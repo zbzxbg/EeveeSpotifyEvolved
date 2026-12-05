@@ -438,13 +438,19 @@ enum KaraokeProbe {
         result.add(String(format: "model: %.1f GB RAM, %ld installed, hop budget %.0f ms",
                           ram, installed.count, hopMS))
 
-        // 太烫时只测 CPU+神经引擎那一档，不再把 GPU 一起点起来 —— 满载推理在
-        // `serious` 状态下只会继续升温，而这时候的耗时本来也不能代表稳态。
-        let tooHot = isTooHot
-        if tooHot {
-            result.add("model: thermal \(thermalName()) — sweeping cpu+neuralEngine only")
+        // ⚠️ 两档都要测，**热的时候也不例外**。
+        //
+        // 原来热到 `serious` 时只测 `cpu+neuralEngine`，理由是"别再把 GPU 点起来"。
+        // 那条判断是错的：`cpu+neuralEngine` 按定义**不含 GPU**，而模型很可能根本
+        // 用不上神经引擎（`MLComputePlan` 会给出 `neuralEngine 0`）——
+        // 于是热的时候测的恰恰是**纯 CPU** 那条最慢的路，还把唯一可能达标的
+        // `.all`（GPU）跳过了，结论必然是"跑不动"。
+        //
+        // `.all` 排前面：它同时包含 GPU 与神经引擎，是唯一可能快的那档。
+        let unitList: [MLComputeUnits] = [.all, .cpuAndNeuralEngine]
+        if isTooHot {
+            result.add("model: thermal \(thermalName()) — timings will be pessimistic, and this run heats the device further")
         }
-        let unitList: [MLComputeUnits] = tooHot ? [.cpuAndNeuralEngine] : [.cpuAndNeuralEngine, .all]
 
         var bestKind: KaraokeModelStore.Kind?
         var bestUnits = MLComputeUnits.cpuAndNeuralEngine
@@ -691,7 +697,8 @@ enum KaraokeProbe {
             return ["plan: nothing installed — download a model first"]
         }
 
-        let unitList: [MLComputeUnits] = [.cpuAndNeuralEngine, .all]
+        // `.all` 在前：它是唯一同时含 GPU 与神经引擎的档，也是唯一可能达标的那档。
+        let unitList: [MLComputeUnits] = [.all, .cpuAndNeuralEngine]
         let combos = installed.count * unitList.count
         var index = 0
 
@@ -779,10 +786,16 @@ enum KaraokeProbe {
 
         var counts: [String: Int] = [:]
         var total = 0
+        // 没有 `deviceUsage` 的算子按**算子名**单独统计。
+        //
+        // 这一档原来只记成 "unknown"，而它占了全模型的一半（2127/4388）——
+        // 于是"神经引擎 0 个"这个结论其实是被它淹掉的。这些算子多半是
+        // weight / constant 这类**不参与计算**的节点，但只有名字能证实。
+        var unplanned: [String: Int] = [:]
         for operation in main.block.operations {
             total += 1
             guard let usage = plan.deviceUsage(for: operation) else {
-                counts["unknown", default: 0] += 1
+                unplanned[operation.operatorName, default: 0] += 1
                 continue
             }
             counts[deviceName(usage.preferred), default: 0] += 1
@@ -794,7 +807,18 @@ enum KaraokeProbe {
             .sorted { $0.value > $1.value }
             .map { "\($0.key) \($0.value)" }
             .joined(separator: ", ")
-        return ["    \(total) op(s) — \(parts)"]
+
+        var lines = ["    \(total) op(s) — \(parts)"]
+        if !unplanned.isEmpty {
+            let planned = total - unplanned.values.reduce(0, +)
+            let top = unplanned
+                .sorted { $0.value > $1.value }
+                .prefix(6)
+                .map { "\($0.key) \($0.value)" }
+                .joined(separator: ", ")
+            lines.append("    no device assigned: \(total - planned) of \(total) — \(top)")
+        }
+        return lines
     }
 
     @available(iOS 18.0, *)
