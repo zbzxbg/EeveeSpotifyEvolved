@@ -16,6 +16,9 @@ import UIKit
 /// 层级管理（不进 `passThrough` 那套），因为面板是浮层，收掉之后不该留下任何
 /// 登记。
 ///
+/// 面板挂在 `host`（调用方给的是窗口）上，「点面板外收掉」的识别器也装在那里 ——
+/// 见 `PanelView.installOutsideTap(in:)`。
+///
 /// ⚠️ 这里**不加** `@available(iOS 18.0, *)`：面板只用 `KaraokeEngine` 的控制接口
 /// （开关 / 人声量），那些在低版本上照常存在；真正需要 18 的模型与 worker 已经
 /// 在 `KaraokeEngine` 内部按 `#available` 收好，低版本上 `isAvailable` 恒为 false、
@@ -27,8 +30,9 @@ enum KaraokeVocalPanel {
 
     /// 在 `host` 里弹出面板，位置贴着 `anchor` 的上方。
     ///
-    /// 贴着上方而不是下方：键在标题行上，下方是歌词正文，面板盖上去会挡住
-    /// 用户正在看的那几行。
+    /// 贴着上方而不是下方：键在收藏键上方，它下面就是收藏键与控件条（进度、传输、
+    /// 工具行）—— 面板盖过去会让正在放着的歌点不到暂停。上方是歌词正文，调人声量
+    /// 的那几秒挡住它不影响操作。
     static func present(from anchor: UIView, in host: UIView) {
         dismiss()
 
@@ -50,6 +54,9 @@ enum KaraokeVocalPanel {
         let panel = PanelView(frame: CGRect(x: x, y: y, width: width, height: height))
         host.addSubview(panel)
         current = panel
+        // 「点面板外收掉」必须在面板已经进到宿主之后才装：`superview` 在 `init` 里
+        // 还是 nil，那一步挂上去等于没挂。
+        panel.installOutsideTap(in: host)
     }
 
     static func dismiss() {
@@ -127,13 +134,6 @@ enum KaraokeVocalPanel {
             ])
 
             refreshLabels()
-
-            // 点面板外收掉。用 `UITapGestureRecognizer` 挂在宿主上，点完即撤，
-            // 不常驻 —— 常驻的话听歌页每次触摸都要多走一遍识别。
-            let tap = UITapGestureRecognizer(target: self, action: #selector(hostTapped))
-            tap.delegate = self
-            superview?.addGestureRecognizer(tap)
-            outsideTap = tap
         }
 
         required init?(coder: NSCoder) {
@@ -141,6 +141,18 @@ enum KaraokeVocalPanel {
         }
 
         private weak var outsideTap: UITapGestureRecognizer?
+
+        /// 挂「点面板外收掉」的识别器。**由 `present` 在入宿主之后调**，不能放在
+        /// `init` 里：`init` 跑的时候 `superview` 还是 nil。
+        ///
+        /// 装在宿主（窗口）上、点一次就随面板一起撤；不常驻，免得页面自己那套
+        /// 触摸分工每拍都要多走一遍识别。
+        func installOutsideTap(in host: UIView) {
+            let tap = UITapGestureRecognizer(target: self, action: #selector(hostTapped))
+            tap.delegate = self
+            host.addGestureRecognizer(tap)
+            outsideTap = tap
+        }
 
         deinit {
             if let outsideTap, let view = outsideTap.view {

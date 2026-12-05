@@ -1,9 +1,12 @@
 // 听歌页的卡拉OK键：一枚 44×44 的透明命中区，只画字形（没有圆底），
-// 贴在**页内歌词**标题行的右端。
+// 贴在**收藏键（＋ / 绿色 ✓）正上方**。
 //
-// 位置的理由：歌词模式下封面缩成 64pt 缩略图、标题挪到它右边，标题行右侧到屏幕右沿
-// 那一整段是空的，而且只在歌词模式出现 —— 正好是用户会想跟唱的时刻。不放在
-// 歌词正文右边缘：正文居中，那一列会压住文字，还会抢走"点某一行跳转"的触摸。
+// 位置的理由：标题行在歌词模式下会挪到缩略图右边，但它是一条**横向滚动**的标题 ——
+// 滚动的歌名/艺人名会盖住右端，贴在那里就是一颗被字压着的键。收藏键在歌词模式里
+// 不滚不挪，键挂在它正上方就没有会动的东西从它身上过。
+//
+// 收藏键认不出来时（用户把 ＋ 藏了、或那一拍它还没上屏）退回标题行右端，
+// 宁可偶尔被字扫一下，也不要让这颗键凭空消失。
 //
 // 字形用 `wand.and.stars`：麦克风说的是「唱歌」，而这个键做的是「把某一样东西从
 // 混音里分离出去」，棒与星才是那个动作的图形语言。
@@ -40,8 +43,10 @@ enum NowPlayingKaraokeButton {
 
     /// 键的边长。
     static let side: CGFloat = 44
-    /// 离屏幕右沿的距离。
+    /// 离屏幕右沿的距离（只有标题行兜底那条路会用到）。
     private static let trailingInset: CGFloat = 12
+    /// 与收藏键之间的竖直间距。
+    private static let likeGap: CGFloat = 10
 
     private static weak var view: NowPlayingKaraokeControl?
 
@@ -51,14 +56,16 @@ enum NowPlayingKaraokeButton {
     ///
     /// - Parameters:
     ///   - page: 听歌页根视图。
-    ///   - titleRow: 已挪到缩略图右边的标题行（原生那一坨）。用它量右端。
+    ///   - like: 收藏键（`Components.UI.AddToButton`）。只要它在，键就摆在它正上方。
+    ///   - titleRow: 已挪到缩略图右边的标题行。**只在收藏键认不出来时兜底**
+    ///     （用户把 ＋ 藏了、或那颗键这一拍还没上屏）。
     @MainActor
-    static func place(in page: UIView, titleRow: UIView?) {
+    static func place(in page: UIView, above like: UIView?, titleRow: UIView?) {
         guard KaraokeEngine.isAvailable else {
             remove()
             return
         }
-        guard let frame = frame(in: page, titleRow: titleRow) else {
+        guard let frame = frame(in: page, above: like) ?? frame(in: page, titleRow: titleRow) else {
             remove()
             return
         }
@@ -66,7 +73,11 @@ enum NowPlayingKaraokeButton {
         let control: NowPlayingKaraokeControl
         if let existing = view, existing.superview === page {
             control = existing
-            if control.frame != frame { control.frame = frame }
+            // 键挪了位置（转屏 / 歌词模式切换）⇒ 面板还挂着旧锚点，收掉重开。
+            if control.frame != frame {
+                control.frame = frame
+                KaraokeVocalPanel.dismiss()
+            }
         } else {
             view?.removeFromSuperview()
             let fresh = NowPlayingKaraokeControl(frame: frame)
@@ -100,7 +111,28 @@ enum NowPlayingKaraokeButton {
         view?.refreshAppearance()
     }
 
-    /// 键的落点：标题行的竖直中线、右沿留 `trailingInset`。
+    /// 键的落点：收藏键正上方 `likeGap` 处，与它水平中线对齐。
+    ///
+    /// 收藏键不要求「在最上层」—— 我们要的是它这一拍真实占的那块地方：
+    /// 横屏两栏会把收藏键按成 `alpha = 0`，那种时候这里返回 nil（键跟着收掉），
+    /// 而不是在别处凭空冒出一颗。
+    private static func frame(in page: UIView, above like: UIView?) -> CGRect? {
+        guard let like, like.window != nil, !like.isHidden, like.alpha > 0.01,
+              like.isDescendant(of: page) else { return nil }
+        let anchor = like.convert(like.bounds, to: page)
+        guard anchor.width > 1, anchor.height > 1 else { return nil }
+        let rect = CGRect(x: (anchor.midX - side / 2).rounded(),
+                          y: (anchor.minY - side - likeGap).rounded(),
+                          width: side,
+                          height: side)
+        guard page.bounds.contains(rect) else { return nil }
+        return rect
+    }
+
+    /// 兜底落点：标题行的竖直中线、右沿留 `trailingInset`。
+    ///
+    /// 只在收藏键认不出来时走这条路（用户把 ＋ 藏了、或那一拍它还没上屏）。
+    /// 标题行本来就是会滚动的，贴在这里随时可能被字扫过，所以是兜底而不是首选。
     ///
     /// 两条健全性检查（任一不过就不画）：
     /// · 标题行必须已经挪到缩略图右边（`titleRow` 非 nil 且宽度合理）——

@@ -206,6 +206,9 @@ enum NowPlayingIOS27 {
     static var lastFieldTrackId = ""
     /// 卡拉OK上一次清缓冲时是哪首歌（换歌要清掉环形缓冲）。
     static var karaokeTrackId = ""
+    /// 收藏键（`Components.UI.AddToButton`）。`updateLyricsStage` 每拍顺手认一次 ——
+    /// 它本来就要找这一颗来登记触摸放行区 —— 卡拉OK键的锚点复用同一份，不再多走一遍全页 BFS。
+    private static weak var lyricsLikeButton: UIView?
     /// 上一次取色时 Apple 那档配色是哪一条（`""` = 没有）。它动了就要重算底色。
     static var lastFieldAppleKey = ""
     /// 上一次给 field 上色用的**那张图** —— 真正的判据（见 `updateField` 顶部那段：
@@ -1181,10 +1184,13 @@ enum NowPlayingIOS27 {
         // 开歌词时**等封面缩完再挂**（`lyricsModeRevealed`），否则歌词和宿主第一帧的
         // 深色底会压在那张还没缩小的封面上。
         if lyricsModeActive, lyricsModeRevealed, updateLyricsStage(in: page) { changed = true }
-        // 卡拉OK麦克风：只在页内歌词亮出来之后出现（那时标题行已经让到缩略图右边，
-        // 右侧那一段才是空的）。它不依赖封面壳，但依赖标题行的位置，所以排在它之后。
+        // 卡拉OK键：只在页内歌词亮出来之后出现。锚点是收藏键（＋ / 绿 ✓）—— 它在
+        // 歌词模式里不滚不挪，而标题行是横向滚动的那一条，贴在标题行上的键会被滚过去的
+        // 歌名/艺人名扫过。收藏键被藏起来时退回标题行兜底（见 `NowPlayingKaraokeButton`）。
+        // 收藏键那一份由 `updateLyricsStage` 认（它要用同一颗登记触摸放行区），存在
+        // `lyricsLikeButton` 里，这里不再走第二遍全页 BFS。
         if lyricsModeActive, lyricsModeRevealed {
-            NowPlayingKaraokeButton.place(in: page, titleRow: titleRow)
+            NowPlayingKaraokeButton.place(in: page, above: lyricsLikeButton, titleRow: titleRow)
         } else {
             NowPlayingKaraokeButton.remove()
         }
@@ -1326,6 +1332,7 @@ enum NowPlayingIOS27 {
             // 收藏键贴着右边缘（348…396），默认 20% 闸门会把它筛掉；
             // pager 里还有相邻页的副本 ⇒ 用 visibleView（margin 0）只认当前页那一颗。
             if let like = visibleView(identifier: "Components.UI.AddToButton", in: page) {
+                lyricsLikeButton = like
                 let rect = like.convert(like.bounds, to: page).insetBy(dx: -6, dy: -6)
                 passThrough.append(container.convert(rect, from: page))
             }
