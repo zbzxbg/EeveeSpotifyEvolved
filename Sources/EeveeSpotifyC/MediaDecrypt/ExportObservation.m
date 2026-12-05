@@ -72,27 +72,6 @@ static BOOL supported(uintptr_t image) {
     return NO;
 }
 
-// 从返回地址反推 image 基址：用 mach 头的 __TEXT 段 vmaddr。
-//
-// 为什么不用 dladdr：它在实时线程上要拿 dyld 锁。这里的做法是沿 4 KiB 向下
-// 扫，找 MH_MAGIC_64 —— 加载器保证 mach 头就在段的起始页上。
-static uintptr_t imageForAddress(uintptr_t address) {
-    if (!address) return 0;
-    uintptr_t candidate = address & ~(uintptr_t)0xFFF;
-    for (unsigned page = 0; page < 0x10000; page++) {
-        struct mach_header_64 header;
-        if (!readBytes(candidate, &header, sizeof(header))) {
-            // 读不到就继续往上找：中间可能有未映射的页。
-            candidate -= 0x1000;
-            continue;
-        }
-        if (header.magic == MH_MAGIC_64 && header.filetype == MH_DYLIB) return candidate;
-        if (header.magic == MH_MAGIC_64 && header.filetype == MH_EXECUTE) return candidate;
-        candidate -= 0x1000;
-    }
-    return 0;
-}
-
 static void dispatchBoundary(unsigned kind, const uint64_t *registers, uintptr_t image) {
     atomic_fetch_add(&dispatchCalls, 1);
     if ((kind > 7 && kind != 10) || !registers || !supported(image)) {
