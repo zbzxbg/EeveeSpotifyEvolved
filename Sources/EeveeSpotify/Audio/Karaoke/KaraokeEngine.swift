@@ -81,13 +81,17 @@ enum KaraokeEngine {
     /// worker 下一个窗的起点。
     private static var nextWindowStart: Int64 = 0
 
-    /// worker 一拍要看的两样：已经写进环多少、下一个窗该从哪起。
+    /// worker 一拍要看的三样：已经写进环多少、下一个窗该从哪起、以及**这一代**是谁。
     ///
-    /// 做成快照而不是暴露两个可写游标：游标只能由这条链自己推进，
-    /// 外面拿到一个可写的 `Int64` 只会引出"谁来保证单调"的问题。
-    fileprivate static var workerSnapshot: (written: Int64, nextStart: Int64) {
-        (writeCursor, nextWindowStart)
+    /// `generation` 解决换歌的竞态：`reset()` 会把游标清零，而 worker 手里可能还攥着
+    /// 上一首算了一半的窗。它回来时若发现代已经变了，就必须**丢弃**这次结果 ——
+    /// 否则会把上一首的人声写进下一首的缓冲，听起来就是开头两秒冒出一段别人的声音。
+    fileprivate static var workerSnapshot: (written: Int64, nextStart: Int64, generation: UInt32) {
+        (writeCursor, nextWindowStart, generation)
     }
+
+    /// 每 `reset()` 一次加一。worker 用它判断自己手里的窗还算不算数。
+    private static var generation: UInt32 = 0
 
     // MARK: - render 侧本地副本
 
@@ -158,6 +162,8 @@ enum KaraokeEngine {
             enabled = false
             os_unfair_lock_unlock(lock)
             KaraokeEngineWorker.shared.stop()
+            // 关掉之后环里那 2 秒是"上一刻的声音"，下次打开必须从干净状态起。
+            clearRings()
         }
         writeDebugLog("[\(logTag)] \(value ? "on" : "off")")
     }
@@ -168,14 +174,28 @@ enum KaraokeEngine {
         os_unfair_lock_unlock(lock)
     }
 
-    /// 清空缓冲与游标。换歌 / 开关都要走一次。
+    /// 清空缓冲与游标，**保留开关状态**。换歌时走这条。
     ///
-    /// 只在**没有人在跑**的时候调（控制线程在 `enabled` 落下之后、worker 起来之前）：
-    /// render 侧此刻已看到 `renderEnabled == false` 并直接返回，不会与这里并发写。
+    /// 只在控制线程上、且没有人在跑的时候调：`enabled` 先落下来让 render 侧直接返回，
+    /// 清完再恢复 —— 否则 render 会在清到一半时读到半旧半新的环。
     static func reset() {
         os_unfair_lock_lock(lock)
+        let wasEnabled = enabled
         enabled = false
         os_unfair_lock_unlock(lock)
+
+        // 先让 render 侧看到"关"（它下一块就返回），再清。
+        clearRings()
+
+        os_unfair_lock_lock(lock)
+        enabled = wasEnabled
+        os_unfair_lock_unlock(lock)
+    }
+
+    /// 只动环与游标，不碰开关。调用方负责保证此刻没人在读。
+    private static func clearRings() {
+        // 换一代：worker 手里上一首算了一半的窗回来时必须整块丢弃。
+        generation &+= 1
         writeCursor = 0
         renderedCursor = 0
         nextWindowStart = 0
@@ -295,9 +315,12 @@ enum KaraokeEngine {
 
     fileprivate static func publishWindow(
         start: Int64,
+        generation windowGeneration: UInt32,
         vocalsLeft: UnsafePointer<Float>,
         vocalsRight: UnsafePointer<Float>
     ) {
+        // 这一窗是在上一代里算的（中途换歌 / 关开过一次）：整块丢弃。
+        guard windowGeneration == generation else { return }
         let window = KaraokeFormat.windowFrames
         for i in 0..<window {
             let slot = Int((start + Int64(i)) % Int64(ringCapacity))
@@ -357,7 +380,8 @@ enum KaraokeEngine {
     /// 但也不能跳到写指针处 —— render 读的是 `writeCursor − 窗长`，
     /// 定稿位置跑到它前面去就等于读还没算过的数据（那是上一圈的旧值，会爆音）。
     /// 所以上限是 `writeCursor − 窗长 + hop`：正好让下一个窗能接上。
-    fileprivate static func publishSkip(to position: Int64) {
+    fileprivate static func publishSkip(to position: Int64, generation windowGeneration: UInt32) {
+        guard windowGeneration == generation else { return }
         let ceiling = writeCursor - Int64(KaraokeFormat.windowFrames) + Int64(hopFrames)
         let target = min(position, ceiling)
         if target > renderedCursor {
@@ -434,8 +458,10 @@ final class KaraokeEngineWorker {
             return
         }
 
+        // 模型在循环外声明：`separate` 在每一轮里都要用它，写进 `do` 块里就出不了作用域。
+        let loaded: KaraokeVocalModel
         do {
-            let loaded = try KaraokeVocalModel(
+            loaded = try KaraokeVocalModel(
                 url: KaraokeModelStore.modelURL(for: kind),
                 computeUnits: .cpuAndNeuralEngine
             )
@@ -451,7 +477,6 @@ final class KaraokeEngineWorker {
         }
 
         let window = Int64(KaraokeFormat.windowFrames)
-        let hop = Int64(66150)
 
         while isRunning {
             guard KaraokeEngine.isEnabled else {
@@ -461,10 +486,11 @@ final class KaraokeEngineWorker {
             let snapshot = KaraokeEngine.workerSnapshot
             let written = snapshot.written
             let start = snapshot.nextStart
+            let generation = snapshot.generation
 
             // 这个窗必须整段都还在环里，否则说明 worker 落后太多，直接跳过去。
             if written - start > Int64(KaraokeFormat.windowFrames * 4) {
-                KaraokeEngine.publishSkip(to: written - window)
+                KaraokeEngine.publishSkip(to: written - window, generation: generation)
                 continue
             }
             guard written >= start + window else {
@@ -485,7 +511,12 @@ final class KaraokeEngineWorker {
                 stop()
                 return
             }
-            KaraokeEngine.publishWindow(start: start, vocalsLeft: outLeft, vocalsRight: outRight)
+            KaraokeEngine.publishWindow(
+                start: start,
+                generation: generation,
+                vocalsLeft: outLeft,
+                vocalsRight: outRight
+            )
         }
 
         model = nil
