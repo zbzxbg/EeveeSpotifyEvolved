@@ -9,6 +9,9 @@
 #import <mach/mach.h>
 #import <mach-o/dyld.h>
 #import <mach-o/loader.h>
+// `Dl_info` / `dladdr` 属于 `Darwin.POSIX.dlfcn`：不显式导入时，模块化编译会报
+// "declaration of 'Dl_info' must be imported from module ... before it is required"。
+#import <dlfcn.h>
 #include <stdatomic.h>
 #include <string.h>
 

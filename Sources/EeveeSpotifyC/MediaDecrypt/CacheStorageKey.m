@@ -4,6 +4,7 @@
 #import <CommonCrypto/CommonDigest.h>
 #import <mach/mach.h>
 #import <os/lock.h>
+#include <string.h>
 
 // 这一层全是观察者：只在被验证过的 native 调用点上抄走密钥材料，
 // 不改 native 状态，也不把任何密钥写进日志或磁盘。
