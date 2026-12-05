@@ -24,6 +24,10 @@ struct EeveeDebugSettingsView: View {
     /// 「测试 Apple Music 令牌」的结果（每步一行，失败停在那一步）。
     @State private var appleSelfTestLines: [String] = []
 
+    /// 「卡拉OK人声分离自检」的结果（每步一行），以及跑动/下载期间禁用按钮。
+    @State private var karaokeLines: [String] = []
+    @State private var karaokeBusy = false
+
     var body: some View {
         List {
             // 顶部警示：这一页是排查开关，不是日常设置。
@@ -41,6 +45,9 @@ struct EeveeDebugSettingsView: View {
 
             // 「测试 Apple Music 令牌」：把令牌 / storefront / 搜索 / 取词四步各跑一遍。
             appleMusicSelfTestSection()
+
+            // 「卡拉OK人声分离自检」：模型能不能加载、一窗要多久、整曲分离成什么样。
+            karaokeSection()
 
             // 「转储某个类的方法/ivar」：与上面同一目的、答的是另一半问题
             // —— 视图树给"谁在谁里面"，这个给"这个类里有什么"。
@@ -143,6 +150,53 @@ struct EeveeDebugSettingsView: View {
                 ClassDumper.dump(name: dumpClassName)
             }
             .disabled(dumpClassName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        }
+    }
+
+    /// 「卡拉OK人声分离自检」：模型加载、单窗耗时、静音往返，以及（放了 `mix.wav` 时）整曲分离。
+    ///
+    /// 这一节的用途是**决定要不要做实时链路**：一窗必须明显快过 hop，否则提前拉缓冲的方案不成立。
+    /// 重活在 `KaraokeProbe` 里 detach 出去跑，这里只负责显示与禁用按钮。
+    @ViewBuilder private func karaokeSection() -> some View {
+        Section(
+            header: Text("karaoke_section".localized),
+            footer: Text("karaoke_description".localized)
+        ) {
+            ForEach(KaraokeModelStore.Kind.allCases, id: \.rawValue) { kind in
+                HStack {
+                    Text(verbatim: KaraokeProbe.modelTitle(kind))
+                        .font(.footnote)
+                    Spacer()
+                    Button("karaoke_download".localized) {
+                        karaokeBusy = true
+                        Task { @MainActor in
+                            karaokeLines = await KaraokeProbe.download(kind)
+                            karaokeBusy = false
+                        }
+                    }
+                    .disabled(karaokeBusy)
+                    Button("karaoke_remove".localized) {
+                        karaokeLines = [KaraokeProbe.remove(kind)]
+                    }
+                    .disabled(karaokeBusy)
+                }
+            }
+
+            Button("karaoke_run".localized) {
+                karaokeBusy = true
+                Task { @MainActor in
+                    karaokeLines = await KaraokeProbe.run()
+                    karaokeBusy = false
+                }
+            }
+            .disabled(karaokeBusy)
+
+            if !karaokeLines.isEmpty {
+                Text(karaokeLines.joined(separator: "\n"))
+                    .font(.caption)
+                    .monospaced()
+                    .textSelection(.enabled)
+            }
         }
     }
 

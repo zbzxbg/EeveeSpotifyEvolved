@@ -1,0 +1,393 @@
+import AVFoundation
+import Foundation
+import UIKit
+
+/// 离线自检：在不需要播放任何音乐的前提下，验证「模型能不能加载、一窗要多久、分离出来是什么样」。
+///
+/// 这是接入实时链路之前的唯一关口：**一窗必须明显快过 1.5 秒**，否则提前拉缓冲的实时方案不成立，
+/// 后面的时钟补偿与环形缓冲都白做。所以这一层只做四件事，全部结果按行返回给调试页，
+/// 同时（仅在「更详细的日志记录」开着时）写进调试日志：
+///
+/// 1. 环境：iOS 版本、模型目录、两个模型各自缺哪些文件；
+/// 2. STFT 往返自检：不需要模型，验证分析/合成的实现没算错；
+/// 3. 模型计时：加载、预热、若干窗的耗时，PRINT 出人声能量确认模型真的输出了东西；
+/// 4. 试听：把 `Documents/EeveeKaraoke/mix.wav` 的前 30 秒分离成人声与伴奏两个 wav，写回同目录。
+enum KaraokeProbe {
+
+    static let logTag = "[Karaoke]"
+
+    /// 试听文件的约定位置：用户把 44.1 kHz 立体声 wav 放到这里，自检就会处理它。
+    static var workingDirectory: URL {
+        let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
+            ?? URL(fileURLWithPath: NSHomeDirectory())
+        return documents.appendingPathComponent("EeveeKaraoke", isDirectory: true)
+    }
+
+    static var mixURL: URL { workingDirectory.appendingPathComponent("mix.wav") }
+    static var vocalsURL: URL { workingDirectory.appendingPathComponent("vocals.wav") }
+    static var backingURL: URL { workingDirectory.appendingPathComponent("backing.wav") }
+
+    /// 试听文件的前后窗重叠量：一窗 2 秒、每次前进 1.5 秒，交叠处的权重线性过渡，
+    /// 相邻两窗加起来正好是 1，不会在接缝处听到音量起伏。
+    private static let fileHop = 66150
+
+    /// 试听文件只处理前面这么多秒。整曲不是不能做，只是中间要摊开十来个 O(整曲长度) 的
+    /// Float 数组：几分钟的歌就是几百 MB，探针不该为此把 App 拖进内存告警。
+    private static let fileSeconds = 30
+
+    // MARK: - 入口
+
+    /// 完整自检。重活在 detach 出去的任务里跑，不占主线程。
+    static func run() async -> [String] {
+        await Task.detached(priority: .userInitiated) { perform().lines }.value
+    }
+
+    /// 下载某个模型并返回进度与结果。下载本身就是异步的，不另开线程。
+    ///
+    /// 进度行装在一个引用盒子里：进度回调是 escaping 的，捕获取值变量会让编译器
+    /// 按「跨执行器改同一份状态」来判。
+    static func download(_ kind: KaraokeModelStore.Kind) async -> [String] {
+        final class Lines {
+            var value: [String] = []
+        }
+        let lines = Lines()
+        lines.value = ["downloading \(kind.rawValue) (\(KaraokeModelStore.installedBytes(kind) / 1_000_000) MB)"]
+        do {
+            try await KaraokeModelStore.download(kind) { fraction, file in
+                let percent = Int((fraction * 100).rounded())
+                lines.value.append("  \(percent)%  \(file)")
+            }
+            lines.value.append("installed at \(KaraokeModelStore.modelURL(for: kind).path)")
+            log("model \(kind.rawValue) downloaded")
+        } catch {
+            lines.value.append("failed: \(error.localizedDescription)")
+            log("model \(kind.rawValue) download failed: \(error.localizedDescription)")
+        }
+        return lines.value
+    }
+
+    static func modelTitle(_ kind: KaraokeModelStore.Kind) -> String {
+        let missing = KaraokeModelStore.missingFiles(of: kind)
+        if missing.isEmpty {
+            return "\(kind.displayName): ready"
+        }
+        return "\(kind.displayName): missing \(missing.count) file(s)"
+    }
+
+    /// 删掉模型目录，验证「重下」这条路时用。
+    static func remove(_ kind: KaraokeModelStore.Kind) -> String {
+        do {
+            try KaraokeModelStore.remove(kind)
+            return "removed \(kind.rawValue)"
+        } catch {
+            return "remove failed: \(error.localizedDescription)"
+        }
+    }
+
+    // MARK: - 自检主体
+
+    private struct Report {
+        var lines: [String] = []
+        mutating func add(_ line: String) { lines.append(line) }
+    }
+
+    private static func perform() -> Report {
+        var result = Report()
+        result.add("iOS \(UIDevice.current.systemVersion)  karaoke self-test")
+        result.add("container: \(KaraokeModelStore.containerURL.path)")
+        for kind in KaraokeModelStore.Kind.allCases {
+            result.add(modelTitle(kind))
+        }
+        result.add("")
+
+        // 1. STFT 往返：不需要模型，先把 DSP 那层钉死。
+        appendSTFTReport(to: &result)
+        result.add("")
+
+        // 2. 试听文件的准备情况。
+        let hasMix = FileManager.default.fileExists(atPath: mixURL.path)
+        result.add("mix.wav: \(hasMix ? mixURL.path : "not present (put a 44.1 kHz stereo wav at " + workingDirectory.path + "/mix.wav)")")
+        result.add("")
+
+        // 3. 模型：加载、预热、计时、试听文件分离。
+        if #available(iOS 18.0, *) {
+            appendModelReport(to: &result, separateFile: hasMix)
+        } else {
+            result.add("model: needs iOS 18 (this is \(UIDevice.current.systemVersion))")
+        }
+
+        log(result.lines.joined(separator: " | "))
+        return result
+    }
+
+    /// 分析 → 合成 → 与原信号比。误差应该落在 1e-4 以下（float32 的累积误差），
+    /// 一旦窗、hop、填充、共轭对称哪一处写错，这个数字会立刻变成 1 量级。
+    private static func appendSTFTReport(to result: inout Report) {
+        guard let stft = KaraokeSTFT() else {
+            result.add("stft: setup failed")
+            return
+        }
+        let count = KaraokeFormat.windowFrames
+        let left = UnsafeMutablePointer<Float>.allocate(capacity: count)
+        let right = UnsafeMutablePointer<Float>.allocate(capacity: count)
+        let outLeft = UnsafeMutablePointer<Float>.allocate(capacity: count)
+        let outRight = UnsafeMutablePointer<Float>.allocate(capacity: count)
+        let spectrum = UnsafeMutablePointer<Float>.allocate(capacity: KaraokeFormat.spectrumFloats)
+        defer {
+            left.deallocate()
+            right.deallocate()
+            outLeft.deallocate()
+            outRight.deallocate()
+            spectrum.deallocate()
+        }
+
+        // 两个不同频率的正弦 + 一点噪声，避免用纯音掩盖对称性问题。
+        var seed: UInt64 = 0x9E3779B97F4A7C15
+        for i in 0..<count {
+            seed = seed &* 6364136223846793005 &+ 1442695040888963407
+            let noise = Float(Int64(bitPattern: seed >> 40) % 1000) / 1000 * 0.02
+            let t = Float(i) / Float(KaraokeFormat.sampleRate)
+            left[i] = 0.5 * sin(2 * Float.pi * 440 * t) + noise
+            right[i] = 0.5 * sin(2 * Float.pi * 660 * t) - noise
+        }
+
+        let started = CFAbsoluteTimeGetCurrent()
+        stft.analyze(left: left, right: right, into: spectrum)
+        stft.synthesize(spectrum, left: outLeft, right: outRight)
+        let elapsed = (CFAbsoluteTimeGetCurrent() - started) * 1000
+
+        var worst: Float = 0
+        for i in 0..<count {
+            worst = max(worst, abs(outLeft[i] - left[i]))
+            worst = max(worst, abs(outRight[i] - right[i]))
+        }
+        result.add(String(format: "stft round-trip: max error %.3e over %ld frames, %.1f ms", worst, count, elapsed))
+    }
+
+    @available(iOS 18.0, *)
+    private static func appendModelReport(to result: inout Report, separateFile: Bool) {
+        let kind = KaraokeModelStore.Kind.light
+        guard KaraokeModelStore.isInstalled(kind) else {
+            result.add("model: \(kind.rawValue) not installed — download it first")
+            return
+        }
+
+        let model: KaraokeVocalModel
+        let loadStarted = CFAbsoluteTimeGetCurrent()
+        do {
+            model = try KaraokeVocalModel(url: KaraokeModelStore.modelURL(for: kind))
+        } catch {
+            result.add("model: load failed — \(error.localizedDescription)")
+            return
+        }
+        let loadMS = (CFAbsoluteTimeGetCurrent() - loadStarted) * 1000
+        result.add(String(format: "model: loaded in %.0f ms (cpu+neuralEngine)", loadMS))
+        result.add("model: \(model.declaredShapes)")
+
+        let count = KaraokeFormat.windowFrames
+        let left = UnsafeMutablePointer<Float>.allocate(capacity: count)
+        let right = UnsafeMutablePointer<Float>.allocate(capacity: count)
+        let outLeft = UnsafeMutablePointer<Float>.allocate(capacity: count)
+        let outRight = UnsafeMutablePointer<Float>.allocate(capacity: count)
+        defer {
+            left.deallocate()
+            right.deallocate()
+            outLeft.deallocate()
+            outRight.deallocate()
+        }
+
+        // 一窗「像歌」的信号：三个和弦音 + 一个 440 Hz 的类人声。
+        for i in 0..<count {
+            let t = Float(i) / Float(KaraokeFormat.sampleRate)
+            let voice = 0.25 * sin(2 * Float.pi * 440 * t) * (0.6 + 0.4 * sin(2 * Float.pi * 0.7 * t))
+            let chord = 0.15 * (sin(2 * Float.pi * 110 * t)
+                + sin(2 * Float.pi * 165 * t)
+                + sin(2 * Float.pi * 220 * t))
+            left[i] = voice + chord
+            right[i] = voice * 0.9 + chord
+        }
+
+        let warmStarted = CFAbsoluteTimeGetCurrent()
+        do {
+            try model.warmUp()
+        } catch {
+            result.add("model: warm-up failed — \(error.localizedDescription)")
+            return
+        }
+        result.add(String(format: "model: warm-up %.0f ms", (CFAbsoluteTimeGetCurrent() - warmStarted) * 1000))
+
+        var total = 0.0
+        var peak: Float = 0
+        let windows = 5
+        for _ in 0..<windows {
+            let started = CFAbsoluteTimeGetCurrent()
+            do {
+                try model.separate(left: left, right: right, vocalsLeft: outLeft, vocalsRight: outRight)
+            } catch {
+                result.add("model: separate failed — \(error.localizedDescription)")
+                return
+            }
+            total += (CFAbsoluteTimeGetCurrent() - started) * 1000
+            for i in 0..<count {
+                peak = max(peak, abs(outLeft[i]))
+            }
+        }
+        let average = total / Double(windows)
+        let windowSeconds = Double(count) / Double(KaraokeFormat.sampleRate)
+        result.add(String(format: "model: %.0f ms per 2 s window (vocals peak %.3f inside the model's range), %ld windows",
+                          average, Double(peak), windows))
+        if average > 0 {
+            let realtimeFactor = (windowSeconds / (average / 1000))
+            result.add(String(format: "model: %.2fx realtime — a 1.5 s hop needs the window under 1500 ms",
+                              realtimeFactor))
+        }
+
+        guard separateFile else { return }
+        do {
+            let lines = try separateMixFile(model: model)
+            result.lines.append(contentsOf: lines)
+        } catch {
+            result.add("file: failed — \(error.localizedDescription)")
+        }
+    }
+
+    // MARK: - 整曲分离
+
+    /// 把 `mix.wav` 的头一段分离，写 `vocals.wav` 与 `backing.wav`。
+    ///
+    /// 只取前 `fileSeconds` 秒：判断音质与分离度足够，而整曲会按 O(整曲长度) 摊开十来个
+    /// Float 数组，几千万帧就上到几百 MB，探针不该把 App 拖进内存告警。
+    ///
+    /// 伴奏不是模型算出来的，而是「原混音减人声」：这样两者相加恒等于原信号，
+    /// 不会有模型之间的相位残差，听起来也不会出现只消失了一半的乐器。
+    @available(iOS 18.0, *)
+    private static func separateMixFile(model: KaraokeVocalModel) throws -> [String] {
+        var lines: [String] = []
+        let input = try AVAudioFile(forReading: mixURL)
+        let format = input.processingFormat
+        guard format.sampleRate == Double(KaraokeFormat.sampleRate),
+              format.channelCount == 2,
+              format.commonFormat == .pcmFormatFloat32 else {
+            throw KaraokeVocalModel.ModelError.badAudioFormat(
+                "\(Int(format.sampleRate)) Hz / \(format.channelCount) ch — needs 44100 Hz stereo")
+        }
+        let limit = AVAudioFramePosition(KaraokeFormat.sampleRate * fileSeconds)
+        let totalFrames = AVAudioFrameCount(min(input.length, limit))
+        guard let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: totalFrames),
+              let channels = buffer.floatChannelData else {
+            throw KaraokeVocalModel.ModelError.stftUnavailable
+        }
+        try input.read(into: buffer, frameCount: totalFrames)
+
+        let count = Int(buffer.frameLength)
+        lines.append("file: \(count) frames, \(String(format: "%.2f", Double(count) / Double(KaraokeFormat.sampleRate))) s")
+
+        var mixLeft = [Float](repeating: 0, count: count)
+        var mixRight = [Float](repeating: 0, count: count)
+        for i in 0..<count {
+            mixLeft[i] = channels[0][i]
+            mixRight[i] = channels[1][i]
+        }
+
+        var accLeft = [Float](repeating: 0, count: count)
+        var accRight = [Float](repeating: 0, count: count)
+        var accWeight = [Float](repeating: 0, count: count)
+
+        let window = KaraokeFormat.windowFrames
+        let fade = window - fileHop
+        let windowLeft = UnsafeMutablePointer<Float>.allocate(capacity: window)
+        let windowRight = UnsafeMutablePointer<Float>.allocate(capacity: window)
+        let outLeft = UnsafeMutablePointer<Float>.allocate(capacity: window)
+        let outRight = UnsafeMutablePointer<Float>.allocate(capacity: window)
+        defer {
+            windowLeft.deallocate()
+            windowRight.deallocate()
+            outLeft.deallocate()
+            outRight.deallocate()
+        }
+
+        let started = CFAbsoluteTimeGetCurrent()
+        var processed = 0
+        var start = 0
+        while start < count {
+            let available = min(window, count - start)
+            for i in 0..<available {
+                windowLeft[i] = mixLeft[start + i]
+                windowRight[i] = mixRight[start + i]
+            }
+            for i in available..<window {
+                windowLeft[i] = 0
+                windowRight[i] = 0
+            }
+            try model.separate(left: windowLeft, right: windowRight,
+                               vocalsLeft: outLeft, vocalsRight: outRight)
+            for i in 0..<available {
+                var gain: Float = 1
+                if start > 0 && i < fade {
+                    gain = Float(i) / Float(fade)
+                } else if start + window < count && i >= window - fade {
+                    gain = Float(window - i) / Float(fade)
+                }
+                accLeft[start + i] += outLeft[i] * gain
+                accRight[start + i] += outRight[i] * gain
+                accWeight[start + i] += gain
+            }
+            processed += 1
+            start += fileHop
+        }
+        let elapsed = CFAbsoluteTimeGetCurrent() - started
+
+        var vocalsLeft = [Float](repeating: 0, count: count)
+        var vocalsRight = [Float](repeating: 0, count: count)
+        for i in 0..<count {
+            let divisor = accWeight[i] > 1e-6 ? accWeight[i] : 1
+            vocalsLeft[i] = accLeft[i] / divisor
+            vocalsRight[i] = accRight[i] / divisor
+        }
+
+        try writeStereo(vocalsLeft, vocalsRight, to: vocalsURL)
+        var backingLeft = [Float](repeating: 0, count: count)
+        var backingRight = [Float](repeating: 0, count: count)
+        for i in 0..<count {
+            backingLeft[i] = mixLeft[i] - vocalsLeft[i]
+            backingRight[i] = mixRight[i] - vocalsRight[i]
+        }
+        try writeStereo(backingLeft, backingRight, to: backingURL)
+
+        let audioSeconds = Double(count) / Double(KaraokeFormat.sampleRate)
+        lines.append(String(format: "file: %ld windows in %.1f s, %.0f ms per window, %.2fx realtime",
+                            processed, elapsed, elapsed / Double(processed) * 1000,
+                            audioSeconds / max(elapsed, 0.001)))
+        lines.append("wrote \(vocalsURL.lastPathComponent) and \(backingURL.lastPathComponent)")
+        return lines
+    }
+
+    @available(iOS 18.0, *)
+    private static func writeStereo(_ left: [Float], _ right: [Float], to url: URL) throws {
+        try FileManager.default.createDirectory(at: workingDirectory, withIntermediateDirectories: true)
+        guard let format = AVAudioFormat(commonFormat: .pcmFormatFloat32,
+                                        sampleRate: Double(KaraokeFormat.sampleRate),
+                                        channels: 2,
+                                        interleaved: false),
+              let buffer = AVAudioPCMBuffer(pcmFormat: format,
+                                            frameCapacity: AVAudioFrameCount(left.count)),
+              let channels = buffer.floatChannelData else {
+            throw KaraokeVocalModel.ModelError.stftUnavailable
+        }
+        buffer.frameLength = AVAudioFrameCount(left.count)
+        for i in 0..<left.count {
+            channels[0][i] = left[i]
+            channels[1][i] = right[i]
+        }
+        let file = try AVAudioFile(forWriting: url, settings: format.settings)
+        try file.write(from: buffer)
+    }
+
+    // MARK: - 日志
+
+    /// 探针的输出只在「更详细的日志记录」打开时进调试日志；界面上永远能看到完整结果。
+    private static func log(_ message: String) {
+        guard UserDefaults.detailedLogging else { return }
+        writeDebugLog("\(logTag) \(message)")
+    }
+}
