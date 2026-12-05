@@ -25,9 +25,9 @@ struct EeveeDebugSettingsView: View {
     /// 「测试 Apple Music 令牌」的结果（每步一行，失败停在那一步）。
     @State private var appleSelfTestLines: [String] = []
 
-    /// 「卡拉OK人声分离自检」的结果（每步一行），以及跑动/下载期间禁用按钮。
-    @State private var karaokeLines: [String] = []
-    @State private var karaokeBusy = false
+    /// 「卡拉OK人声分离」的运行状态。**不是** `@State`：自检一跑几分钟，用户会切走再回来，
+    /// 而任务本身挂在单例上 —— 见 `KaraokeProbeModel` 的说明。
+    @StateObject private var karaoke = KaraokeProbeModel.shared
 
     /// 试听文件的系统选择器。宿主 App 没开文件共享，所以只能从这里把文件拿进沙盒。
     @State private var karaokeImportShown = false
@@ -75,9 +75,9 @@ struct EeveeDebugSettingsView: View {
             switch result {
             case .success(let urls):
                 guard let url = urls.first else { return }
-                karaokeLines = [KaraokeProbe.importMix(from: url)]
+                karaoke.importMix(from: url)
             case .failure(let error):
-                karaokeLines = ["import failed: \(error.localizedDescription)"]
+                karaoke.reportImportFailure(error)
             }
         }
     }
@@ -175,7 +175,8 @@ struct EeveeDebugSettingsView: View {
     /// 「卡拉OK人声分离自检」：模型加载、单窗耗时、静音往返，以及（放了 `mix.wav` 时）整曲分离。
     ///
     /// 这一节的用途是**决定要不要做实时链路**：一窗必须明显快过 hop，否则提前拉缓冲的方案不成立。
-    /// 重活在 `KaraokeProbe` 里 detach 出去跑，这里只负责显示与禁用按钮。
+    /// 重活在 `KaraokeProbe` 里 detach 出去跑；状态在 `KaraokeProbeModel` 上，所以切走再回来
+    /// 进度还在。按钮在跑动期间换成「取消」—— 一轮完整扫描几分钟，没有出口等于逼用户杀 App。
     @ViewBuilder private func karaokeSection() -> some View {
         Section(
             header: Text("karaoke_section".localized),
@@ -187,36 +188,68 @@ struct EeveeDebugSettingsView: View {
                         .font(.footnote)
                     Spacer()
                     Button("karaoke_download".localized) {
-                        karaokeBusy = true
-                        Task { @MainActor in
-                            karaokeLines = await KaraokeProbe.download(kind)
-                            karaokeBusy = false
-                        }
+                        karaoke.startDownload(kind)
                     }
-                    .disabled(karaokeBusy)
+                    .disabled(karaoke.activity.isBusy)
                     Button("karaoke_remove".localized) {
-                        karaokeLines = [KaraokeProbe.remove(kind)]
+                        karaoke.remove(kind)
                     }
-                    .disabled(karaokeBusy)
+                    .disabled(karaoke.activity.isBusy)
                 }
             }
 
             Button("karaoke_import".localized) {
                 karaokeImportShown = true
             }
-            .disabled(karaokeBusy)
+            .disabled(karaoke.activity.isBusy)
 
-            Button("karaoke_run".localized) {
-                karaokeBusy = true
-                Task { @MainActor in
-                    karaokeLines = await KaraokeProbe.run()
-                    karaokeBusy = false
+            // 跑动期间（下载或自检）这两颗换成「取消」：一轮完整扫描几分钟，
+            // 没有出口等于逼用户杀 App。
+            if karaoke.activity.isBusy {
+                Button("karaoke_cancel".localized, role: .destructive) {
+                    karaoke.cancel()
+                }
+            } else {
+                Button("karaoke_run".localized) {
+                    karaoke.startSelfTest()
+                }
+
+                // 「算子落在哪个设备上」：单独一颗，不进自检的扫描循环 —— 它要为每份模型
+                // 重新编译一次，并进去等于把本来几分钟的自检再拖长一倍。
+                Button("karaoke_compute_units".localized) {
+                    karaoke.checkComputeUnits()
                 }
             }
-            .disabled(karaokeBusy)
 
-            if !karaokeLines.isEmpty {
-                Text(karaokeLines.joined(separator: "\n"))
+            // 进度：下载与自检共用一条。`fraction` 为 nil 时画不定态 —— 自检的
+            // 「首窗编译」那一段真的测不出比例，画一条假的确定进度只会骗人。
+            if karaoke.activity.isBusy {
+                VStack(alignment: .leading, spacing: 6) {
+                    if let fraction = karaoke.fraction {
+                        ProgressView(value: fraction) {
+                            Text(verbatim: karaoke.status)
+                                .font(.caption)
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                        } currentValueLabel: {
+                            Text(verbatim: "\(Int((fraction * 100).rounded()))%")
+                                .font(.caption)
+                                .monospacedDigit()
+                        }
+                    } else {
+                        ProgressView {
+                            Text(verbatim: karaoke.status)
+                                .font(.caption)
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                        }
+                    }
+                }
+                .padding(.vertical, 4)
+            }
+
+            if !karaoke.lines.isEmpty {
+                Text(karaoke.lines.joined(separator: "\n"))
                     .font(.caption)
                     .monospaced()
                     .textSelection(.enabled)

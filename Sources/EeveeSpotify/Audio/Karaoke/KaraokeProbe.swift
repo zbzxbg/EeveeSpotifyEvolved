@@ -14,6 +14,9 @@ import UIKit
 /// 2. STFT 往返自检：不需要模型，验证分析/合成的实现没算错；
 /// 3. 模型计时：加载、预热、若干窗的耗时，PRINT 出人声能量确认模型真的输出了东西；
 /// 4. 试听：把 `Documents/EeveeKaraoke/mix.wav` 的前 30 秒分离成人声与伴奏两个 wav，写回同目录。
+///
+/// 每一段都通过 `progress` 把「现在在干什么 + 粗进度」报给界面：一轮完整自检要几分钟，
+/// 没有中间输出的话界面就是死的，用户只能猜它是不是卡住了。
 enum KaraokeProbe {
 
     static let logTag = "[Karaoke]"
@@ -53,8 +56,12 @@ enum KaraokeProbe {
     }
 
     /// 能被 `AVAudioFile` 直接打开的容器。列表只用来挑文件，真伪由打开成功与否决定。
+    ///
+    /// 必须与 `importMix` 的放行范围一致：导入时收下 `flac`、挑文件时却不认，
+    /// 结果是「导入成功」之后自检照样报 `mix: none`，看起来就像导入根本没生效。
     private static let audioExtensions: Set<String> = [
         "wav", "m4a", "mp3", "aac", "caf", "aiff", "aif", "mp4",
+        "flac", "alac", "ogg", "opus", "wma", "amr", "m4b",
     ]
 
     /// 本工具写出来的两个文件，不能当输入。
@@ -71,18 +78,42 @@ enum KaraokeProbe {
     /// Float 数组：几分钟的歌就是几百 MB，探针不该为此把 App 拖进内存告警。
     private static let fileSeconds = 30
 
+    // MARK: - 进度
+
+    /// 整轮自检各段在 0…1 上的位置。权重按耗时的大头分配 —— 模型加载与第一窗
+    /// （含着 Core ML 的一次性编译）独占一大半，整曲分离占最后一段。
+    private enum ProgressSpan {
+        static let stft = (start: 0.02, length: 0.05)
+        /// 「模型 × 计算单元」扫描。每个组合平分这一段。
+        static let combos = (start: 0.07, length: 0.50)
+        static let file = (start: 0.57, length: 0.43)
+    }
+
     // MARK: - 入口
 
     /// 完整自检。重活在 detach 出去的任务里跑，不占主线程。
-    static func run() async -> [String] {
-        await Task.detached(priority: .userInitiated) { perform().lines }.value
+    ///
+    /// - Parameters:
+    ///   - progress: 每推进一步回调一次。第一个参数是 0…1 的整体进度，`nil` 表示这一段
+    ///     测不出比例；第二个参数是这一行要显示的说明。回调在后台队列上，界面自己切主线程。
+    ///   - isCancelled: 每轮循环都会问一次。返回 true 时尽快收尾并返回已经跑出来的那些行。
+    static func run(
+        progress: @escaping (Double?, String) -> Void = { _, _ in },
+        isCancelled: @escaping () -> Bool = { false }
+    ) async -> [String] {
+        await Task.detached(priority: .userInitiated) {
+            await perform(progress: progress, isCancelled: isCancelled).lines
+        }.value
     }
 
     /// 下载某个模型并返回进度与结果。下载本身就是异步的，不另开线程。
     ///
     /// 进度行装在一个引用盒子里：进度回调是 escaping 的，捕获取值变量会让编译器
     /// 按「跨执行器改同一份状态」来判。
-    static func download(_ kind: KaraokeModelStore.Kind) async -> [String] {
+    static func download(
+        _ kind: KaraokeModelStore.Kind,
+        progress: @escaping (Double, String) -> Void = { _, _ in }
+    ) async -> [String] {
         final class Lines {
             var value: [String] = []
         }
@@ -91,15 +122,31 @@ enum KaraokeProbe {
         do {
             try await KaraokeModelStore.download(kind) { fraction, file in
                 let percent = Int((fraction * 100).rounded())
-                lines.value.append("  \(percent)%  \(file)")
+                let line = "  \(percent)%  \(file)"
+                // 只留最后一行进度：字节级回调每秒能来几十次，全留着会把列表撑爆。
+                if lines.value.count > 1 {
+                    lines.value[lines.value.count - 1] = line
+                } else {
+                    lines.value.append(line)
+                }
+                progress(fraction, file)
             }
             lines.value.append("installed at \(KaraokeModelStore.modelURL(for: kind).path)")
             log("model \(kind.rawValue) downloaded")
+        } catch is CancellationError {
+            lines.value.append("cancelled")
+        } catch KaraokeDownloader.DownloadError.cancelled {
+            lines.value.append("cancelled")
         } catch {
             lines.value.append("failed: \(error.localizedDescription)")
             log("model \(kind.rawValue) download failed: \(error.localizedDescription)")
         }
         return lines.value
+    }
+
+    /// 取消正在跑的下载。
+    static func cancelDownload() {
+        KaraokeDownloader.shared.cancel()
     }
 
     static func modelTitle(_ kind: KaraokeModelStore.Kind) -> String {
@@ -112,6 +159,7 @@ enum KaraokeProbe {
 
     /// 删掉模型目录，验证「重下」这条路时用。
     static func remove(_ kind: KaraokeModelStore.Kind) -> String {
+        KaraokeDownloader.shared.reset(kind)
         do {
             try KaraokeModelStore.remove(kind)
             return "removed \(kind.rawValue)"
@@ -127,8 +175,11 @@ enum KaraokeProbe {
     ///
     /// 只清掉同名前缀的 `mix.*`，目录里别的音频文件一律不动：那些是直接从外面拷进来的，
     /// 删了就是删用户的东西。
+    ///
+    /// 走 `NSFileCoordinator` 而不是直接 `copyItem`：从「文件」App 选进来的可能是 iCloud 上
+    /// 还没下载的文件，直接拷会抛错或拷到 0 字节的占位。协调器会先把云端那份拉下来。
     static func importMix(from url: URL) -> String {
-        let extensionName = url.pathExtension
+        let extensionName = url.pathExtension.lowercased()
         guard !extensionName.isEmpty else {
             return "import failed: the file has no extension, so its format cannot be told"
         }
@@ -136,22 +187,47 @@ enum KaraokeProbe {
         defer {
             if scoped { url.stopAccessingSecurityScopedResource() }
         }
-        do {
-            let fileManager = FileManager.default
-            try fileManager.createDirectory(at: workingDirectory, withIntermediateDirectories: true)
-            let existing = (try? fileManager.contentsOfDirectory(atPath: workingDirectory.path)) ?? []
-            for name in existing where name.hasPrefix("mix.") {
-                try? fileManager.removeItem(at: workingDirectory.appendingPathComponent(name))
-            }
-            let destination = workingDirectory.appendingPathComponent("mix." + extensionName)
-            try fileManager.copyItem(at: url, to: destination)
-            let attributes = try? fileManager.attributesOfItem(atPath: destination.path)
-            let bytes = (attributes?[.size] as? NSNumber)?.intValue ?? 0
-            log("imported \(destination.lastPathComponent)")
-            return "imported \(destination.lastPathComponent) (\(bytes / 1024) KB)"
-        } catch {
-            return "import failed: \(error.localizedDescription)"
+
+        // 云端文件先落地，否则拷贝只会拿到一个空占位。
+        if let values = try? url.resourceValues(forKeys: [.isUbiquitousItemKey, .ubiquitousItemDownloadingStatusKey]),
+           values.isUbiquitousItem == true {
+            try? FileManager.default.startDownloadingUbiquitousItem(at: url)
         }
+
+        let fileManager = FileManager.default
+        let destination = workingDirectory.appendingPathComponent("mix." + extensionName)
+        var coordinationError: NSError?
+        var copyError: Error?
+        var copiedBytes = 0
+
+        NSFileCoordinator().coordinate(readingItemAt: url, options: [], error: &coordinationError) { readable in
+            do {
+                try fileManager.createDirectory(at: workingDirectory, withIntermediateDirectories: true)
+                let existing = (try? fileManager.contentsOfDirectory(atPath: workingDirectory.path)) ?? []
+                for name in existing where name.hasPrefix("mix.") {
+                    try? fileManager.removeItem(at: workingDirectory.appendingPathComponent(name))
+                }
+                try fileManager.copyItem(at: readable, to: destination)
+                let attributes = try? fileManager.attributesOfItem(atPath: destination.path)
+                copiedBytes = (attributes?[.size] as? NSNumber)?.intValue ?? 0
+            } catch {
+                copyError = error
+            }
+        }
+
+        if let coordinationError = coordinationError {
+            return "import failed: \(coordinationError.localizedDescription)"
+        }
+        if let copyError = copyError {
+            return "import failed: \(copyError.localizedDescription)"
+        }
+        guard copiedBytes > 0 else {
+            // 0 字节几乎都是「云端还没下完」或「源文件是占位」，报出来比静默成功强。
+            try? fileManager.removeItem(at: destination)
+            return "import failed: the file copied as 0 bytes (still in iCloud?)"
+        }
+        log("imported \(destination.lastPathComponent)")
+        return "imported \(destination.lastPathComponent) (\(copiedBytes / 1024) KB)"
     }
 
     // MARK: - 自检主体
@@ -161,8 +237,13 @@ enum KaraokeProbe {
         mutating func add(_ line: String) { lines.append(line) }
     }
 
-    private static func perform() -> Report {
+    private static func perform(
+        progress: @escaping (Double?, String) -> Void,
+        isCancelled: @escaping () -> Bool
+    ) async -> Report {
         var result = Report()
+        progress(0, "starting")
+
         result.add("iOS \(UIDevice.current.systemVersion)  karaoke self-test")
         result.add("container: \(KaraokeModelStore.containerURL.path)")
 
@@ -176,7 +257,12 @@ enum KaraokeProbe {
         }
         result.add("")
 
+        // 热状态写进结果：跑不快、机身发烫时，这一行就是判据。
+        result.add(thermalLine())
+        result.add("")
+
         // 1. STFT 往返：不需要模型，先把 DSP 那层钉死。
+        progress(ProgressSpan.stft.start, "stft round-trip")
         appendSTFTReport(to: &result)
         result.add("")
 
@@ -191,13 +277,42 @@ enum KaraokeProbe {
 
         // 3. 模型：加载、预热、计时、试听文件分离。
         if #available(iOS 18.0, *) {
-            appendModelReport(to: &result, mix: mix)
+            await appendModelReport(
+                to: &result,
+                mix: mix,
+                progress: progress,
+                isCancelled: isCancelled
+            )
         } else {
             result.add("model: needs iOS 18 (this is \(UIDevice.current.systemVersion))")
         }
 
+        progress(1, "done")
         log(result.lines.joined(separator: " | "))
         return result
+    }
+
+    /// 热状态 / 低电量。`serious` 以上直接劝退：这时候再满载推理只会让机器更烫、
+    /// 结果也没有参考价值（降频之后的耗时不能代表稳态）。
+    private static func thermalLine() -> String {
+        let info = ProcessInfo.processInfo
+        let thermal: String
+        switch info.thermalState {
+        case .nominal: thermal = "nominal"
+        case .fair: thermal = "fair"
+        case .serious: thermal = "serious"
+        case .critical: thermal = "critical"
+        @unknown default: thermal = "unknown"
+        }
+        let lowPower = info.isLowPowerModeEnabled ? ", low power on" : ""
+        return "device: thermal \(thermal)\(lowPower)"
+    }
+
+    private static var isTooHot: Bool {
+        switch ProcessInfo.processInfo.thermalState {
+        case .serious, .critical: return true
+        default: return false
+        }
     }
 
     /// 分析 → 合成 → 与原信号比。误差应该落在 1e-4 以下（float32 的累积误差），
@@ -248,11 +363,13 @@ enum KaraokeProbe {
     /// 所以稳态耗时得明显低于这个 hop，留出余量给交叉淡化与调度抖动。
     private static let hopMS = 1500.0
 
-    /// 单个组合的止损线：第一窗计时一旦超过它就不再测第二窗。
-    /// 没有这道闸，一个跑在 CPU 上的慢组合会把整个自检拖到十几分钟。
-    private static let abortMS = 6000.0
+    /// 单个组合的止损线：**第一窗（含一次性编译）**一旦超过它就不再测后面的稳态窗。
+    ///
+    /// 闸门卡在第一窗而不是稳态窗，是因为慢的组合慢在编译与首次调度上：
+    /// 神经引擎没吃下整张图时，第一窗要几十秒，只对稳态计时会让整个自检拖到十几分钟。
+    private static let abortMS = 20000.0
 
-    /// 扫「模型 × 计算单元」两种组合的稳态耗时，取最快的那个去跑试听文件。
+    /// 扫「模型 × 计算单元」组合的稳态耗时，取最快的那个去跑试听文件。
     ///
     /// 为什么必须扫，而不是信 `computeUnits`：它只是倾向，不是承诺。模型里有神经引擎
     /// 不吃的算子时，Core ML 会悄悄把整张图留在 CPU 上 —— 加载照样成功、形状照样全对，
@@ -262,7 +379,12 @@ enum KaraokeProbe {
     /// 拿它跟别的组合比会把真正跑得快的那个排到最后。所以固定「编译一窗 + 两窗计时」，
     /// 只用后面的稳态值做比较。
     @available(iOS 18.0, *)
-    private static func appendModelReport(to result: inout Report, mix: URL?) {
+    private static func appendModelReport(
+        to result: inout Report,
+        mix: URL?,
+        progress: @escaping (Double?, String) -> Void,
+        isCancelled: @escaping () -> Bool
+    ) async {
         // 神经引擎专用的那个排前面：它才是为这颗芯片编的，先测最快能拿到答案。
         let order: [KaraokeModelStore.Kind] = [.ane, .light]
         let installed = order.filter { KaraokeModelStore.isInstalled($0) }
@@ -299,13 +421,32 @@ enum KaraokeProbe {
         result.add(String(format: "model: %.1f GB RAM, %ld installed, hop budget %.0f ms",
                           ram, installed.count, hopMS))
 
+        // 太烫时只测 CPU+神经引擎那一档，不再把 GPU 一起点起来 —— 满载推理在
+        // `serious` 状态下只会继续升温，而这时候的耗时本来也不能代表稳态。
+        let tooHot = isTooHot
+        if tooHot {
+            result.add("model: thermal \(thermalName()) — sweeping cpu+neuralEngine only")
+        }
+        let unitList: [MLComputeUnits] = tooHot ? [.cpuAndNeuralEngine] : [.cpuAndNeuralEngine, .all]
+
         var bestKind: KaraokeModelStore.Kind?
         var bestUnits = MLComputeUnits.cpuAndNeuralEngine
         var bestMS = Double.infinity
 
+        let combos = installed.count * unitList.count
+        var comboIndex = 0
+        let comboWidth = ProgressSpan.combos.length / Double(max(combos, 1))
+
         for kind in installed {
-            for units in [MLComputeUnits.cpuAndNeuralEngine, .all] {
+            for units in unitList {
+                if isCancelled() {
+                    result.add("model: cancelled after \(comboIndex) of \(combos) combination(s)")
+                    return
+                }
                 let label = "\(kind.rawValue) \(title(of: units))"
+                let comboStart = ProgressSpan.combos.start + comboWidth * Double(comboIndex)
+                progress(comboStart, "\(label): loading")
+
                 let model: KaraokeVocalModel
                 let loadStarted = CFAbsoluteTimeGetCurrent()
                 do {
@@ -313,26 +454,38 @@ enum KaraokeProbe {
                                                   computeUnits: units)
                 } catch {
                     result.add("\(label): load failed — \(error.localizedDescription)")
+                    comboIndex += 1
                     continue
                 }
-                result.add("\(label): loaded in \(Int((CFAbsoluteTimeGetCurrent() - loadStarted) * 1000)) ms")
+                let loadMS = (CFAbsoluteTimeGetCurrent() - loadStarted) * 1000
+                result.add("\(label): loaded in \(Int(loadMS)) ms")
                 result.add("  tensors \(model.declaredShapes)")
 
+                progress(comboStart + comboWidth * 0.35, "\(label): first window")
                 let compileStarted = CFAbsoluteTimeGetCurrent()
                 do {
                     try model.separate(left: left, right: right,
                                        vocalsLeft: outLeft, vocalsRight: outRight)
                 } catch {
                     result.add("  first window failed — \(error.localizedDescription)")
+                    comboIndex += 1
                     continue
                 }
                 let compileMS = (CFAbsoluteTimeGetCurrent() - compileStarted) * 1000
                 result.add(String(format: "  first window %.0f ms (one-time compile included)", compileMS))
 
+                if compileMS > abortMS {
+                    result.add(String(format: "  skipped: first window over the %.0f ms stop line", abortMS))
+                    comboIndex += 1
+                    continue
+                }
+
+                progress(comboStart + comboWidth * 0.6, "\(label): steady windows")
                 var total = 0.0
                 var windows = 0
                 var peak: Float = 0
                 while windows < 2 {
+                    if isCancelled() { break }
                     let started = CFAbsoluteTimeGetCurrent()
                     do {
                         try model.separate(left: left, right: right,
@@ -349,6 +502,7 @@ enum KaraokeProbe {
                     }
                     if ms > abortMS { break }
                 }
+                comboIndex += 1
                 guard windows > 0 else { continue }
 
                 let average = total / Double(windows)
@@ -377,15 +531,32 @@ enum KaraokeProbe {
         result.add("verdict: inside the hop — the look-ahead design is viable with this combination")
 
         guard let mix = mix else { return }
+        if isCancelled() { return }
         do {
             // 重新加载胜出的那个组合：扫一遍时前后换过好几个模型，留着不如重来。
+            progress(ProgressSpan.file.start, "file: reloading \(kind.rawValue)")
             let model = try KaraokeVocalModel(url: KaraokeModelStore.modelURL(for: kind),
                                               computeUnits: bestUnits)
             result.add("file: separating with \(kind.rawValue) \(title(of: bestUnits))")
             try model.warmUp()
-            result.lines.append(contentsOf: try separateMixFile(url: mix, model: model))
+            result.lines.append(contentsOf: try separateMixFile(
+                url: mix,
+                model: model,
+                progress: progress,
+                isCancelled: isCancelled
+            ))
         } catch {
             result.add("file: failed — \(error.localizedDescription)")
+        }
+    }
+
+    private static func thermalName() -> String {
+        switch ProcessInfo.processInfo.thermalState {
+        case .nominal: return "nominal"
+        case .fair: return "fair"
+        case .serious: return "serious"
+        case .critical: return "critical"
+        @unknown default: return "unknown"
         }
     }
 
@@ -396,6 +567,94 @@ enum KaraokeProbe {
         case .all: return "all"
         case .cpuAndGPU: return "cpu+gpu"
         case .cpuOnly: return "cpuOnly"
+        @unknown default: return "unknown"
+        }
+    }
+
+    // MARK: - 算子落在哪个设备上
+
+    /// 单独一个入口：查每个算子被安排在哪个设备上。不并进自检的计时扫描 ——
+    /// `MLComputePlan` 要为每份模型重新编译一次，塞进扫描会让本来就要几分钟的自检再翻一倍。
+    ///
+    /// 为什么值得单独查：`computeUnits` 只是**倾向**，不是承诺。模型里只要有一个算子
+    /// 神经引擎不吃，Core ML 会把那一整段留在 CPU 上，而加载照样成功、形状照样全对 ——
+    /// 除了耗时变长，没有任何错误可看。这里的输出就是「到底接没接上」的直接证据。
+    ///
+    /// `.cpuAndNeuralEngine` 按定义**不包含 GPU**：想用 GPU 必须选 `.all` 或 `.cpuAndGPU`。
+    /// 所以「GPU 没接上」在这条配置下是预期行为，不是缺陷 —— 三档都查一遍才能看出差别。
+    static func checkComputeUnits() async -> [String] {
+        if #available(iOS 18.0, *) {
+            return await computeUnitsReport()
+        }
+        return ["plan: needs iOS 18 (this is \(UIDevice.current.systemVersion))"]
+    }
+
+    @available(iOS 18.0, *)
+    private static func computeUnitsReport() async -> [String] {
+        var lines: [String] = []
+        let installed = KaraokeModelStore.Kind.allCases.filter { KaraokeModelStore.isInstalled($0) }
+        guard !installed.isEmpty else {
+            return ["plan: nothing installed — download a model first"]
+        }
+
+        for kind in installed {
+            lines.append("\(kind.rawValue):")
+            for units in [MLComputeUnits.cpuAndNeuralEngine, .all] {
+                lines.append("  \(title(of: units)):")
+                lines.append(contentsOf: await computePlanLines(kind: kind, units: units))
+            }
+        }
+        log(lines.joined(separator: " | "))
+        return lines
+    }
+
+    @available(iOS 18.0, *)
+    private static func computePlanLines(
+        kind: KaraokeModelStore.Kind,
+        units: MLComputeUnits
+    ) async -> [String] {
+        let configuration = MLModelConfiguration()
+        configuration.computeUnits = units
+        let url = KaraokeModelStore.modelURL(for: kind)
+
+        do {
+            let plan = try await MLComputePlan.load(contentsOf: url, configuration: configuration)
+            guard case let .program(program) = plan.modelStructure else {
+                return ["    not an ML Program — no per-operation plan"]
+            }
+            guard let main = program.functions["main"] else {
+                return ["    no main function"]
+            }
+
+            var counts: [String: Int] = [:]
+            var total = 0
+            for operation in main.block.operations {
+                total += 1
+                guard let usage = plan.deviceUsage(for: operation) else {
+                    counts["unknown", default: 0] += 1
+                    continue
+                }
+                counts[deviceName(usage.preferred), default: 0] += 1
+            }
+            guard total > 0 else {
+                return ["    no operations"]
+            }
+            let parts = counts
+                .sorted { $0.value > $1.value }
+                .map { "\($0.key) \($0.value)" }
+                .joined(separator: ", ")
+            return ["    \(total) op(s) — \(parts)"]
+        } catch {
+            return ["    unavailable — \(error.localizedDescription)"]
+        }
+    }
+
+    @available(iOS 18.0, *)
+    private static func deviceName(_ device: MLComputeDevice) -> String {
+        switch device {
+        case .cpu: return "cpu"
+        case .gpu: return "gpu"
+        case .neuralEngine: return "neuralEngine"
         @unknown default: return "unknown"
         }
     }
@@ -491,7 +750,12 @@ enum KaraokeProbe {
     /// 伴奏不是模型算出来的，而是「原混音减人声」：这样两者相加恒等于原信号，
     /// 不会有模型之间的相位残差，听起来也不会出现只消失了一半的乐器。
     @available(iOS 18.0, *)
-    private static func separateMixFile(url: URL, model: KaraokeVocalModel) throws -> [String] {
+    private static func separateMixFile(
+        url: URL,
+        model: KaraokeVocalModel,
+        progress: @escaping (Double?, String) -> Void,
+        isCancelled: @escaping () -> Bool
+    ) throws -> [String] {
         var lines: [String] = []
         let (mixLeft, mixRight, note) = try readStereo44k(url)
         let count = mixLeft.count
@@ -520,10 +784,15 @@ enum KaraokeProbe {
             outRight.deallocate()
         }
 
+        let totalWindows = (count + fileHop - 1) / fileHop
         let started = CFAbsoluteTimeGetCurrent()
         var processed = 0
         var start = 0
         while start < count {
+            if isCancelled() {
+                lines.append("file: cancelled after \(processed) window(s)")
+                return lines
+            }
             let available = min(window, count - start)
             for i in 0..<available {
                 windowLeft[i] = mixLeft[start + i]
@@ -548,6 +817,11 @@ enum KaraokeProbe {
             }
             processed += 1
             start += fileHop
+            let done = Double(processed) / Double(max(totalWindows, 1))
+            progress(
+                ProgressSpan.file.start + ProgressSpan.file.length * min(done, 0.95),
+                String(format: "file: window %ld/%ld", processed, totalWindows)
+            )
         }
         let elapsed = CFAbsoluteTimeGetCurrent() - started
 
@@ -559,6 +833,7 @@ enum KaraokeProbe {
             vocalsRight[i] = accRight[i] / divisor
         }
 
+        progress(ProgressSpan.file.start + ProgressSpan.file.length * 0.96, "file: writing vocals.wav")
         try writeStereo(vocalsLeft, vocalsRight, to: vocalsURL)
         var backingLeft = [Float](repeating: 0, count: count)
         var backingRight = [Float](repeating: 0, count: count)
@@ -566,6 +841,7 @@ enum KaraokeProbe {
             backingLeft[i] = mixLeft[i] - vocalsLeft[i]
             backingRight[i] = mixRight[i] - vocalsRight[i]
         }
+        progress(ProgressSpan.file.start + ProgressSpan.file.length * 0.98, "file: writing backing.wav")
         try writeStereo(backingLeft, backingRight, to: backingURL)
 
         let audioSeconds = Double(count) / Double(KaraokeFormat.sampleRate)

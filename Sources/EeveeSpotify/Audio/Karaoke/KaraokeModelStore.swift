@@ -1,4 +1,3 @@
-import CryptoKit
 import Foundation
 
 /// 卡拉OK的人声模型：下载、校验、落盘。
@@ -31,28 +30,8 @@ enum KaraokeModelStore {
         let sha256: String
     }
 
-    enum StoreError: LocalizedError {
-        case badStatus(Int, String)
-        case sizeMismatch(String, Int, Int)
-        case digestMismatch(String)
-        case incomplete([String])
-
-        var errorDescription: String? {
-            switch self {
-            case .badStatus(let code, let path):
-                return "HTTP \(code) on \(path)"
-            case .sizeMismatch(let path, let want, let got):
-                return "\(path): expected \(want) bytes, got \(got)"
-            case .digestMismatch(let path):
-                return "\(path): SHA-256 mismatch"
-            case .incomplete(let missing):
-                return "missing: " + missing.joined(separator: ", ")
-            }
-        }
-    }
-
     /// 仓库里模型文件夹的原始前缀。文件路径与下面两张表里的相对路径拼起来就是完整地址。
-    private static let repoRoot = "https://huggingface.co/My-Name-Is-Jeff/vitrine-sing/resolve/main/"
+    static let remoteRoot = "https://huggingface.co/My-Name-Is-Jeff/vitrine-sing/resolve/main/"
 
     /// 顺序有意为之：小文件先下，校验失败能最快暴露问题，重量级的 `weights/weight.bin` 放最后。
     static let lightFiles: [File] = [
@@ -101,6 +80,26 @@ enum KaraokeModelStore {
         containerURL.appendingPathComponent(kind.rawValue, isDirectory: true)
     }
 
+    /// 下载期间的暂存目录。全部文件校验通过后才整体搬进 `modelURL(for:)`。
+    static func stagingURL(for kind: Kind) -> URL {
+        containerURL.appendingPathComponent(".staging-\(kind.rawValue)", isDirectory: true)
+    }
+
+    /// 断点续传数据的落盘位置：一个文件一份，按相对路径摊平命名。
+    ///
+    /// 用文件而不是内存字典：后台会话可能在 App 被系统回收之后才回调，那会儿进程里
+    /// 什么都不剩了，续传数据只能从盘上找回来。
+    static func resumeURL(for kind: Kind, file: File) -> URL {
+        let flattened = file.relativePath.replacingOccurrences(of: "/", with: "-")
+        return containerURL.appendingPathComponent(".resume-\(kind.rawValue)-\(flattened)")
+    }
+
+    static func clearResumeData(of kind: Kind) {
+        for file in files(of: kind) {
+            try? FileManager.default.removeItem(at: resumeURL(for: kind, file: file))
+        }
+    }
+
     /// 已落盘且大小全对的文件。大小对不等于内容对 —— 内容在下载时按 SHA-256 验过一次，
     /// 之后每次启动只比大小，省掉 209 MB 的哈希。
     static func missingFiles(of kind: Kind) -> [String] {
@@ -130,49 +129,12 @@ enum KaraokeModelStore {
 
     /// 逐个下载并校验，全部通过后整体搬进正式目录。
     ///
-    /// 不落断点续传：单个文件最大 209 MB，重下比维护续传状态简单，失败时也不会留下
-    /// 「看起来有一半」的模型目录骗过 `isInstalled`。`progress` 在串行队列上回调，
-    /// 收到的第一个参数是 0…1 的整体进度。
+    /// 实现搬到了 `KaraokeDownloader`：后台会话 + 断点续传 + 字节级进度。
+    /// 这里保留同名的入口，调用方不用关心下载是怎么做的。
     static func download(
         _ kind: Kind,
         progress: @escaping (Double, String) -> Void
     ) async throws {
-        let fm = FileManager.default
-        let staging = containerURL.appendingPathComponent(".staging-\(kind.rawValue)", isDirectory: true)
-        try? fm.removeItem(at: staging)
-        try fm.createDirectory(at: staging, withIntermediateDirectories: true)
-
-        let list = files(of: kind)
-        let total = Double(list.reduce(0) { $0 + $1.bytes })
-        var done = 0.0
-
-        for file in list {
-            let url = URL(string: repoRoot + kind.rawValue + "/" + file.relativePath)!
-            let (data, response) = try await URLSession.shared.data(from: url)
-            if let http = response as? HTTPURLResponse, http.statusCode != 200 {
-                throw StoreError.badStatus(http.statusCode, file.relativePath)
-            }
-            guard data.count == file.bytes else {
-                throw StoreError.sizeMismatch(file.relativePath, file.bytes, data.count)
-            }
-            let digest = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
-            guard digest == file.sha256 else {
-                throw StoreError.digestMismatch(file.relativePath)
-            }
-            let destination = staging.appendingPathComponent(file.relativePath)
-            try fm.createDirectory(
-                at: destination.deletingLastPathComponent(),
-                withIntermediateDirectories: true
-            )
-            try data.write(to: destination, options: .atomic)
-            done += Double(file.bytes)
-            progress(done / total, file.relativePath)
-        }
-
-        let root = modelURL(for: kind)
-        try? fm.removeItem(at: root)
-        try fm.createDirectory(at: containerURL, withIntermediateDirectories: true)
-        try fm.moveItem(at: staging, to: root)
-        progress(1, "done")
+        try await KaraokeDownloader.shared.download(kind, progress: progress)
     }
 }
