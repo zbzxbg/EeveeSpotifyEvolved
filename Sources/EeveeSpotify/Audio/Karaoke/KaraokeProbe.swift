@@ -24,13 +24,40 @@ enum KaraokeProbe {
         return documents.appendingPathComponent("EeveeKaraoke", isDirectory: true)
     }
 
-    /// 目录里第一个 `mix.*`。格式不在这里挑：转格式在读入那一步做（见 `readStereo44k`），
-    /// 否则「手上只有一首 m4a」就卡住了 —— 而这首歌是不是 44.1 kHz 立体声，本来也不该由用户操心。
+    /// 目录里拿来分离的那个文件。
+    ///
+    /// 规则刻意宽松：**任何**音频文件都算，只有 `vocals.*` / `backing.*` 这两类本工具自己的
+    /// 产物被排除在外 —— 否则第二次运行会把上一轮的结果当输入，越跑越像噪声。
+    /// 显式叫 `mix.*` 的优先，其余按名字排序取第一个；选中了哪个会写进自检结果里，
+    /// 不用猜。
+    ///
+    /// 格式不在这里挑：转格式在读入那一步做（见 `readStereo44k`），否则「手上只有一首 m4a」
+    /// 就卡住了 —— 而这首歌是不是 44.1 kHz 立体声，本来也不该由用户操心。
     static var mixURL: URL? {
         let names = (try? FileManager.default.contentsOfDirectory(atPath: workingDirectory.path)) ?? []
-        guard let name = names.filter({ $0.hasPrefix("mix.") }).sorted().first else { return nil }
+        let candidates = names.filter { name in
+            guard !name.hasPrefix(".") else { return false }
+            let path = name as NSString
+            guard audioExtensions.contains(path.pathExtension.lowercased()) else { return false }
+            return !outputStems.contains(path.deletingPathExtension)
+        }
+        let ordered = candidates.sorted { left, right in
+            let leftIsMix = left.hasPrefix("mix.")
+            let rightIsMix = right.hasPrefix("mix.")
+            if leftIsMix != rightIsMix { return leftIsMix }
+            return left < right
+        }
+        guard let name = ordered.first else { return nil }
         return workingDirectory.appendingPathComponent(name)
     }
+
+    /// 能被 `AVAudioFile` 直接打开的容器。列表只用来挑文件，真伪由打开成功与否决定。
+    private static let audioExtensions: Set<String> = [
+        "wav", "m4a", "mp3", "aac", "caf", "aiff", "aif", "mp4",
+    ]
+
+    /// 本工具写出来的两个文件，不能当输入。
+    private static let outputStems: Set<String> = ["vocals", "backing"]
 
     static var vocalsURL: URL { workingDirectory.appendingPathComponent("vocals.wav") }
     static var backingURL: URL { workingDirectory.appendingPathComponent("backing.wav") }
@@ -92,11 +119,13 @@ enum KaraokeProbe {
         }
     }
 
-    /// 把一个外部音频文件复制成 `mix.<ext>`，覆盖已有的同名前缀文件。
+    /// 把一个外部音频文件复制成 `mix.<ext>`。
     ///
     /// 为什么需要这一步：宿主是 Spotify.app，它的 Info.plist 没开文件共享，所以「文件」App
-    /// 里根本看不到这个沙盒的 `Documents` —— 唯一能把文件送进来的路，是 App 自己弹系统
-    /// 文件选择器（设置页那颗「导入」），再由这里落盘。
+    /// 里根本看不到这个沙盒的 `Documents` —— 走界面时，App 自己弹的系统文件选择器是唯一入口。
+    ///
+    /// 只清掉同名前缀的 `mix.*`，目录里别的音频文件一律不动：那些是直接从外面拷进来的，
+    /// 删了就是删用户的东西。
     static func importMix(from url: URL) -> String {
         let extensionName = url.pathExtension
         guard !extensionName.isEmpty else {
@@ -109,8 +138,9 @@ enum KaraokeProbe {
         do {
             let fileManager = FileManager.default
             try fileManager.createDirectory(at: workingDirectory, withIntermediateDirectories: true)
-            if let existing = mixURL {
-                try fileManager.removeItem(at: existing)
+            let existing = (try? fileManager.contentsOfDirectory(atPath: workingDirectory.path)) ?? []
+            for name in existing where name.hasPrefix("mix.") {
+                try? fileManager.removeItem(at: workingDirectory.appendingPathComponent(name))
             }
             let destination = workingDirectory.appendingPathComponent("mix." + extensionName)
             try fileManager.copyItem(at: url, to: destination)
