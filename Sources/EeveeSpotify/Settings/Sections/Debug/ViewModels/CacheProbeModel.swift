@@ -65,8 +65,6 @@ final class CacheProbeModel: ObservableObject {
         // 缓存映射与密钥观察看到的是两套标识：这个数字非零、却仍然解不开，
         // 说明密钥确实抓到了，问题在解密假设而不是密钥来源。
         if let owners = details["key_owners"] { lines.append("持有密钥的资源：\(owners)") }
-        // 分块拼接：流式缓存的实际形态。0 表示一块都没解出容器。
-        if let pieces = details["chunk_pieces"] { lines.append("分块总数：\(pieces)") }
         if let failure = details["envelope_failure"] as? String {
             lines.append("容器解不开：\(failure)")
         }
