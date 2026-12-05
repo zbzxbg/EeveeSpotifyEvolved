@@ -28,9 +28,11 @@ struct AppleMusicInterludeMotionProfile: Hashable, Sendable {
     )
 
     let dotCount: Int
-    let dotLength: CGFloat
-    let dotMargin: CGFloat
-    let viewHeight: CGFloat
+    /// 点径、间距与行高：这三项会按正文字号缩（见 `scaledDots(toFontSize:)`）。
+    /// 三者一起缩才保持与标定档相同的比例，只缩点径会让行里空出一大块。
+    var dotLength: CGFloat
+    var dotMargin: CGFloat
+    var viewHeight: CGFloat
     let fillLeadInDuration: TimeInterval
     let fillAnimationDuration: TimeInterval
     let fillStagger: TimeInterval
@@ -49,6 +51,32 @@ struct AppleMusicInterludeMotionProfile: Hashable, Sendable {
     var contentWidth: CGFloat {
         CGFloat(dotCount) * dotLength
             + CGFloat(max(dotCount - 1, 0)) * dotMargin
+    }
+
+    /// 这套点阵是按 36pt 正文标定的（Apple Music 全屏页那一档）。
+    static let referenceFontSize: CGFloat = 36
+
+    /// 按正文字号缩放点阵的**尺寸**（点径 / 间距 / 行高），时间参数不动。
+    ///
+    /// 这套数值是按 36pt 正文标定的。点径与行高都是绝对值：同一个 12pt 的点配 36pt
+    /// 正文只占三分之一，配 22pt 正文就要占一半还多 —— 看着比 Apple Music 大一圈，
+    /// 放大到呼吸峰值时更明显。所以按 `正文字号 / referenceFontSize` 缩一档，
+    /// 并且**只缩不放**：字号比标定值大时仍用原尺寸，免得把点放大到把行撑开。
+    func scaledDots(toFontSize fontSize: CGFloat) -> AppleMusicInterludeMotionProfile {
+        guard fontSize > 0 else { return self }
+        let raw = fontSize / Self.referenceFontSize
+        let factor = min(max(raw, 0.55), 1)
+        guard factor < 1 else { return self }
+        var scaled = self
+        scaled.dotLength = Self.halfPoint(dotLength * factor)
+        scaled.dotMargin = Self.halfPoint(dotMargin * factor)
+        scaled.viewHeight = Self.halfPoint(viewHeight * factor)
+        return scaled
+    }
+
+    /// 取到 0.5pt 的整数倍：2x / 3x 屏上都不落在半像素。
+    private static func halfPoint(_ value: CGFloat) -> CGFloat {
+        (value * 2).rounded() / 2
     }
 
     /// 整排放大到峰值时，向左右**越出内容框**的最大距离。

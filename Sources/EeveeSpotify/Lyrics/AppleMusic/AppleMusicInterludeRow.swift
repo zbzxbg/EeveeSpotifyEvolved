@@ -32,10 +32,19 @@ struct AppleMusicInterludeRow: View {
     /// 点阵颜色：跟歌词同一个主色（Apple Music 那边是白色，本项目跟着主题色走）。
     let primaryColor: Color
 
+    /// 当前正文字号（`typography.primaryFontSize`，已含用户字号倍率）。
+    let fontSize: CGFloat
+
     /// 「减弱动态效果」：不呼吸、不冲峰，只按阶段点亮（`presentation` 里有对应的一档）。
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private static var profile: AppleMusicInterludeMotionProfile { .iOS26_6 }
+    /// 点径跟着正文走：这一页的字号从 20（预览）到 24（横屏）不等，而点径是绝对值 ——
+    /// 同一个 12pt 的点在 22pt 正文旁边会比 Apple Music 那档（36pt 正文）明显大一圈。
+    private var profile: AppleMusicInterludeMotionProfile {
+        Self.baseProfile.scaledDots(toFontSize: fontSize)
+    }
+
+    private static var baseProfile: AppleMusicInterludeMotionProfile { .iOS26_6 }
 
     /// 点阵此刻是否归这一行。
     ///
@@ -54,18 +63,18 @@ struct AppleMusicInterludeRow: View {
                         playbackTime: playbackTime,
                         interlude: interlude,
                         reducesMotion: reduceMotion,
-                        profile: Self.profile
+                        profile: profile
                     )
                 )
             } else {
-                // 驻留（resident）行：不显示时也占着 40pt，见上面 `isVisible` 的说明。
+                // 驻留（resident）行：不显示时也占着同样的高度，见上面 `isVisible` 的说明。
                 Color.clear
             }
         }
         .frame(
             maxWidth: .infinity,
-            minHeight: Self.profile.viewHeight,
-            maxHeight: Self.profile.viewHeight,
+            minHeight: profile.viewHeight,
+            maxHeight: profile.viewHeight,
             alignment: .leading
         )
         // 它表达的是"这里有一段没人唱"，不是可读、可点的一行 —— 别让读屏把它念出来。
@@ -84,27 +93,27 @@ struct AppleMusicInterludeRow: View {
     private func dots(
         presentation: AppleMusicInterludeDotsPresentation
     ) -> some View {
-        let bleed = Self.profile.horizontalBleed
-        return HStack(spacing: Self.profile.dotMargin) {
+        let bleed = profile.horizontalBleed
+        return HStack(spacing: profile.dotMargin) {
             ForEach(presentation.dotOpacities.indices, id: \.self) { index in
                 Circle()
                     .fill(primaryColor.opacity(presentation.dotOpacities[index]))
                     .frame(
-                        width: Self.profile.dotLength,
-                        height: Self.profile.dotLength
+                        width: profile.dotLength,
+                        height: profile.dotLength
                     )
                     .scaleEffect(
                         presentation.scale,
                         anchor: UnitPoint(
-                            x: Self.profile.dotAnchorX(at: index),
+                            x: profile.dotAnchorX(at: index),
                             y: 0.5
                         )
                     )
             }
         }
         .frame(
-            width: Self.profile.contentWidth,
-            height: Self.profile.viewHeight,
+            width: profile.contentWidth,
+            height: profile.viewHeight,
             alignment: .leading
         )
         .padding(.leading, bleed.left)

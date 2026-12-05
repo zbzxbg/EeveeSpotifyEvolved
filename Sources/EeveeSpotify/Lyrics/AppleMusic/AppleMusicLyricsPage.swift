@@ -295,7 +295,7 @@ struct AppleMusicLyricsPage: View {
     ///
     /// 15s 取自 Musixmatch 对间奏标记（`♪`）的规则：连续 15 秒以上没有可同步的歌词
     /// 才算一段间奏。MeloX 默认的 4.0s 会把"两句之间换一口气"也当成间奏 —— 每一处都
-    /// 多出一条 40pt 的驻留行（`AppleMusicInterludeRow`），看起来像歌词凭空多出空行。
+    /// 多出一条驻留行（`AppleMusicInterludeRow`），看起来像歌词凭空多出空行。
     ///
     /// ⚠️ 先写死、暂时不做开关：这是口味，得先在真机上把"只在真间奏处画"与
     /// "短间隙也画"各听一遍。在那之前露一个开关，只是多一个排查型开关的处置
@@ -351,7 +351,7 @@ struct AppleMusicLyricsPage: View {
         // 诊断行：真机上要能一眼看出"这一首判出来几段间奏"。
         // ⚠️ 只在**重推**时打（换歌那一次），不是每帧 —— 不然日志会被刷爆。
         //
-        // **每段多长也带上** —— 那 17 条各占 40pt 的驻留行（`AppleMusicInterludeRow`）会造成
+        // **每段多长也带上** —— 那 17 条各占一行高的驻留行（`AppleMusicInterludeRow`）会造成
         // 「歌词有额外换行」。下一份日志直接看这串数就能定阈值（现在 15s）。
         let gaps = detected.map { String(format: "%.1f", $0.gapDuration) }.joined(separator: ",")
         writeDebugLog(
@@ -966,7 +966,7 @@ struct AppleMusicLyricsPage: View {
     //
     // 这一行没有对应间奏时**一个视图都不产出**（`EmptyView`），所以
     // 上面那个 `VStack` 里只剩歌词行本身，布局与"没有这个功能"时完全一致；
-    // 有间奏时那条 40pt 的驻留行才出现（点阵不亮的时候它占位但不画东西）。
+    // 有间奏时那条驻留行才出现（点阵不亮的时候它占位但不画东西）。
     //
     // ⚠️ `position` 是从 body 里传下来的**整页唯一那一份**，不要在这里重算
     // （见 `interludePosition` 的说明）。
@@ -980,7 +980,9 @@ struct AppleMusicLyricsPage: View {
                 interlude: interlude,
                 position: position,
                 playbackTime: playbackTime,
-                primaryColor: primaryColor
+                primaryColor: primaryColor,
+                // 点径按正文字号缩：这一页的字号随档位/用户设置变，点径不能写死。
+                fontSize: typography.primaryFontSize
             )
         }
     }

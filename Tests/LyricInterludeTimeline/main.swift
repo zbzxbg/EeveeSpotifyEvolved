@@ -447,6 +447,40 @@ require(
     "the reserved bleed stays within one dot's peak diameter"
 )
 
+// 点径按正文字号缩（只缩不放）：页面字号从预览的 20 到横屏的 24，都远小于标定的 36，
+// 所以点必须变小；字号已经超过标定值时保持原尺寸，不许把行撑开。
+let reference = AppleMusicInterludeMotionProfile.referenceFontSize
+let atPlayerSize = profile.scaledDots(toFontSize: 22)
+require(
+    atPlayerSize.dotLength < profile.dotLength,
+    "a 22pt page gets smaller dots than the 36pt reference"
+)
+require(
+    atPlayerSize.contentWidth < profile.contentWidth,
+    "the dot row shrinks with the page's text"
+)
+require(
+    atPlayerSize.viewHeight < profile.viewHeight,
+    "the resident row shrinks too, so it does not leave a hole"
+)
+require(
+    atPlayerSize.viewHeight >= atPlayerSize.dotLength * max(profile.cuePeakScale, profile.breathUpperScale),
+    "the row is still tall enough for the dots at their peak"
+)
+require(
+    profile.scaledDots(toFontSize: reference).dotLength == profile.dotLength,
+    "at the reference size the dots are unchanged"
+)
+require(
+    profile.scaledDots(toFontSize: reference * 2).dotLength == profile.dotLength,
+    "a larger page never inflates the dots"
+)
+let shrunkBleed = atPlayerSize.horizontalBleed
+require(
+    shrunkBleed.left < bleed.left && shrunkBleed.right < bleed.right,
+    "smaller dots need less reserved bleed"
+)
+
 requireClose(motion.cueOutTime, 36 - 1.8, "cue-out leads the next lyric by 1.8s")
 requireClose(
     motion.visualEndTime,
