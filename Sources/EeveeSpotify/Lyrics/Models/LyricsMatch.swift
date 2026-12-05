@@ -68,6 +68,145 @@ enum LyricsMatch {
         wanted.contains { titlesMatch(candidate, $0) }
     }
 
+    /// 标题里的**版本描述词**：括号段与 `- …` 尾巴，按"会不会改变唱的是什么"筛过。
+    ///
+    /// 为什么需要它：`baseTitle` 把括号段整个丢掉 ⇒ `Song (Instrumental)` 与 `Song`
+    /// 归一化成同一个名字。而这两条的词**根本不同**（一条压根没有词）——只比主名就等于
+    /// 允许"拿人声版的词去回答纯音乐版"。同理 `(Live)`、`(Karaoke)`、`(sped up)`。
+    ///
+    /// 与"整段相等"的做法不同：这里只认**会换掉这个录音**的那批词
+    /// （`performanceWords`）。`(from "Some Movie")`、`(Deluxe Edition)`、
+    /// `(2020 Remaster)` 这类**只描述发行**的段落在两条上各写各的是常态，
+    /// 拿它们做否决只会让带副标题的歌一条词都取不到。
+    static func performanceTokens(_ title: String?) -> Set<String> {
+        guard let title, !title.isEmpty else { return [] }
+        var tokens = Set<String>()
+        for segment in versionSegments(title) {
+            let segmentWords = words(segment)
+            guard let first = segmentWords.first else { continue }
+            // 合作者署名不是版本差异：那一栏由 `sameArtist` / 标题主名各自管。
+            if ["feat", "featuring", "ft"].contains(first) { continue }
+            tokens.formUnion(segmentWords.filter(performanceWords.contains))
+        }
+        return tokens
+    }
+
+    /// 候选标题与目标标题是否指**同一个录音** —— 主名相同，且版本描述词一致。
+    ///
+    /// 这是"要不要采用这条候选"的判据；`titlesMatch` 只比括号段，这一条比的是
+    /// **录音身份**，所以它还认 `- …` 尾巴（`Song - Remastered 2011` 与 `Song`
+    /// 是同一个录音）。两者分开是因为 `titlesMatch` 还有四个源在用，
+    /// 动它等于同时改那四个源的命中率。
+    static func sameRecording(_ candidate: String?, _ wanted: String?) -> Bool {
+        let candidateBase = recordingBase(candidate)
+        let wantedBase = recordingBase(wanted)
+
+        guard !candidateBase.isEmpty, candidateBase == wantedBase else { return false }
+
+        return performanceTokens(candidate) == performanceTokens(wanted)
+    }
+
+    /// 录音身份的主名：`baseTitle` 剥掉括号段之后，再把 `- …` 尾巴里**不是描述词**的
+    /// 部分算进来。
+    ///
+    /// 尾巴为什么不能整段丢掉：`Song - Part 1` 与 `Song - Part 2` 是两首，
+    /// 丢掉尾巴两者都归一成 `song`。反过来，`Song - Remastered 2011` 与 `Song`
+    /// 是同一份词 —— 纯包装词（见 `packagingWords`）与纯数字不进主名，
+    /// 否则带重制后缀的那条永远配不上。
+    private static func recordingBase(_ text: String?) -> String {
+        guard let text, !text.isEmpty else { return "" }
+
+        var head = text
+        var tail = ""
+        if let range = head.range(of: " - ") {
+            tail = String(head[range.upperBound...])
+            head = String(head[head.startIndex..<range.lowerBound])
+        }
+
+        var parts = [key(baseTitle(head))]
+
+        let tailWords = words(tail)
+        // 纯包装词（重制 / 审核版 / 声道）不进主名：带这些后缀的条目与不带的是同一份词。
+        let kept = tailWords.filter { !performanceWords.contains($0) && !packagingWords.contains($0) }
+        // 数字只有在**旁边还有实词**时才算数：`Song - Part 1` / `- Part 2` 是两首，
+        // 而 `Song - Remastered 2011` 里的 `2011` 只是年份（上面的过滤已经清掉了实词）。
+        let substantive = kept.contains(where: { !$0.allSatisfy { $0.isNumber } })
+            ? kept
+            : kept.filter { !$0.allSatisfy { $0.isNumber } }
+
+        if !substantive.isEmpty {
+            parts.append(substantive.joined())
+        }
+
+        return parts.filter { !$0.isEmpty }.joined()
+    }
+
+    /// 会**换掉这个录音**的描述词：纯音乐 / 伴奏 / 现场 / 弹唱 / 翻唱 / 变速 …
+    ///
+    /// 只收单词（多词短语拆成词后逐个判断，`sped up` 靠 `sped`、`slowed + reverb`
+    /// 靠 `slowed` 命中）。CJK 的那几个是整段一个词，原样列。
+    private static let performanceWords: Set<String> = [
+        "instrumental", "inst", "karaoke", "offvocal", "backing",
+        "live", "acoustic", "unplugged", "demo", "remix", "remixed", "cover",
+        "nightcore", "sped", "slowed", "reverb", "8d", "orchestral", "piano",
+        "acappella", "vocal", "vocals", "duet", "reprise",
+        "纯音乐", "伴奏", "カラオケ", "ライブ", "インスト"
+    ]
+
+    /// 只描述**发行**的词：重制、审核版、声道、厂牌。带这些后缀的条目与不带的是同一份词。
+    private static let packagingWords: Set<String> = [
+        "remaster", "remastered", "remastering", "remasters",
+        "explicit", "clean", "dirty", "mono", "stereo",
+        "deluxe", "edition", "version", "anniversary", "expanded"
+    ]
+
+    /// 一段文字拆成词：小写 + 去掉标点/符号后按空白与标点切。
+    ///
+    /// 与 `key` 的区别：那个把词直接粘起来（用来判"是不是同一个名字"），
+    /// 这个**保留词边界**（用来判"这一段里有哪些词"）。
+    private static func words(_ text: String) -> [String] {
+        var dropped = CharacterSet.whitespacesAndNewlines
+        dropped.formUnion(.punctuationCharacters)
+        dropped.formUnion(.symbols)
+        return text.lowercased()
+            .components(separatedBy: dropped)
+            .filter { !$0.isEmpty }
+    }
+
+    /// 括号段与 `- …` 尾巴的原文（成对括号，嵌套整体跳过，落单的右括号当普通字符）。
+    ///
+    /// 与 `baseTitle` 是同一套扫描，取的是**被丢掉的那部分**。
+    private static func versionSegments(_ text: String) -> [String] {
+        var segments: [String] = []
+        var current = ""
+        var depth = 0
+        for character in text {
+            switch character {
+            case "(", "（", "[", "【", "〔", "｛", "{":
+                depth += 1
+                if depth == 1 { current = "" } else { current.append(character) }
+            case ")", "）", "]", "】", "〕", "｝", "}":
+                if depth > 0 {
+                    depth -= 1
+                    if depth == 0 {
+                        segments.append(current)
+                        current = ""
+                    } else {
+                        current.append(character)
+                    }
+                }
+            default:
+                if depth > 0 { current.append(character) }
+            }
+        }
+        // 与 `baseTitle` 不同：`baseTitle` 不认 `- …` 尾巴，`strippedTrackTitle` 认。
+        // 描述词两边都要看，所以这里也取。
+        if let range = text.range(of: " - ") {
+            segments.append(String(text[range.upperBound...]))
+        }
+        return segments
+    }
+
     /// 两个时长的差值（毫秒）。任一未知 ⇒ nil（调用方按"不参与排序"处理）。
     static func lengthGap(_ candidateMs: Int?, _ trackMs: Int?) -> Int? {
         guard let candidateMs, candidateMs > 0, let trackMs, trackMs > 0 else { return nil }

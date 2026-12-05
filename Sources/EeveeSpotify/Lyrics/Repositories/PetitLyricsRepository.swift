@@ -49,12 +49,31 @@ class PetitLyricsRepository: LyricsRepository {
     }
     
     
-    private func searchSong(_ title: String, artist: String) throws -> PetitSong {
+    /// 回包这条是不是我们要的那首。
+    ///
+    /// Petit 的服务端搜索比较严（标题与歌手是 AND），但它的答案以前是**原样采用**的。
+    /// 现在歌名必须同录音（版本描述词算身份），否则按未命中处理。
+    ///
+    /// **歌手不当门**：服务端已经按 `key_artist` 筛过；而 `sameArtist` 是"去掉标点后
+    /// 互相包含"，跨文字的同一个人（`周杰伦` / `Jay Chou`）会被判成不同。
+    private func songMatchesQuery(_ song: PetitSong, query: LyricsSearchQuery) -> Bool {
+        LyricsMatch.sameRecording(song.title, query.title)
+    }
+
+    private func searchSong(_ query: LyricsSearchQuery) throws -> PetitSong {
         let response = try perform(
-            ["key_title": title, "key_artist": artist, "max_count": 1]
+            ["key_title": query.title, "key_artist": query.primaryArtist, "max_count": 1]
         )
         
         guard let song = response.songs.first else {
+            throw LyricsError.noSuchSong
+        }
+
+        guard songMatchesQuery(song, query: query) else {
+            writeDebugLog(
+                "[Petit] Search result \"\(song.title)\" / \(song.artist ?? "?") failed verification"
+                    + " against \"\(query.title)\" / \(query.primaryArtist) — treating as a miss"
+            )
             throw LyricsError.noSuchSong
         }
         
@@ -86,11 +105,21 @@ class PetitLyricsRepository: LyricsRepository {
     
     func getLyrics(_ query: LyricsSearchQuery, options: LyricsOptions) throws -> LyricsDto {
         writeDebugLog("[Petit] Fetching lyrics for \"\(query.title)\" - \(query.primaryArtist)")
-        let searchResult = try searchSong(query.title, artist: query.primaryArtist)
+        let searchResult = try searchSong(query)
         let song = try getSong(
             searchResult.lyricsId,
             availableLyricsType: searchResult.availableLyricsType
         )
+
+        // 取回来的那条要**再核对一次**：下面交出去的是它的词，不是搜索命中那一条。
+        guard songMatchesQuery(song, query: query) else {
+            writeDebugLog(
+                "[Petit] Fetched song \"\(song.title)\" / \(song.artist ?? "?") failed verification"
+                    + " against \"\(query.title)\" / \(query.primaryArtist) — treating as a miss"
+            )
+            throw LyricsError.noSuchSong
+        }
+
         let credits = Self.contributors(searchResult: searchResult, song: song)
         
         guard let lyricsData = Data(base64Encoded: song.lyricsData) else {

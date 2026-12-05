@@ -126,7 +126,7 @@ class LrclibLyricsRepository: LyricsRepository {
 
         let configuration = URLSessionConfiguration.ephemeral
         configuration.httpAdditionalHeaders = [
-            "User-Agent": "EeveeSpotify v\(EeveeSpotify.version) https://github.com/zbzxbg/EeveeSpotifyEvolved"
+            "User-Agent": EeveeSpotify.identifyingUserAgent
         ]
         // LRCLIB 偶尔很慢：给 10s（原来用系统默认值，直连与回退两次尝试都会卡在同一拍上）。
         configuration.timeoutIntervalForRequest = 10
@@ -227,11 +227,20 @@ class LrclibLyricsRepository: LyricsRepository {
         return data
     }
     
-    private func getSong(trackName: String, artistName: String) throws -> LrclibSong {
-        let data: Data = try perform("/get", query: [
+    private func getSong(trackName: String, artistName: String, durationSeconds: Int?) throws -> LrclibSong {
+        // LRCLIB 的签名匹配把 `duration` 当硬条件：带上它时，只有时长对得上（±2s）
+        // 的记录才会被返回。能带上就带上 —— 不带的话退回纯名字匹配，
+        // 只剩下面 `recordMatchesQuery` 那道客户端核对。
+        var parameters: [String: Any] = [
             "track_name": trackName,
             "artist_name": artistName
-        ])
+        ]
+
+        if let durationSeconds, durationSeconds > 0 {
+            parameters["duration"] = durationSeconds
+        }
+
+        let data: Data = try perform("/get", query: parameters)
         do {
             return try JSONDecoder().decode(LrclibSong.self, from: data)
         } catch {
@@ -241,7 +250,170 @@ class LrclibLyricsRepository: LyricsRepository {
             throw error
         }
     }
-    
+
+    /// 取一条**核对过**的 LRCLIB 记录：先按原样标题查，再按去括号标题查。
+    ///
+    /// 两次都要过 `recordMatchesQuery`。第二枪最需要它：LRCLIB 会按**去括号后的名字**
+    /// 回记录 ⇒ `Our Memories (Instrumental)` 那一枪拿到的是**人声版**的记录，
+    /// 而以前回包里的 `name` 从来没跟我们要的歌名比过。
+    ///
+    /// 核对不过的记录按**未命中**处理（与 404 同一条路），不是"退一步用别的"。
+    private func getRecord(_ query: LyricsSearchQuery) throws -> LrclibSong {
+        let attempts = [query.title, query.title.strippedTrackTitle]
+        var sawRecord = false
+
+        for (index, attemptTitle) in attempts.enumerated() {
+            // 去括号之后与原样相同（本来就没有括号）⇒ 同一枪不重复打。
+            if index > 0, attemptTitle == attempts[0] { continue }
+
+            do {
+                let song = try getSong(
+                    trackName: attemptTitle,
+                    artistName: query.primaryArtist,
+                    durationSeconds: query.durationSeconds
+                )
+                sawRecord = true
+
+                guard recordMatchesQuery(song, query: query) else {
+                    writeDebugLog(
+                        "[LRCLIB] Record for \"\(attemptTitle)\" failed verification"
+                            + " (record: \"\(song.name)\" / \(song.artistName ?? "?")) — treating as a miss"
+                    )
+                    continue
+                }
+
+                return song
+            } catch {
+                continue
+            }
+        }
+
+        writeDebugLog(
+            "[LRCLIB] No record verified for \"\(query.title)\" - \(query.primaryArtist)"
+                + (sawRecord ? " (records were returned, none matched)" : " (nothing returned)")
+        )
+        throw LyricsError.noSuchSong
+    }
+
+    /// 回包这条记录能不能当这首歌的词：歌名同录音（**含版本描述词** —— 纯音乐版不能
+    /// 拿人声版的词）+ 时长对得上（两边都知道时）。
+    ///
+    /// **歌手不当门**：`/get` 本来就是按 `artist_name` 查的，服务端那边已经筛过一遍；
+    /// 而我们的 `sameArtist` 是"去掉标点后互相包含"，`周杰伦` 与 `Jay Chou` 这种
+    /// 跨文字的同一个人会被它判成不同 ⇒ 拿它当门等于让整个语种取不到词。
+    /// 真正需要客户端挡住的是**歌名**：去括号再查那一枪会回**另一个版本**的记录。
+    private func recordMatchesQuery(_ song: LrclibSong, query: LyricsSearchQuery) -> Bool {
+        guard LyricsMatch.sameRecording(song.name, query.title) else {
+            return false
+        }
+
+        guard let queryMs = query.durationMs, queryMs > 0,
+              let candidateSeconds = song.duration, candidateSeconds > 0 else {
+            // 任一边没时长 ⇒ 这条判据不成立，不算否决。
+            return true
+        }
+
+        return abs(Double(queryMs) - candidateSeconds * 1000) <= 10_000
+    }
+
+    /// 这条记录的 Lyricsfile 能不能拼出逐词时间轴；能就返回逐行 `words`。
+    ///
+    /// 只认**带词时间**的那种记录（`hasWordSync`）。行文本必须与 `syncedLyrics`
+    /// 解析出来的行**逐行对上**才采用 —— 对不上的部分不猜：宁可整首退回行级，
+    /// 也不能让逐词高亮跑到别的句子上。
+    ///
+    /// 行时间以 `syncedLyrics` 为准：歌词页的滚动、跳转都是按它 seek 的，
+    /// 逐词必须跟着它走（Lyricsfile 的行起点常差几十到几百毫秒）。
+    private func wordTimings(from song: LrclibSong, timedLines: [LyricsLineDto]) -> [[LyricsWordDto]]? {
+        guard song.hasWordSync == true,
+              let lyricsfile = song.lyricsfile,
+              !lyricsfile.isEmpty else {
+            return nil
+        }
+
+        let fileLines = LyricsfileParser.lines(from: lyricsfile)
+        guard fileLines.contains(where: { !$0.words.isEmpty }) else { return nil }
+
+        // 逐行按顺序配对（两边行数常不一样：一边多一句前奏、一边少一句重复）。
+        var pairs: [Int: Int] = [:]
+        var timedIndex = 0
+        var fileIndex = 0
+
+        while timedIndex < timedLines.count, fileIndex < fileLines.count {
+            let timedText = LyricsfileParser.normalizedText(timedLines[timedIndex].content)
+            let fileText = LyricsfileParser.normalizedText(fileLines[fileIndex].text)
+
+            if timedText == fileText {
+                pairs[timedIndex] = fileIndex
+                timedIndex += 1
+                fileIndex += 1
+            } else if timedIndex + 1 < timedLines.count,
+                      LyricsfileParser.normalizedText(timedLines[timedIndex + 1].content) == fileText {
+                timedIndex += 1
+            } else if fileIndex + 1 < fileLines.count,
+                      timedText == LyricsfileParser.normalizedText(fileLines[fileIndex + 1].text) {
+                fileIndex += 1
+            } else {
+                // 两边措辞不同：都不配对，一起往后走。
+                timedIndex += 1
+                fileIndex += 1
+            }
+        }
+
+        // 不到一半的行配上了 ⇒ 不采用（整首退回行级），不拿半份逐词去猜。
+        guard pairs.count * 2 >= timedLines.count else {
+            writeDebugLog(
+                "[LRCLIB] Lyricsfile paired only \(pairs.count)/\(timedLines.count) line(s)"
+                    + " — not adopting word timings"
+            )
+            return nil
+        }
+
+        var result: [[LyricsWordDto]] = []
+
+        for (index, line) in timedLines.enumerated() {
+            guard let pairedIndex = pairs[index], !fileLines[pairedIndex].words.isEmpty else {
+                result.append([])
+                continue
+            }
+
+            let fileLine = fileLines[pairedIndex]
+            let lineStartMs = line.offsetMs ?? 0
+            let lineEndMs: Int
+            if index + 1 < timedLines.count, let next = timedLines[index + 1].offsetMs {
+                lineEndMs = next
+            } else if let end = line.endOffsetMs {
+                lineEndMs = end
+            } else {
+                lineEndMs = lineStartMs + 4_000
+            }
+
+            // 行起点用 LRC 的，词之间的相对位置用 Lyricsfile 的。
+            let shiftMs = lineStartMs - fileLine.words[0].startMs
+            var words: [LyricsWordDto] = []
+
+            for (wordIndex, word) in fileLine.words.enumerated() {
+                let text = word.text.trimmingCharacters(in: .whitespaces)
+                guard !text.isEmpty else { continue }
+
+                let startMs = word.startMs + shiftMs
+                let endMs = wordIndex + 1 < fileLine.words.count
+                    ? fileLine.words[wordIndex + 1].startMs + shiftMs
+                    : lineEndMs
+
+                words.append(LyricsWordDto(text: text, startMs: startMs, endMs: max(endMs, startMs)))
+            }
+
+            result.append(words)
+        }
+
+        guard result.contains(where: { !$0.isEmpty }) else { return nil }
+        writeDebugLog(
+            "[LRCLIB] Lyricsfile word timings adopted — \(pairs.count)/\(timedLines.count) line(s) paired"
+        )
+        return result
+    }
+
     private func mapSyncedLyricsLines(_ lines: [String]) -> [LyricsLineDto] {
         return lines.compactMap { line in
             guard let match = line.firstMatch(
@@ -273,19 +445,7 @@ class LrclibLyricsRepository: LyricsRepository {
 
     func getLyrics(_ query: LyricsSearchQuery, options: LyricsOptions) throws -> LyricsDto {
         writeDebugLog("[LRCLIB] Fetching lyrics for \"\(query.title)\" - \(query.primaryArtist)")
-        let song: LrclibSong
-
-        do {
-            song = try getSong(trackName: query.title, artistName: query.primaryArtist)
-        } catch let firstError {
-            writeDebugLog("[LRCLIB] Initial fetch failed (retrying stripped title): \(firstError)")
-            let strippedTitle = query.title.strippedTrackTitle
-            do {
-                song = try getSong(trackName: strippedTitle, artistName: query.primaryArtist)
-            } catch {
-                throw LyricsError.noSuchSong
-            }
-        }
+        let song = try getRecord(query)
 
         if song.instrumental {
             writeDebugLog("[LRCLIB] Instrumental — returning empty lyrics")
@@ -305,20 +465,42 @@ class LrclibLyricsRepository: LyricsRepository {
             // 不能用 `components(separatedBy: "\n").dropLast` —— 那假定源以换行收束；
             // 没有尾换行的响应里**最后一行真歌词会被静默丢掉**（理由与判据见 `LyricsLineSplitting`）。
             let lines = LyricsLineSplitting.splitDroppingTrailingNewline(syncedLyrics)
-            writeDebugLog("[LRCLIB] Synced lyrics — \(lines.count) line(s)")
-            return LyricsDto(
-                lines: mapSyncedLyricsLines(lines),
-                timeSynced: true,
-                romanization: lines.canBeRomanized ? .canBeRomanized : .original
-            )
+            var mapped = mapSyncedLyricsLines(lines)
+
+            // 解析出 0 行（整份只有 `[ar:]` 这类标签）不是结果 —— 落到纯文本那一支。
+            if !mapped.isEmpty {
+                // 逐词：记录带 Lyricsfile 时把词时间挂到对应的行上。
+                if let wordTimings = wordTimings(from: song, timedLines: mapped) {
+                    for index in mapped.indices where index < wordTimings.count {
+                        guard !wordTimings[index].isEmpty else { continue }
+                        mapped[index].words = wordTimings[index]
+                    }
+                }
+
+                writeDebugLog("[LRCLIB] Synced lyrics — \(mapped.count) line(s)")
+                return LyricsDto(
+                    lines: mapped,
+                    timeSynced: true,
+                    romanization: lines.canBeRomanized ? .canBeRomanized : .original
+                )
+            }
         }
-        
-        guard let plainLyrics = song.plainLyrics else {
-            throw LyricsError.decodingError
+
+        guard let plainLyrics = song.plainLyrics, !plainLyrics.isEmpty else {
+            // 记录在、但一个字都没有，而且没被标成纯音乐（那种在上面就返回了）。
+            // 这是**未命中**，不是"这首没词"：交一份空 dto 出去，下游会把它当纯音乐占位画。
+            throw LyricsError.noSuchSong
         }
-        
+
         // 同上 —— 别再无条件 `dropLast`。
         let lines = LyricsLineSplitting.splitDroppingTrailingNewline(plainLyrics)
+
+        // 整份只有空行（LRCLIB 确实有这种记录）不是词：它会过掉"行数非空"那道闸，
+        // 被当成有词存下来再画出去。真词中间的空行不动，只有**全部**是空行才算没词。
+        guard lines.contains(where: { !$0.trimmingCharacters(in: .whitespaces).isEmpty }) else {
+            throw LyricsError.noSuchSong
+        }
+
         writeDebugLog("[LRCLIB] Plain lyrics — \(lines.count) line(s)")
         return LyricsDto(
             lines: lines.map { content in LyricsLineDto(content: content) },

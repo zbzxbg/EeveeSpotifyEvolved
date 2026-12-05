@@ -3,6 +3,12 @@ import Foundation
 struct PetitSong: Codable {
     var lyricsId: Int
     var title: String
+
+    /// 歌手署名。搜索与取词两个接口的 `<song>` 节点都带，但这个模型以前没解码它
+    /// ⇒ 回包从来没跟我们要的歌比过。可选是为了让"响应少了这一栏"走**核对不过**，
+    /// 而不是整个响应解码失败。
+    var artist: String?
+
     var availableLyricsType: PetitLyricsType
     var lyricsType: PetitLyricsType
     var lyricsData: String

@@ -356,6 +356,21 @@ jobs:
                  -o lyrics-header-line-tests
           ./lyrics-header-line-tests
 
+      # 版本描述词（`(Instrumental)` / `- Live` / `(sped up)` …）算不算"另一个录音"，
+      # 以及 LRCLIB 的 Lyricsfile（逐词时间那份 YAML 子集）的解析。
+      #
+      # 为什么这两件绑在一起测：Lyricsfile 只在"回包核对通过"之后才会被用来拼逐词，
+      # 而核对里最容易改坏的那一半就是版本描述词 —— `Song (Instrumental)` 与 `Song`
+      # 归一化成同一个主名，只比主名就等于允许"拿人声版的词回答纯音乐版"。
+      # 两个被测文件都是纯 Foundation，所以能进这里。
+      - name: Lyrics recording match (version descriptors) + Lyricsfile
+        run: |
+          swiftc Sources/EeveeSpotify/Lyrics/Models/LyricsMatch.swift \
+                 Sources/EeveeSpotify/Lyrics/Models/Lrclib/LyricsfileParser.swift \
+                 Tests/LyricsRecordingMatch/main.swift \
+                 -o lyrics-recording-match-tests
+          ./lyrics-recording-match-tests
+
       # QQ 音乐加密 QRC 的 DES **变体**（`QrcDES`）。
       # 它不是标准 3DES：S 盒 S4 有一处 `10`（标准是 `1`）、密钥扩展 PC-2 的 D 半段
       # 下标整体少 1 ⇒ CommonCrypto 的 `kCCAlgorithm3DES` 解出来永远是随机字节

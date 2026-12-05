@@ -133,19 +133,52 @@ class GeniusLyricsRepository: LyricsRepository {
         return songResponse.song
     }
 
-    // 上游思路：标题子串命中就取第一个命中的，否则取第一个结果（信任 Genius 相关度）。
+    /// 从命中池里挑一条**核对得上**的，挑不到就是没命中。
+    ///
+    /// 以前这里是"标题包含就取第一个命中的，否则取第一个结果"（信任 Genius 相关度）。
+    /// 那等于把"搜到过什么"当成"这首歌叫什么" —— 一首没人唱词的歌（纯音乐 / 还没填词）
+    /// 会因此拿到**别人的词**，而且用户看不出来。
+    ///
+    /// 两道判据的强弱是**故意不同**的：
+    /// · **标题同录音**是硬门 —— 版本描述词不一致（纯音乐 / Live / 伴奏）就不是这首歌，
+    ///   这正是"去括号再搜一次"最容易拿错的那一类；
+    /// · **歌手**只用来排优先级。Genius 的署名常与 Spotify 不同文字
+    ///   （`周杰伦` vs `Jay Chou`），拿它当硬门会让这一整个语种的歌取不到词。
     private func mostRelevantHitResult(
         hits: [GeniusHit],
-        strippedTitle: String
-    ) -> GeniusHitResult {
+        query: LyricsSearchQuery
+    ) -> GeniusHitResult? {
         let results = hits.map { $0.result }
-        let matchingByTitle = results.filter {
-            $0.title.containsInsensitive(strippedTitle)
+
+        let byTitle = results.filter { LyricsMatch.sameRecording($0.title, query.title) }
+
+        guard !byTitle.isEmpty else {
+            writeDebugLog(
+                "[Genius] No hit is the same recording as \"\(query.title)\""
+                    + " (\(results.count) hit(s)) — noSuchSong"
+            )
+            return nil
         }
-        if matchingByTitle.isEmpty {
-            return results.first!
+
+        // 歌手对得上的优先；一条都没有就用标题对得上的那批（并留一行，便于判读）。
+        let artistVerified = byTitle.filter { LyricsMatch.sameArtist($0.artistNames, query.primaryArtist) }
+
+        if artistVerified.isEmpty {
+            writeDebugLog(
+                "[Genius] \(byTitle.count) hit(s) match the title, none matches the artist"
+                    + " \"\(query.primaryArtist)\" — taking the title match"
+            )
         }
-        return matchingByTitle.first!
+
+        let pool = artistVerified.isEmpty ? byTitle : artistVerified
+
+        // 同样过核对的候选里，优先"标题逐字相同"的那一条（`sameRecording` 允许
+        // `(Explicit)` / `(2020 Remaster)` 这类发行标签不同）。
+        let exact = pool.filter {
+            LyricsMatch.key($0.title) == LyricsMatch.key(query.title)
+        }
+
+        return exact.first ?? pool.first
     }
 
     /// 第一枪（`标题 + 歌手`）0 命中时的第二枪：只拿标题搜，但**必须有一条命中歌手名**
@@ -219,7 +252,9 @@ class GeniusLyricsRepository: LyricsRepository {
             throw LyricsError.noSuchSong
         }
 
-        let song = mostRelevantHitResult(hits: hits, strippedTitle: strippedTitle)
+        guard let song = mostRelevantHitResult(hits: hits, query: query) else {
+            throw LyricsError.noSuchSong
+        }
 
         // 选中的是哪一条 —— **成功与否都打**。
         //
@@ -231,6 +266,18 @@ class GeniusLyricsRepository: LyricsRepository {
         )
 
         let songInfo = try getSongInfo(song.id)
+
+        // 取到的那份词页要**再核对一次标题**：下面交出去的是它，不是搜索命中那一条。
+        // 歌手不再当硬门（理由见 `mostRelevantHitResult`），所以这里只核标题；
+        // 两个字段都是可选的 —— 响应没带就跳过这一道，带了就必须对得上。
+        if let songTitle = songInfo.title,
+           !LyricsMatch.sameRecording(songTitle, query.title) {
+            writeDebugLog(
+                "[Genius] Fetched song \"\(songTitle)\" is a different recording of"
+                    + " \"\(query.title)\" — noSuchSong"
+            )
+            throw LyricsError.noSuchSong
+        }
 
         let plainLines = songInfo.lyrics.plain.components(separatedBy: .newlines)
         // 「更激进的删除歌词标注术语」（歌词页 Genius 一节的开关，默认关）：
