@@ -185,7 +185,8 @@ static size_t appendVariant(SAPMediaVariant *out, size_t count, size_t capacity,
     return count + 1;
 }
 
-size_t SAPMediaBuildVariants(const uint8_t fileID[20], uint32_t kind, uint32_t index,
+size_t SAPMediaBuildVariants(const uint8_t fileID[20], const uint8_t *keyFileID,
+                             uint32_t kind, uint32_t index,
                              const uint8_t *callbackKey16,
                              const uint8_t *nativeBlob28,
                              const uint8_t *keys24, size_t key24Count,
@@ -228,7 +229,7 @@ size_t SAPMediaBuildVariants(const uint8_t fileID[20], uint32_t kind, uint32_t i
     uint8_t descIV[16];
     descriptorIV(fileID, kind, index, descIV);
 
-    IVChoice ivs[12];
+    IVChoice ivs[16];
     size_t ivCount = 0;
     memcpy(ivs[ivCount].iv, kStreamIV, 16); ivs[ivCount++].ivLabel = "stream";
     memcpy(ivs[ivCount].iv, fileSHA, 16); ivs[ivCount++].ivLabel = "sha1";
@@ -236,6 +237,15 @@ size_t SAPMediaBuildVariants(const uint8_t fileID[20], uint32_t kind, uint32_t i
     memcpy(ivs[ivCount].iv, fileID, 16); ivs[ivCount++].ivLabel = "fileid";
     memcpy(ivs[ivCount].iv, descIV, 16); ivs[ivCount++].ivLabel = "descriptor";
     memset(ivs[ivCount].iv, 0, 16); ivs[ivCount++].ivLabel = "zero";
+    // 密钥与缓存映射可能挂在不同的 file ID 上（缓存键构造与解封函数看到的是
+    // 两套标识）。媒体层若用密钥那一侧的标识推 IV，只用缓存这侧就永远解不开，
+    // 所以第二套也放进来。
+    if (keyFileID) {
+        uint8_t keySHA[20];
+        sha1Bytes(keyFileID, 20, keySHA);
+        memcpy(ivs[ivCount].iv, keySHA, 16); ivs[ivCount++].ivLabel = "key_sha1";
+        memcpy(ivs[ivCount].iv, keyFileID, 16); ivs[ivCount++].ivLabel = "key_fileid";
+    }
     if (nativeBlob28) {
         memcpy(ivs[ivCount].iv, nativeBlob28, 16); ivs[ivCount++].ivLabel = "blob0";
         memcpy(ivs[ivCount].iv, nativeBlob28 + 4, 16); ivs[ivCount++].ivLabel = "blob4";

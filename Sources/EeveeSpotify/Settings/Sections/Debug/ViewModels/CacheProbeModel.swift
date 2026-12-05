@@ -59,6 +59,9 @@ final class CacheProbeModel: ObservableObject {
         if let files = details["files"] { lines.append("已知资源：\(files)") }
         if let candidates = details["candidates"] { lines.append("缓存候选：\(candidates)") }
         if let opened = details["opened"] { lines.append("打开成功：\(opened)") }
+        // 缓存映射与密钥观察看到的是两套标识：这个数字非零、却仍然解不开，
+        // 说明密钥确实抓到了，问题在解密假设而不是密钥来源。
+        if let owners = details["key_owners"] { lines.append("持有密钥的资源：\(owners)") }
 
         if let winner = details["winner"] as? [String: Any] {
             lines.append("密钥来源：\(winner["key_source"] as? String ?? "?")")
@@ -77,9 +80,7 @@ final class CacheProbeModel: ObservableObject {
         if let failure = details["decrypt_failure"] as? [String: Any] {
             if let tried = failure["variants_tried"] { lines.append("试过的假设：\(tried)") }
             if let total = failure["variants_total"] { lines.append("假设总数：\(total)") }
-            let hadKey = failure["had_key"] as? Bool ?? false
-            let hadBlob = failure["had_blob"] as? Bool ?? false
-            lines.append("有密钥：\(hadKey ? "是" : "否")　有记录：\(hadBlob ? "是" : "否")")
+            if let owners = failure["key_owners"] { lines.append("参与组合的密钥：\(owners)") }
         }
 
         if let map = details["cache_map"] as? [String: Any] {
@@ -90,14 +91,42 @@ final class CacheProbeModel: ObservableObject {
 
         if let store = details["key_store"] as? [String: Any] {
             if let unsealed = store["native_unsealed_keys_observed"] { lines.append("解封密钥：\(unsealed)") }
-            if let rejected = store["native_unsealed_scope_rejections"] { lines.append("作用域拒绝：\(rejected)") }
             if let blobs = store["media_key_blobs_stored"] { lines.append("密钥记录：\(blobs)") }
+            // 解封观察点内部的分步计数：哪一项非零，就是哪一道判据把它挡住了。
+            if let calls = store["unseal_calls"] { lines.append("解封调用：\(calls)") }
+            if let guardFailures = store["unseal_guard_failures"] as? NSNumber, guardFailures.intValue > 0 {
+                lines.append("　└ 指令指纹不符：\(guardFailures)")
+            }
+            if let frameFailures = store["unseal_frame_failures"] as? NSNumber, frameFailures.intValue > 0 {
+                lines.append("　└ 栈帧指针无效：\(frameFailures)")
+            }
+            if let mismatch = store["unseal_caller_mismatch"] as? NSNumber, mismatch.intValue > 0 {
+                lines.append("　└ 调用者不是已验证的那条：\(mismatch)")
+            }
+            if let readFailures = store["unseal_read_failures"] as? NSNumber, readFailures.intValue > 0 {
+                lines.append("　└ 内存读失败：\(readFailures)")
+            }
         }
 
         if let storage = details["key_storage"] as? [String: Any] {
             if let keys24 = storage["media_keys_24"] { lines.append("24 字节密钥：\(keys24)") }
             if let contexts = storage["media_contexts"] { lines.append("上下文：\(contexts)") }
             if let records = storage["media_records"] { lines.append("媒体记录：\(records)") }
+            if let failures = storage["guard_failures"] { lines.append("存储指纹不符：\(failures)") }
+        }
+
+        // 每个观察点被触发了多少次。区分「hook 没装上」与「装上了但守卫拒绝」
+        // 全靠这一组数字：全是 0 说明 trampoline 根本没被调用。
+        if let observation = details["observation"] as? [String: Any] {
+            let keys = ["cache_boundary_calls", "stream_success_boundary_calls",
+                        "media_key_blob_boundary_calls", "media_record_boundary_calls"]
+            let counts = keys.compactMap { observation[$0] as? NSNumber }
+            if counts.count == keys.count {
+                lines.append("观察点命中：缓存 \(counts[0]) / 流 \(counts[1]) / 记录 \(counts[2]) / 密钥尾 \(counts[3])")
+            }
+            if let verified = observation["image_verified"] as? Bool, !verified {
+                lines.append("⚠️ UUID 未通过 —— 观察层整体不工作")
+            }
         }
 
         return lines

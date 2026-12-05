@@ -22,4 +22,8 @@ BOOL SAPExportKeyStoreCopyBlob(NSData *fileID, uint8_t blob[28]);
 // 这条密钥是不是来自解封函数（而不是成功回调携带的保护态）。
 BOOL SAPExportKeyStoreIsUnsealed(NSData *fileID);
 
+// 目前持有密钥的全部 file ID。用来回答「抓到的密钥挂在哪个资源上」——
+// 缓存映射与密钥观察看到的是两套标识，对不上时这个列表是唯一能定位的依据。
+NSArray<NSData *> *SAPExportKeyStoreFileIDs(void);
+
 NSDictionary *SAPExportKeyStoreReport(void);

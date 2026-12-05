@@ -24,6 +24,10 @@ static struct { uint8_t file[20], blob[28]; BOOL used; } keyBlobs[256];
 static unsigned nextKey, nextKeyBlob;
 static atomic_uint_fast64_t storedKeyCallbacks, streamKeys, keyBlobCaptures,
                             unsealedKeyCaptures, unsealedScopeRejections;
+// 解封观察点内部的失败分步计数。全为零说明这条观察点根本没被调用；
+// 只有某一项非零就精确定位到是哪个判据把它挡住了。
+static atomic_uint_fast64_t unsealCalls, unsealGuardFailures, unsealFrameFailures,
+                            unsealCallerMismatch, unsealReadFailures;
 
 static BOOL readMemory(uintptr_t pointer, void *out, size_t count) {
     vm_size_t copied = 0;
@@ -53,26 +57,39 @@ static void storeKeyWithOrigin(const uint8_t file[20], const uint8_t key[16], BO
 
 void SAPExportObserveUnsealedMediaKey(const SAPExportRegisterFrame *frame, uintptr_t imageBase) {
     if (!frame || !imageBase) return;
+    atomic_fetch_add(&unsealCalls, 1);
     // 两段指纹：解封函数自身，以及调用它的那条 native 密钥存储调用。
     // 后者是唯一能证明「x20 里确实是这个 file ID」的依据。
     uint8_t code[sizeof(SAPMediaUnsealCallerCode)];
     if (!readMemory(imageBase + SAPMediaUnsealCodeOffset, code, sizeof(SAPMediaUnsealCode)) ||
         memcmp(code, SAPMediaUnsealCode, sizeof(SAPMediaUnsealCode)) ||
         !readMemory(imageBase + SAPMediaUnsealCallerOffset, code, sizeof(SAPMediaUnsealCallerCode)) ||
-        memcmp(code, SAPMediaUnsealCallerCode, sizeof(SAPMediaUnsealCallerCode)))
+        memcmp(code, SAPMediaUnsealCallerCode, sizeof(SAPMediaUnsealCallerCode))) {
+        atomic_fetch_add(&unsealGuardFailures, 1);
         return;
+    }
 
     // 解封函数把调用者的 x20 存在 [fp-16]、返回地址存在 [fp+8]。
     // 只有那一处 native 密钥存储调用的返回地址是我们验证过的值，
     // 也只有它的 x20 是已证实的 file ID。
     uintptr_t framePointer = (uintptr_t)frame->x[29], caller = 0, fileAddress = 0;
     uint8_t file[20] = {0}, key[16] = {0};
-    if (framePointer < 16 || framePointer > UINTPTR_MAX - 8 ||
-        !readMemory(framePointer + 8, &caller, 8) ||
-        caller != imageBase + SAPExportUnsealCallerReturnOffset ||
-        !readMemory(framePointer - 16, &fileAddress, 8) ||
-        !readMemory(fileAddress, file, sizeof(file))) {
-        atomic_fetch_add(&unsealedScopeRejections, 1);
+    if (framePointer < 16 || framePointer > UINTPTR_MAX - 8) {
+        atomic_fetch_add(&unsealFrameFailures, 1);
+        return;
+    }
+    if (!readMemory(framePointer + 8, &caller, 8)) {
+        atomic_fetch_add(&unsealReadFailures, 1);
+        return;
+    }
+    if (caller != imageBase + SAPExportUnsealCallerReturnOffset) {
+        // 这一项非零最值得注意：解封点确实被调用了，但调用者不是我们验证过的那条
+        // native 密钥存储，所以拿不到可信的 file ID。
+        atomic_fetch_add(&unsealCallerMismatch, 1);
+        return;
+    }
+    if (!readMemory(framePointer - 16, &fileAddress, 8) || !readMemory(fileAddress, file, sizeof(file))) {
+        atomic_fetch_add(&unsealReadFailures, 1);
         return;
     }
     // 解封结果在 q0（返回的 16 字节向量）里，就在密钥存储记录加密之前。
@@ -161,11 +178,25 @@ BOOL SAPExportKeyStoreIsUnsealed(NSData *file) {
     return unsealed;
 }
 
+NSArray<NSData *> *SAPExportKeyStoreFileIDs(void) {
+    NSMutableArray<NSData *> *result = [NSMutableArray array];
+    os_unfair_lock_lock(&keyLock);
+    for (unsigned i = 0; i < 1024; i++)
+        if (keys[i].used) [result addObject:[NSData dataWithBytes:keys[i].file length:20]];
+    os_unfair_lock_unlock(&keyLock);
+    return result;
+}
+
 NSDictionary *SAPExportKeyStoreReport(void) {
     return @{@"key_callbacks_stored": @(atomic_load(&storedKeyCallbacks)),
              @"stream_key_callbacks_stored": @(atomic_load(&streamKeys)),
              @"media_key_blobs_stored": @(atomic_load(&keyBlobCaptures)),
              @"native_unsealed_keys_observed": @(atomic_load(&unsealedKeyCaptures)),
              @"native_unsealed_scope_rejections": @(atomic_load(&unsealedScopeRejections)),
+             @"unseal_calls": @(atomic_load(&unsealCalls)),
+             @"unseal_guard_failures": @(atomic_load(&unsealGuardFailures)),
+             @"unseal_frame_failures": @(atomic_load(&unsealFrameFailures)),
+             @"unseal_caller_mismatch": @(atomic_load(&unsealCallerMismatch)),
+             @"unseal_read_failures": @(atomic_load(&unsealReadFailures)),
              @"persistent_storage": @NO};
 }
