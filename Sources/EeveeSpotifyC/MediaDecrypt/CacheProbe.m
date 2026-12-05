@@ -39,6 +39,19 @@ static NSArray<NSString *> *cacheRoots(void) {
              @"Library/Caches/VolatileCache"];
 }
 
+// 「试 0」的分诊计数。一条链走下来逐层数：进了几次 tryDecrypt → 遍历到几个密钥
+// 资源 → 其中几个真的取到了密钥 / 记录 → 一共构造出多少条假设。
+// 哪一层的数字在这里先停住，问题就在那一层，不用再从结果去反推。
+typedef struct {
+    NSUInteger tryCalls;
+    NSUInteger ownersVisited;
+    NSUInteger keysMatched;
+    NSUInteger blobsMatched;
+    NSUInteger variantsBuilt;
+    NSUInteger variantAllocFailures;
+    NSUInteger recordMatches;
+} SAPProbeDiagnostics;
+
 static NSString *pathForCacheID(NSString *root, NSString *cacheID) {
     NSString *base = [NSHomeDirectory() stringByAppendingPathComponent:root];
     return [base stringByAppendingPathComponent:
@@ -291,7 +304,9 @@ static BOOL tryDecrypt(FILE *input, NSData *identifier, NSDictionary *candidate,
                        NSArray<NSData *> *keyOwners,
                        NSMutableData **payload, NSDictionary **winner,
                        NSUInteger *tried, NSUInteger *total, BOOL *anyKey,
-                       NSUInteger *budget, NSUInteger *allocationFailures) {
+                       NSUInteger *budget, NSUInteger *allocationFailures,
+                       SAPProbeDiagnostics *diag) {
+    if (diag) diag->tryCalls += 1;
     unsigned kind = [candidate[@"descriptor_kind"] unsignedIntValue];
     unsigned index = [candidate[@"index"] unsignedIntValue];
 
@@ -309,7 +324,13 @@ static BOOL tryDecrypt(FILE *input, NSData *identifier, NSDictionary *candidate,
     NSUInteger recordCount = SAPCopyRecentMediaRecords(records, 4);
 
     SAPMediaVariant *variants = calloc(4096, sizeof(SAPMediaVariant));
-    if (!variants) return NO;
+    if (!variants) {
+        // 这条早期返回也在「静默失败」那一类里：没走到下面的循环，`tried` 就停在 0，
+        // 读起来和「没有密钥」一模一样。单独计数。
+        if (diag) diag->variantAllocFailures += 1;
+        *allocationFailures += 1;
+        return NO;
+    }
 
     struct stat info;
     size_t capacity = 0;
@@ -350,9 +371,12 @@ static BOOL tryDecrypt(FILE *input, NSData *identifier, NSDictionary *candidate,
 
         for (NSData *owner in owners) {
             if (found || *budget == 0) break;
+            if (diag) diag->ownersVisited += 1;
             uint8_t key[16] = {0}, blob[28] = {0};
             BOOL haveKey = SAPExportKeyStoreCopyKey(owner, key);
             BOOL haveBlob = SAPExportKeyStoreCopyBlob(owner, blob);
+            if (haveKey) { if (diag) diag->keysMatched += 1; }
+            if (haveBlob) { if (diag) diag->blobsMatched += 1; }
             if (haveKey || haveBlob) *anyKey = YES;
             if (!haveKey && !haveBlob) {
                 memset(key, 0, sizeof(key));
@@ -366,6 +390,7 @@ static BOOL tryDecrypt(FILE *input, NSData *identifier, NSDictionary *candidate,
                                           key24Count ? keys24 : NULL, key24Count,
                                           contextCount ? recentContexts : NULL, recentLengths, contextCount,
                                           variants, 4096);
+            if (diag) diag->variantsBuilt += (NSUInteger)count;
             *total = count;
             found = tryVariants(input, variants, count, buffer, capacity, head,
                                 payload, winner, tried, budget, owner);
@@ -380,6 +405,7 @@ static BOOL tryDecrypt(FILE *input, NSData *identifier, NSDictionary *candidate,
             const uint8_t *recordFile = records + q * 56;
             const uint8_t *record = recordFile + 20;
             if (memcmp(recordFile, identifier.bytes, 20)) continue;
+            if (diag) diag->recordMatches += 1;
             static const uint8_t keyOffsets[3] = {20, 0, 4};
             static const char *keyLabels[3] = {"record_key", "record_first16", "record_4"};
             static const uint8_t ivOffsets[2] = {0, 4};
@@ -441,6 +467,7 @@ static BOOL tryDecrypt(FILE *input, NSData *identifier, NSDictionary *candidate,
     // 诊断事实 —— 前者为零说明缓存映射根本没给出分块，后者为零说明给了但没拼成。
     NSUInteger fileCount = 0, candidateCount = 0, openedCount = 0, chunkPieces = 0;
     NSUInteger allocationFailures = 0;
+    SAPProbeDiagnostics diag = {0};
     const char *envelopeFailure = NULL;
     NSUInteger bestTried = 0, bestTotal = 0;
     BOOL anyKey = NO;
@@ -509,7 +536,7 @@ static BOOL tryDecrypt(FILE *input, NSData *identifier, NSDictionary *candidate,
                 NSUInteger tried = 0, total = 0;
                 BOOL ok = tryDecrypt(input, identifier, candidate, keyOwners,
                                      &payload, &winner, &tried, &total, &anyKey, &previewBudget,
-                                     &allocationFailures);
+                                     &allocationFailures, &diag);
                 fclose(input);
                 bestTried = MAX(bestTried, tried);
                 bestTotal = MAX(bestTotal, total);
@@ -558,6 +585,23 @@ static BOOL tryDecrypt(FILE *input, NSData *identifier, NSDictionary *candidate,
     details[@"allocation_failures"] = @(allocationFailures);
     if (envelopeFailure) details[@"envelope_failure"] = @(envelopeFailure);
     details[@"budget_exhausted"] = @(previewBudget == 0);
+    // 「试 0」的分诊：四层计数逐层往下，先停住的那一层就是卡点。
+    // 另附密钥资源的 file ID 前缀（不是密钥字节）：核对「密钥挂在哪些 file ID 上」
+    // 与缓存侧那套标识是不是同一个空间，只有这组字符串能直接看出来。
+    details[@"diag"] = @{@"try_calls": @(diag.tryCalls),
+                         @"owners_visited": @(diag.ownersVisited),
+                         @"keys_matched": @(diag.keysMatched),
+                         @"blobs_matched": @(diag.blobsMatched),
+                         @"variants_built": @(diag.variantsBuilt),
+                         @"variant_alloc_failures": @(diag.variantAllocFailures),
+                         @"record_matches": @(diag.recordMatches)};
+    NSMutableArray<NSString *> *ownerIDs = [NSMutableArray array];
+    for (NSData *owner in keyOwners) {
+        if (ownerIDs.count >= 4) break;
+        NSString *hex = hexOf(owner);
+        [ownerIDs addObject:hex.length > 12 ? [hex substringToIndex:12] : hex];
+    }
+    if (ownerIDs.count) details[@"key_owner_ids"] = ownerIDs;
     details[@"cache_map"] = SAPNativeCacheMapReport();
     details[@"key_store"] = SAPExportKeyStoreReport();
     details[@"key_storage"] = SAPCacheStorageKeyReport();

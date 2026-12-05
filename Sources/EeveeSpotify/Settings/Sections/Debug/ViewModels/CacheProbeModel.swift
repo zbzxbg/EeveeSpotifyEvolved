@@ -92,6 +92,25 @@ final class CacheProbeModel: ObservableObject {
             if let owners = failure["key_owners"] { lines.append("参与组合的密钥：\(owners)") }
         }
 
+        // 「试 0」的分诊：调用 → 遍历到的密钥资源 → 取到的密钥/记录 → 构造出的假设，
+        // 逐层往下数。哪一层的数字先停住，问题就在那一层。
+        if let diag = details["diag"] as? [String: Any] {
+            func number(_ key: String) -> String {
+                diag[key].map { "\($0)" } ?? "?"
+            }
+            lines.append("分诊：调用 \(number("try_calls")) · 遍历 \(number("owners_visited"))"
+                         + " · 取钥 \(number("keys_matched")) · 取记录 \(number("blobs_matched"))"
+                         + " · 假设 \(number("variants_built"))")
+            if let alloc = diag["variant_alloc_failures"] as? NSNumber, alloc.intValue > 0 {
+                lines.append("　└ 假设表分配失败：\(alloc)")
+            }
+        }
+        // 密钥挂在哪些 file ID 上（只报 ID 前缀，不含密钥字节）。与缓存侧那套
+        // 标识是不是同一个空间，看这组字符串最快。
+        if let ids = details["key_owner_ids"] as? [String], !ids.isEmpty {
+            lines.append("密钥资源：\(ids.joined(separator: " · "))")
+        }
+
         if let map = details["cache_map"] as? [String: Any] {
             if let entries = map["entries"] { lines.append("映射条目：\(entries)") }
             if let observations = map["observations"] { lines.append("观察次数：\(observations)") }
