@@ -164,6 +164,12 @@ enum KaraokeProbe {
         var result = Report()
         result.add("iOS \(UIDevice.current.systemVersion)  karaoke self-test")
         result.add("container: \(KaraokeModelStore.containerURL.path)")
+
+        // 试听目录顺手建出来：这条路径要写进结果里给人照着拷文件，
+        // 那就不能让人先自己回来看它存不存在。
+        try? FileManager.default.createDirectory(at: workingDirectory, withIntermediateDirectories: true)
+        result.add("mix folder: \(workingDirectory.path)")
+
         for kind in KaraokeModelStore.Kind.allCases {
             result.add(modelTitle(kind))
         }
@@ -176,9 +182,9 @@ enum KaraokeProbe {
         // 2. 试听文件的准备情况。
         let mix = mixURL
         if let mix = mix {
-            result.add("mix: \(mix.lastPathComponent) in \(workingDirectory.path)")
+            result.add("mix: \(mix.lastPathComponent)")
         } else {
-            result.add("mix: none — import one from this page (any wav / m4a / mp3 works)")
+            result.add("mix: none — copy any wav / m4a / mp3 into the folder above, or import one here")
         }
         result.add("")
 
