@@ -89,9 +89,7 @@ enum NowPlayingKaraokeButton {
     @MainActor
     static func remove() {
         // 键不在了，面板也没有依附对象，一起收掉。
-        if #available(iOS 18.0, *) {
-            KaraokeVocalPanel.dismiss()
-        }
+        KaraokeVocalPanel.dismiss()
         view?.removeFromSuperview()
         view = nil
     }

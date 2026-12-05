@@ -15,7 +15,11 @@ import UIKit
 /// 面板自己管生命周期：点面板外、或再点一次键，都收掉。它不进入听歌页的视图
 /// 层级管理（不进 `passThrough` 那套），因为面板是浮层，收掉之后不该留下任何
 /// 登记。
-@available(iOS 18.0, *)
+///
+/// ⚠️ 这里**不加** `@available(iOS 18.0, *)`：面板只用 `KaraokeEngine` 的控制接口
+/// （开关 / 人声量），那些在低版本上照常存在；真正需要 18 的模型与 worker 已经
+/// 在 `KaraokeEngine` 内部按 `#available` 收好，低版本上 `isAvailable` 恒为 false、
+/// 面板根本不会被弹出来。
 enum KaraokeVocalPanel {
 
     /// 当前展开的面板。同一时刻只允许一个。
@@ -97,6 +101,9 @@ enum KaraokeVocalPanel {
 
             toggle.isOn = KaraokeEngine.isEnabled
             toggle.addTarget(self, action: #selector(toggleChanged), for: .valueChanged)
+            // 缩放必须放在约束数组**外面**：数组字面量的元素类型是
+            // `NSLayoutConstraint`，赋值语句的类型是 `()`，混进去就编不过。
+            toggle.transform = CGAffineTransform(scaleX: 0.75, y: 0.75)
 
             for view in [title, slider, valueLabel, toggle] {
                 view.translatesAutoresizingMaskIntoConstraints = false
@@ -109,7 +116,6 @@ enum KaraokeVocalPanel {
 
                 toggle.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -14),
                 toggle.centerYAnchor.constraint(equalTo: title.centerYAnchor),
-                toggle.transform = CGAffineTransform(scaleX: 0.75, y: 0.75),
 
                 slider.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 14),
                 slider.trailingAnchor.constraint(equalTo: valueLabel.leadingAnchor, constant: -10),
@@ -175,7 +181,6 @@ enum KaraokeVocalPanel {
     }
 }
 
-@available(iOS 18.0, *)
 extension KaraokeVocalPanel.PanelView: UIGestureRecognizerDelegate {
     /// 面板内部的点击不该被"点外面收掉"吃掉。
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
