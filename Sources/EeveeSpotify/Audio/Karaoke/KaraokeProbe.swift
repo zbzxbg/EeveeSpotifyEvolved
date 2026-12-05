@@ -375,7 +375,19 @@ enum KaraokeProbe {
     ///
     /// 闸门卡在第一窗而不是稳态窗，是因为慢的组合慢在编译与首次调度上：
     /// 神经引擎没吃下整张图时，第一窗要几十秒，只对稳态计时会让整个自检拖到十几分钟。
+    ///
+    /// 20 秒这个值对 30 MB 的模型已经够宽松（真机上首窗通常 2–10 秒）。调得太高会让
+    /// "这一档明显不行"的组合白烧二十秒的 CPU，机身也跟着烫。
     private static let abortMS = 20000.0
+
+    /// 单次 `separate` 的硬上限。
+    ///
+    /// `model.separate` 是**同步阻塞**的：它在跑的时候 `isCancelled()` 根本没机会被检查，
+    /// 所以"点了取消没反应"和"卡在某个百分比"是同一个原因 —— 主循环被一次推理按住。
+    ///
+    /// 这里把每一次推理丢到后台并等一个上限；超时就放弃这一档。**没有真正打断推理**
+    /// （Core ML 没有取消入口），但能让界面与自检继续往下走，而不是永远停在那一步。
+    private static let inferenceTimeout: UInt64 = 45 * 1_000_000_000
 
     /// 扫「模型 × 计算单元」组合的稳态耗时，取最快的那个去跑试听文件。
     ///
@@ -406,12 +418,9 @@ enum KaraokeProbe {
         let right = UnsafeMutablePointer<Float>.allocate(capacity: count)
         let outLeft = UnsafeMutablePointer<Float>.allocate(capacity: count)
         let outRight = UnsafeMutablePointer<Float>.allocate(capacity: count)
-        defer {
-            left.deallocate()
-            right.deallocate()
-            outLeft.deallocate()
-            outRight.deallocate()
-        }
+        // ⚠️ **故意不释放**。推理被超时放弃时，后台那次调用还在用这几个指针；
+        // 在这里 `deallocate` 就是 use-after-free（表现为随机的崩溃或垃圾数据）。
+        // 自检是低频操作，这一份 4 × 88200 × 4 B ≈ 1.4 MB 只泄漏一次，换的是不会崩。
 
         // 一窗「像歌」的信号：三个和弦音 + 一个 440 Hz 的类人声。
         for i in 0..<count {
@@ -471,11 +480,15 @@ enum KaraokeProbe {
 
                 progress(comboStart + comboWidth * 0.35, "\(label): first window")
                 let compileStarted = CFAbsoluteTimeGetCurrent()
-                do {
-                    try model.separate(left: left, right: right,
-                                       vocalsLeft: outLeft, vocalsRight: outRight)
-                } catch {
-                    result.add("  first window failed — \(error.localizedDescription)")
+                let firstError = await separateWithTimeout(
+                    model: model,
+                    left: left,
+                    right: right,
+                    vocalsLeft: outLeft,
+                    vocalsRight: outRight
+                )
+                if let firstError = firstError {
+                    result.add("  first window failed — \(firstError.localizedDescription)")
                     comboIndex += 1
                     continue
                 }
@@ -495,10 +508,14 @@ enum KaraokeProbe {
                 while windows < 2 {
                     if isCancelled() { break }
                     let started = CFAbsoluteTimeGetCurrent()
-                    do {
-                        try model.separate(left: left, right: right,
-                                           vocalsLeft: outLeft, vocalsRight: outRight)
-                    } catch {
+                    let error = await separateWithTimeout(
+                        model: model,
+                        left: left,
+                        right: right,
+                        vocalsLeft: outLeft,
+                        vocalsRight: outRight
+                    )
+                    if let error = error {
                         result.add("  separate failed — \(error.localizedDescription)")
                         break
                     }
@@ -547,7 +564,7 @@ enum KaraokeProbe {
                                               computeUnits: bestUnits)
             result.add("file: separating with \(kind.rawValue) \(title(of: bestUnits))")
             try model.warmUp()
-            result.lines.append(contentsOf: try separateMixFile(
+            result.lines.append(contentsOf: try await separateMixFile(
                 url: mix,
                 model: model,
                 progress: progress,
@@ -568,6 +585,65 @@ enum KaraokeProbe {
         }
     }
 
+    /// 跑一次推理，但最多等 `inferenceTimeout`。返回 `nil` 表示成功。
+    ///
+    /// 为什么要包一层：`model.separate` 是同步阻塞的，它在跑的时候调用方（也就是
+    /// 自检主循环）完全动不了 —— 取消标志没人查、进度条不动、界面像死机。
+    /// Core ML 没有取消入口，所以这里只能"放弃等待"，让主循环继续往下走。
+    /// 输掉的那次推理会自己在后台跑完，结果丢弃。
+    ///
+    /// 为什么用 `Task.detached` + 信号量而不是 `withTaskGroup`：`KaraokeVocalModel`
+    /// 和那几个 `UnsafePointer` 都不是 `Sendable`，而 `withTaskGroup` 的闭包是
+    /// `@Sendable` —— 那样写要么编不过，要么得加一堆 `@unchecked` 把真实风险藏起来。
+    /// 这里干脆用 GCD 起一条线程、主流程在信号量上等：等待是**有上限**的，
+    /// 所以不会像裸 `separate` 那样把界面按住几十秒。
+    @available(iOS 18.0, *)
+    private static func separateWithTimeout(
+        model: KaraokeVocalModel,
+        left: UnsafePointer<Float>,
+        right: UnsafePointer<Float>,
+        vocalsLeft: UnsafeMutablePointer<Float>,
+        vocalsRight: UnsafeMutablePointer<Float>
+    ) async -> Error? {
+        let semaphore = DispatchSemaphore(value: 0)
+        // 结果盒子：写的一方在后台线程，读的一方在等待返回之后，信号量保证先后。
+        final class Box: @unchecked Sendable {
+            var error: Error?
+            var finished = false
+        }
+        let box = Box()
+
+        DispatchQueue.global(qos: .userInitiated).async {
+            defer {
+                box.finished = true
+                semaphore.signal()
+            }
+            do {
+                try model.separate(
+                    left: left,
+                    right: right,
+                    vocalsLeft: vocalsLeft,
+                    vocalsRight: vocalsRight
+                )
+            } catch {
+                box.error = error
+            }
+        }
+
+        // 在后台队列上等，别占住协作线程池。
+        let timeout = inferenceTimeout
+        let waited: DispatchTimeoutResult = await withCheckedContinuation { continuation in
+            DispatchQueue.global(qos: .utility).async {
+                continuation.resume(returning: semaphore.wait(timeout: .now() + .nanoseconds(Int(timeout))))
+            }
+        }
+
+        if waited == .timedOut {
+            return KaraokeVocalModel.ModelError.inferenceTimedOut
+        }
+        return box.error
+    }
+
     @available(iOS 18.0, *)
     private static func title(of units: MLComputeUnits) -> String {
         switch units {
@@ -581,81 +657,144 @@ enum KaraokeProbe {
 
     // MARK: - 算子落在哪个设备上
 
-    /// 单独一个入口：查每个算子被安排在哪个设备上。不并进自检的计时扫描 ——
-    /// `MLComputePlan` 要为每份模型重新编译一次，塞进扫描会让本来就要几分钟的自检再翻一倍。
+    /// 单独一个入口：查每个算子被安排在哪个设备上。
     ///
     /// 为什么值得单独查：`computeUnits` 只是**倾向**，不是承诺。模型里只要有一个算子
     /// 神经引擎不吃，Core ML 会把那一整段留在 CPU 上，而加载照样成功、形状照样全对 ——
     /// 除了耗时变长，没有任何错误可看。这里的输出就是「到底接没接上」的直接证据。
     ///
     /// `.cpuAndNeuralEngine` 按定义**不包含 GPU**：想用 GPU 必须选 `.all` 或 `.cpuAndGPU`。
-    /// 所以「GPU 没接上」在这条配置下是预期行为，不是缺陷 —— 三档都查一遍才能看出差别。
-    static func checkComputeUnits() async -> [String] {
+    /// 所以「GPU 没接上」在这条配置下是预期行为，不是缺陷 —— 两档都查一遍才能看出差别。
+    ///
+    /// ⚠️ 这一步**很慢**：`MLComputePlan.load` 不是"读一下描述"，它会为这一档计算单元
+    /// 把模型完整加载并编译一次。两档就是两遍。30 MB 的模型在真机上单档也要几十秒，
+    /// 所以这里逐档报进度，并且允许取消 —— 否则界面只能干等。
+    static func checkComputeUnits(
+        progress: @escaping (Double?, String) -> Void = { _, _ in },
+        isCancelled: @escaping () -> Bool = { false }
+    ) async -> [String] {
         if #available(iOS 18.0, *) {
-            return await computeUnitsReport()
+            return await computeUnitsReport(progress: progress, isCancelled: isCancelled)
         }
         let version = await systemVersion()
         return ["plan: needs iOS 18 (this is \(version))"]
     }
 
     @available(iOS 18.0, *)
-    private static func computeUnitsReport() async -> [String] {
+    private static func computeUnitsReport(
+        progress: @escaping (Double?, String) -> Void,
+        isCancelled: @escaping () -> Bool
+    ) async -> [String] {
         var lines: [String] = []
         let installed = KaraokeModelStore.Kind.allCases.filter { KaraokeModelStore.isInstalled($0) }
         guard !installed.isEmpty else {
             return ["plan: nothing installed — download a model first"]
         }
 
+        let unitList: [MLComputeUnits] = [.cpuAndNeuralEngine, .all]
+        let combos = installed.count * unitList.count
+        var index = 0
+
         for kind in installed {
             lines.append("\(kind.rawValue):")
-            for units in [MLComputeUnits.cpuAndNeuralEngine, .all] {
-                lines.append("  \(title(of: units)):")
-                lines.append(contentsOf: await computePlanLines(kind: kind, units: units))
+            for units in unitList {
+                if isCancelled() {
+                    lines.append("  cancelled after \(index) of \(combos) combination(s)")
+                    return lines
+                }
+                let label = title(of: units)
+                // 不确定态：单档耗时完全不可预测，画百分比只会骗人。
+                progress(nil, "\(kind.rawValue) \(label): compiling (may take a minute)")
+
+                lines.append("  \(label):")
+                lines.append(contentsOf: await computePlanLines(
+                    kind: kind,
+                    units: units,
+                    isCancelled: isCancelled
+                ))
+                index += 1
+                progress(
+                    Double(index) / Double(combos),
+                    "\(kind.rawValue) \(label): done"
+                )
             }
         }
         log(lines.joined(separator: " | "))
         return lines
     }
 
+    /// 单档的超时。超过就当这一档不可用，不把整个动作挂死。
+    ///
+    /// `MLComputePlan.load` 在模型有问题或设备忙时会一直不返回，而它没有取消入口 ——
+    /// 只能在外面比谁先到。宁可报"这一档超时"，也不要让用户对着转圈等到杀 App。
+    private static let planTimeout: UInt64 = 120 * 1_000_000_000
+
     @available(iOS 18.0, *)
     private static func computePlanLines(
         kind: KaraokeModelStore.Kind,
-        units: MLComputeUnits
+        units: MLComputeUnits,
+        isCancelled: @escaping () -> Bool
     ) async -> [String] {
         let configuration = MLModelConfiguration()
         configuration.computeUnits = units
         let url = KaraokeModelStore.modelURL(for: kind)
 
-        do {
-            let plan = try await MLComputePlan.load(contentsOf: url, configuration: configuration)
-            guard case let .program(program) = plan.modelStructure else {
-                return ["    not an ML Program — no per-operation plan"]
+        // 超时 + 取消竞速：`MLComputePlan.load` 没有取消入口，只能比谁先返回。
+        // 输的那一路留在后台自己跑完（它不占主线程），结果丢弃。
+        let timeout = planTimeout
+        let loaded: MLComputePlan? = await withTaskGroup(of: MLComputePlan?.self) { group in
+            group.addTask {
+                try? await MLComputePlan.load(contentsOf: url, configuration: configuration)
             }
-            guard let main = program.functions["main"] else {
-                return ["    no main function"]
+            group.addTask {
+                try? await Task.sleep(nanoseconds: timeout)
+                return nil
             }
-
-            var counts: [String: Int] = [:]
-            var total = 0
-            for operation in main.block.operations {
-                total += 1
-                guard let usage = plan.deviceUsage(for: operation) else {
-                    counts["unknown", default: 0] += 1
-                    continue
+            group.addTask {
+                // 用户点了取消：每 250 ms 看一次，最多等到超时。
+                let step: UInt64 = 250 * 1_000_000
+                var waited: UInt64 = 0
+                while waited < timeout {
+                    try? await Task.sleep(nanoseconds: step)
+                    waited += step
+                    if isCancelled() { return nil }
                 }
-                counts[deviceName(usage.preferred), default: 0] += 1
+                return nil
             }
-            guard total > 0 else {
-                return ["    no operations"]
-            }
-            let parts = counts
-                .sorted { $0.value > $1.value }
-                .map { "\($0.key) \($0.value)" }
-                .joined(separator: ", ")
-            return ["    \(total) op(s) — \(parts)"]
-        } catch {
-            return ["    unavailable — \(error.localizedDescription)"]
+            let first = await group.next() ?? nil
+            group.cancelAll()
+            return first
         }
+
+        guard let plan = loaded else {
+            return ["    timed out or cancelled after \(planTimeout / 1_000_000_000) s"]
+        }
+
+        guard case let .program(program) = plan.modelStructure else {
+            return ["    not an ML Program — no per-operation plan"]
+        }
+        guard let main = program.functions["main"] else {
+            return ["    no main function"]
+        }
+
+        var counts: [String: Int] = [:]
+        var total = 0
+        for operation in main.block.operations {
+            total += 1
+            guard let usage = plan.deviceUsage(for: operation) else {
+                counts["unknown", default: 0] += 1
+                continue
+            }
+            counts[deviceName(usage.preferred), default: 0] += 1
+        }
+        guard total > 0 else {
+            return ["    no operations"]
+        }
+        let parts = counts
+            .sorted { $0.value > $1.value }
+            .map { "\($0.key) \($0.value)" }
+            .joined(separator: ", ")
+        return ["    \(total) op(s) — \(parts)"]
     }
 
     @available(iOS 18.0, *)
@@ -764,7 +903,7 @@ enum KaraokeProbe {
         model: KaraokeVocalModel,
         progress: @escaping (Double?, String) -> Void,
         isCancelled: @escaping () -> Bool
-    ) throws -> [String] {
+    ) async throws -> [String] {
         var lines: [String] = []
         let (mixLeft, mixRight, note) = try readStereo44k(url)
         let count = mixLeft.count
@@ -786,12 +925,8 @@ enum KaraokeProbe {
         let windowRight = UnsafeMutablePointer<Float>.allocate(capacity: window)
         let outLeft = UnsafeMutablePointer<Float>.allocate(capacity: window)
         let outRight = UnsafeMutablePointer<Float>.allocate(capacity: window)
-        defer {
-            windowLeft.deallocate()
-            windowRight.deallocate()
-            outLeft.deallocate()
-            outRight.deallocate()
-        }
+        // ⚠️ 同上：**故意不释放**。某一次推理超时之后后台仍在读这几个缓冲，
+        // 在这里 `deallocate` 就是 use-after-free。
 
         let totalWindows = (count + fileHop - 1) / fileHop
         let started = CFAbsoluteTimeGetCurrent()
@@ -811,8 +946,17 @@ enum KaraokeProbe {
                 windowLeft[i] = 0
                 windowRight[i] = 0
             }
-            try model.separate(left: windowLeft, right: windowRight,
-                               vocalsLeft: outLeft, vocalsRight: outRight)
+            let inferenceError = await separateWithTimeout(
+                model: model,
+                left: windowLeft,
+                right: windowRight,
+                vocalsLeft: outLeft,
+                vocalsRight: outRight
+            )
+            if let inferenceError = inferenceError {
+                lines.append("file: stopped after \(processed) window(s) — \(inferenceError.localizedDescription)")
+                return lines
+            }
             for i in 0..<available {
                 var gain: Float = 1
                 if start > 0 && i < fade {

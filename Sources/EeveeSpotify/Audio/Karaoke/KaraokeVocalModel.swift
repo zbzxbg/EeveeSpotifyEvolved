@@ -15,6 +15,9 @@ final class KaraokeVocalModel {
         case unexpectedOutput(MLMultiArrayDataType)
         case stftUnavailable
         case badAudioFormat(String)
+        /// 一次推理超过了调用方愿意等的时间。Core ML 没有取消入口，
+        /// 这个错误只表示"我们不等了"，推理本身还在后台跑。
+        case inferenceTimedOut
 
         var errorDescription: String? {
             switch self {
@@ -30,6 +33,8 @@ final class KaraokeVocalModel {
                 return "STFT setup failed"
             case .badAudioFormat(let detail):
                 return "audio must be 44.1 kHz stereo float — \(detail)"
+            case .inferenceTimedOut:
+                return "the prediction did not return in time (this combination is too slow here)"
             }
         }
     }

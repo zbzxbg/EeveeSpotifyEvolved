@@ -122,11 +122,26 @@ final class KaraokeProbeModel: ObservableObject {
         }
     }
 
-    /// 取消当前这一轮。自检在下一轮循环里退出；下载由 `KaraokeDownloader` 立刻停。
+    /// 取消当前这一轮。
+    ///
+    /// 分两档处理，因为两件事的响应速度不一样：
+    /// · **下载**能立刻停（`KaraokeDownloader.cancel` 是同步的），界面当场恢复；
+    /// · **自检**只能等当前那一次推理结束 —— Core ML 没有取消入口，最长要等
+    ///   `inferenceTimeout`（45 秒）。所以这里先把状态改成"取消中"并把按钮放出来，
+    ///   后台任务真回来时再收尾，用户不必对着一个灰按钮干等。
     func cancel() {
         cancelToken.cancel()
         KaraokeProbe.cancelDownload()
-        status = "cancelling…"
+
+        // 下载那条是同步停的，直接把界面收回来。
+        if case .downloading = activity {
+            finish()
+            lines = ["cancelled"]
+            return
+        }
+
+        // 自检：还在跑就只改文案，等后台任务返回。
+        status = "cancelling — waiting for the current window to finish"
     }
 
     /// 删除模型：顺手把残留的续传数据与暂存目录一起清掉。
@@ -158,16 +173,26 @@ final class KaraokeProbeModel: ObservableObject {
 
     // MARK: - 计算单元（算子落在哪个设备上）
 
-    /// 单独一个动作，不进自检的扫描循环：`MLComputePlan` 要为每份模型重新编译一次，
-    /// 塞进计时扫描会让本来就要几分钟的自检再翻一倍。
+    /// 单独一个动作，不进自检的计时扫描：`MLComputePlan` 要为每一档计算单元把模型
+    /// 完整加载并编译一次，塞进扫描会让本来就要几分钟的自检再翻一倍。
+    ///
+    /// 这一档本身也很慢（30 MB 模型单档几十秒、两档一分钟起），所以和其它动作一样
+    /// 报进度、可取消 —— 否则界面只有一个转圈，用户只能干等到怀疑卡死。
     func checkComputeUnits() {
         guard !activity.isBusy else { return }
+        cancelToken.reset()
         activity = .selfTest
         lines = []
         publish(nil, "reading the compute plan")
 
+        let token = cancelToken
         Task {
-            let result = await KaraokeProbe.checkComputeUnits()
+            let result = await KaraokeProbe.checkComputeUnits(
+                progress: { [weak self] fraction, note in
+                    DispatchQueue.main.async { self?.publish(fraction, note) }
+                },
+                isCancelled: { token.isCancelled }
+            )
             DispatchQueue.main.async {
                 self.lines = result
                 self.finish()

@@ -128,6 +128,9 @@ final class KaraokeDownloader: NSObject {
     ///
     /// 成功返回时模型已经通过大小与 SHA-256 校验并整体搬进了正式目录；
     /// 失败抛出的错误会带上具体是哪个文件、为什么。
+    ///
+    /// 同一个模型已经在下载时再点一次，会拿到 `.busy` 而不是**另起一份** ——
+    /// 两条任务写同一个 staging 会互相覆盖，结果是一份谁也不认识的半成品。
     func download(
         _ kind: KaraokeModelStore.Kind,
         progress: @escaping (Double, String) -> Void
@@ -159,20 +162,38 @@ final class KaraokeDownloader: NSObject {
             }
         }
 
+        // ⚠️ 走到这里**不代表成功**：取消也是"continuation 被 resume 成 error 然后抛出去"，
+        // 而取消发生在 `didFinishDownloadingTo` 与 `verify` 之间时，`withCheckedThrowingContinuation`
+        // 已经返回，控制流会继续往下 —— 于是把一个刚被取消的暂存目录搬进正式目录。
+        // 表现就是"点了取消，模型却装上了"或"删除之后又冒出来"。
+        // 所以 commit 之前必须再确认一次：这次 job 还是活的、且没被取消。
+        try stateQueue.sync {
+            guard activeJob == nil, !job.cancelled else {
+                throw DownloadError.cancelled
+            }
+        }
         try commit(kind)
     }
 
     /// 取消当前任务。已经下完的部分留在 staging，半截的由 `resumeData` 记着。
+    ///
+    /// 用 `sync` 而不是 `async`：用户点取消之后界面要**立刻**回到可操作状态，
+    /// 而 `async` 只是排进队列 —— 如果此刻队列上正压着一次 209 MB 的 SHA-256 校验
+    /// （在 `verifyQueue` 上跑，但结果要回 `stateQueue` 落地），那一下取消要等它读完才生效。
+    ///
+    /// 死锁边界：`stateQueue` 同时是 URLSession 的 delegate 队列，所以这条**只能在主线程**调，
+    /// `dispatchPrecondition` 把约束变成运行期可查的。
     func cancel() {
-        stateQueue.async {
+        dispatchPrecondition(condition: .onQueue(.main))
+        stateQueue.sync {
             guard let job = self.activeJob else { return }
             job.cancelled = true
             if let task = job.task {
                 task.cancel()
-            } else {
-                // 还没起任务（正在校验 / 正准备下一个文件）：直接收尾。
-                self.finish(job, error: DownloadError.cancelled)
             }
+            // 无论有没有正在跑的任务，都当场收尾：等 URLSession 的
+            // `didCompleteWithError` 回来可能还要一拍，而界面已经显示"取消中"了。
+            finish(job, error: DownloadError.cancelled)
         }
     }
 
