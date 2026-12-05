@@ -215,6 +215,17 @@ static BOOL tryDecrypt(FILE *input, NSData *identifier, NSDictionary *candidate,
                 fclose(input);
                 bestTried = MAX(bestTried, tried);
                 bestTotal = MAX(bestTotal, total);
+                // 头几个文件的明细：预算是不是在前几个就被吃光、每个文件试了多少
+                // 假设，只有这组数字能回答。只记前 8 个，免得结果里全是噪声。
+                if (openedCount <= 8) {
+                    NSMutableArray *trace = details[@"file_trace"] ?: [NSMutableArray array];
+                    [trace addObject:@{@"cache_id": [cacheID substringToIndex:8],
+                                       @"bytes": @(info.st_size),
+                                       @"tried": @(tried),
+                                       @"total": @(total),
+                                       @"budget_left": @(previewBudget)}];
+                    details[@"file_trace"] = trace;
+                }
                 if (ok) {
                     // 命中即返回：探测只回答"能不能解开"，不需要枚举所有文件。
                     result.stage = SAPCacheProbeStageValid;

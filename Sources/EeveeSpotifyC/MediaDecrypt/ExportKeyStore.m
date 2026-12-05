@@ -180,9 +180,25 @@ BOOL SAPExportKeyStoreIsUnsealed(NSData *file) {
 
 NSArray<NSData *> *SAPExportKeyStoreFileIDs(void) {
     NSMutableArray<NSData *> *result = [NSMutableArray array];
+    NSMutableSet<NSData *> *seen = [NSMutableSet set];
     os_unfair_lock_lock(&keyLock);
-    for (unsigned i = 0; i < 1024; i++)
-        if (keys[i].used) [result addObject:[NSData dataWithBytes:keys[i].file length:20]];
+    // 两张表都要看：16 字节密钥在 `keys`，28 字节记录在 `keyBlobs`。只遍历
+    // 前者会漏掉「只有记录、没有 16 字节密钥」的文件 —— 那种文件在探测里
+    // 会被当成没有密钥，而它其实是有的，只是形态不同。
+    for (unsigned i = 0; i < 1024; i++) {
+        if (!keys[i].used) continue;
+        NSData *file = [NSData dataWithBytes:keys[i].file length:20];
+        if ([seen containsObject:file]) continue;
+        [seen addObject:file];
+        [result addObject:file];
+    }
+    for (unsigned i = 0; i < 256; i++) {
+        if (!keyBlobs[i].used) continue;
+        NSData *file = [NSData dataWithBytes:keyBlobs[i].file length:20];
+        if ([seen containsObject:file]) continue;
+        [seen addObject:file];
+        [result addObject:file];
+    }
     os_unfair_lock_unlock(&keyLock);
     return result;
 }

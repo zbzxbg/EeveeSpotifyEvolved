@@ -115,6 +115,18 @@ final class CacheProbeModel: ObservableObject {
             if let failures = storage["guard_failures"] { lines.append("存储指纹不符：\(failures)") }
         }
 
+        // 头几个文件的明细：预算是不是在前几个就被吃光、每个文件试了多少假设。
+        if let trace = details["file_trace"] as? [[String: Any]], !trace.isEmpty {
+            lines.append("前几个文件：")
+            for entry in trace.prefix(5) {
+                let id = entry["cache_id"] as? String ?? "?"
+                let bytes = entry["bytes"] ?? "?"
+                let tried = entry["tried"] ?? "?"
+                let left = entry["budget_left"] ?? "?"
+                lines.append("  \(id)… \(bytes)B 试\(tried) 余\(left)")
+            }
+        }
+
         // 每个观察点被触发了多少次。区分「hook 没装上」与「装上了但守卫拒绝」
         // 全靠这一组数字：全是 0 说明 trampoline 根本没被调用。
         if let observation = details["observation"] as? [String: Any] {
