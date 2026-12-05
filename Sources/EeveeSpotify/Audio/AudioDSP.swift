@@ -111,11 +111,11 @@ enum AudioDSP {
     /// 只有 DSP 打开时限幅才生效：关闭时的淡出必须真的逐位回到原声。
     private static var renderLimiterActive = false
 
-    /// 每个块（≈23ms）把"当前系数"往"目标系数"拉近的比例。
+    /// 每个块（≈23ms）把“当前系数”往“目标系数”拉近的比例。
     ///
-    /// 0.25 ⇒ 大约 4 个块（≈90ms）走完九成。拖滑杆时必须这样过渡：直接换系数会让滤波器的
-    /// 状态与冲激响应同时突变，听起来就是一格一格的咔哒声。
-    private static let coefficientSmoothing = 0.25
+    /// 0.08 ⇒ 大约 28 个块（≈640ms）走完九成。大幅 EQ 变化时也给滤波器留出更缓的过渡；
+    /// 直接切系数会让滤波器状态与冲激响应同时突变，听起来就是咔哒或爆音。
+    private static let coefficientSmoothing = 0.08
 
     private static var renderEnabled = false
     /// 这一块要不要真的处理。与 `renderEnabled` 分开：关开关时先淡出到恒等，再退出处理。
