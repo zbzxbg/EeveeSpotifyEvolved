@@ -1,0 +1,185 @@
+import Foundation
+import UIKit
+
+/// 长按卡拉OK键展开的面板：一条人声量滑杆 + 一个开关。
+///
+/// 为什么是面板而不是常驻滑杆：常驻控件要抢听歌页的版面与触摸，而它的锚点在
+/// 竖屏与横屏下不是同一个 —— 收藏键在横屏是被按下去的，队列字形在有些设备上
+/// 根本不出现，挂上去就是悬空。面板挂在键自己身上，键在哪它就在哪，不依赖
+/// 任何别的位置。
+///
+/// 滑杆直接驱动 `KaraokeEngine.setVocalLevel`：那是我们自己的分离链路（模型在
+/// 进程内跑），所以可以连续调。Spotify 自带的掩码那条路只有开/关，不在这条
+/// 滑杆上。
+///
+/// 面板自己管生命周期：点面板外、或再点一次键，都收掉。它不进入听歌页的视图
+/// 层级管理（不进 `passThrough` 那套），因为面板是浮层，收掉之后不该留下任何
+/// 登记。
+@available(iOS 18.0, *)
+enum KaraokeVocalPanel {
+
+    /// 当前展开的面板。同一时刻只允许一个。
+    private static weak var current: UIView?
+
+    /// 在 `host` 里弹出面板，位置贴着 `anchor` 的上方。
+    ///
+    /// 贴着上方而不是下方：键在标题行上，下方是歌词正文，面板盖上去会挡住
+    /// 用户正在看的那几行。
+    static func present(from anchor: UIView, in host: UIView) {
+        dismiss()
+
+        let anchorFrame = anchor.convert(anchor.bounds, to: host)
+        let width: CGFloat = 232
+        let height: CGFloat = 116
+
+        // 右对齐到键的右沿，再夹进安全区 —— 键本身贴近屏幕右沿，直接居中对齐
+        // 会让面板越界。
+        var x = anchorFrame.maxX - width
+        x = max(host.safeAreaInsets.left + 8,
+                min(x, host.bounds.width - host.safeAreaInsets.right - width - 8))
+        var y = anchorFrame.minY - height - 10
+        // 上方放不下时翻到下方。
+        if y < host.safeAreaInsets.top + 8 {
+            y = anchorFrame.maxY + 10
+        }
+
+        let panel = PanelView(frame: CGRect(x: x, y: y, width: width, height: height))
+        host.addSubview(panel)
+        current = panel
+    }
+
+    static func dismiss() {
+        current?.removeFromSuperview()
+        current = nil
+    }
+
+    static var isPresented: Bool { current != nil }
+
+    // MARK: - 面板
+
+    /// 面板本体。不是 `private`：下面的 `UIGestureRecognizerDelegate` 扩展要引用它。
+    final class PanelView: UIView {
+
+        private let title = UILabel()
+        private let slider = UISlider()
+        private let valueLabel = UILabel()
+        private let toggle = UISwitch()
+
+        override init(frame: CGRect) {
+            super.init(frame: frame)
+            // 面板是浮层，用系统材质：听歌页底色一直在变（封面取色），
+            // 写死一个颜色在某些封面上会糊成一片。
+            let blur = UIVisualEffectView(effect: UIBlurEffect(style: .systemChromeMaterialDark))
+            blur.frame = bounds
+            blur.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            blur.layer.cornerRadius = 14
+            blur.layer.cornerCurve = .continuous
+            blur.clipsToBounds = true
+            addSubview(blur)
+
+            title.text = "karaoke_vocal_panel_title".localized
+            title.font = .preferredFont(forTextStyle: .caption1)
+            title.textColor = UIColor.white.withAlphaComponent(0.7)
+
+            valueLabel.font = .monospacedDigitSystemFont(ofSize: 12, weight: .medium)
+            valueLabel.textColor = .white
+            valueLabel.textAlignment = .right
+
+            // 滑杆的语义：0 = 保留原唱，1 = 人声完全去掉。
+            // 与 `KaraokeEngine.setVocalLevel` 的参数方向一致，不做反转 ——
+            // 反转会让"拖到右边更干净"这个直觉在代码里也要反着想。
+            slider.minimumValue = 0
+            slider.maximumValue = 1
+            slider.value = KaraokeEngine.currentVocalLevel
+            slider.minimumTrackTintColor = .white
+            slider.maximumTrackTintColor = UIColor.white.withAlphaComponent(0.25)
+            slider.addTarget(self, action: #selector(sliderChanged), for: .valueChanged)
+
+            toggle.isOn = KaraokeEngine.isEnabled
+            toggle.addTarget(self, action: #selector(toggleChanged), for: .valueChanged)
+
+            for view in [title, slider, valueLabel, toggle] {
+                view.translatesAutoresizingMaskIntoConstraints = false
+                addSubview(view)
+            }
+
+            NSLayoutConstraint.activate([
+                title.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 14),
+                title.topAnchor.constraint(equalTo: topAnchor, constant: 12),
+
+                toggle.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -14),
+                toggle.centerYAnchor.constraint(equalTo: title.centerYAnchor),
+                toggle.transform = CGAffineTransform(scaleX: 0.75, y: 0.75),
+
+                slider.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 14),
+                slider.trailingAnchor.constraint(equalTo: valueLabel.leadingAnchor, constant: -10),
+                slider.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -14),
+
+                valueLabel.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -14),
+                valueLabel.centerYAnchor.constraint(equalTo: slider.centerYAnchor),
+                valueLabel.widthAnchor.constraint(equalToConstant: 40),
+            ])
+
+            refreshLabels()
+
+            // 点面板外收掉。用 `UITapGestureRecognizer` 挂在宿主上，点完即撤，
+            // 不常驻 —— 常驻的话听歌页每次触摸都要多走一遍识别。
+            let tap = UITapGestureRecognizer(target: self, action: #selector(hostTapped))
+            tap.delegate = self
+            superview?.addGestureRecognizer(tap)
+            outsideTap = tap
+        }
+
+        required init?(coder: NSCoder) {
+            fatalError("init(coder:) is not used")
+        }
+
+        private weak var outsideTap: UITapGestureRecognizer?
+
+        deinit {
+            if let outsideTap, let view = outsideTap.view {
+                view.removeGestureRecognizer(outsideTap)
+            }
+        }
+
+        @objc private func hostTapped() {
+            KaraokeVocalPanel.dismiss()
+        }
+
+        @objc private func sliderChanged() {
+            KaraokeEngine.setVocalLevel(slider.value)
+            // 拖到 0 以上就意味着"要用这个功能"，顺手把开关打开 ——
+            // 否则用户拖了滑杆却什么都没变，只会以为坏了。
+            if slider.value > 0.01, !KaraokeEngine.isEnabled {
+                KaraokeEngine.setEnabled(true)
+                toggle.setOn(true, animated: true)
+            }
+            refreshLabels()
+            NowPlayingKaraokeButton.refresh()
+        }
+
+        @objc private func toggleChanged() {
+            KaraokeEngine.setEnabled(toggle.isOn)
+            refreshLabels()
+            NowPlayingKaraokeButton.refresh()
+        }
+
+        private func refreshLabels() {
+            let percent = Int((KaraokeEngine.currentVocalLevel * 100).rounded())
+            valueLabel.text = "\(percent)%"
+            let enabled = KaraokeEngine.isEnabled
+            slider.isEnabled = enabled
+            slider.alpha = enabled ? 1 : 0.4
+            valueLabel.alpha = enabled ? 1 : 0.4
+        }
+    }
+}
+
+@available(iOS 18.0, *)
+extension KaraokeVocalPanel.PanelView: UIGestureRecognizerDelegate {
+    /// 面板内部的点击不该被"点外面收掉"吃掉。
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+        guard let touched = touch.view else { return true }
+        return !touched.isDescendant(of: self)
+    }
+}

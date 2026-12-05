@@ -1,14 +1,21 @@
-// 听歌页的卡拉OK麦克风：一枚 44×44 的透明命中区，只画麦克风字形（没有圆底），
+// 听歌页的卡拉OK键：一枚 44×44 的透明命中区，只画字形（没有圆底），
 // 贴在**页内歌词**标题行的右端。
 //
 // 位置的理由：歌词模式下封面缩成 64pt 缩略图、标题挪到它右边，标题行右侧到屏幕右沿
 // 那一整段是空的，而且只在歌词模式出现 —— 正好是用户会想跟唱的时刻。不放在
 // 歌词正文右边缘：正文居中，那一列会压住文字，还会抢走"点某一行跳转"的触摸。
 //
+// 字形用 `wand.and.stars`：麦克风说的是「唱歌」，而这个键做的是「把某一样东西从
+// 混音里分离出去」，棒与星才是那个动作的图形语言。
+//
+// 交互两档：
+//   · 单击  开关人声消除；
+//   · 长按  展开面板，连续调人声量（`KaraokeVocalPanel`）。
+//
 // 三态：
-//   · 关闭        `mic.slash`，55% 不透明度；
-//   · 准备中      缓冲还没攒满一个窗（约 2 秒）`mic.fill` + 一圈进度弧；
-//   · 开启        `mic.fill`，纯白。
+//   · 关闭       55% 不透明度；
+//   · 准备中      缓冲还没攒满一个窗（约 2 秒）一圈进度弧；
+//   · 开启       纯白。
 //
 // 只在 `KaraokeEngine.isAvailable`（iOS 18+ 且装了模型）时出现。模型没装时画一颗
 // 点了没反应的键，比不画更糟。
@@ -81,8 +88,18 @@ enum NowPlayingKaraokeButton {
     /// 把键收掉（退出歌词模式 / 开关关闭 / 页面销毁）。
     @MainActor
     static func remove() {
+        // 键不在了，面板也没有依附对象，一起收掉。
+        if #available(iOS 18.0, *) {
+            KaraokeVocalPanel.dismiss()
+        }
         view?.removeFromSuperview()
         view = nil
+    }
+
+    /// 让键重画一次（面板里改了开关或人声量之后）。
+    @MainActor
+    static func refresh() {
+        view?.refreshAppearance()
     }
 
     /// 键的落点：标题行的竖直中线、右沿留 `trailingInset`。
@@ -148,7 +165,22 @@ final class NowPlayingKaraokeControl: UIControl {
         glyph.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         addSubview(glyph)
 
+        // 长按展开面板。`cancelsTouchesInView` 保持默认的 true：长按一旦成立，
+        // 就不该再触发 `.touchUpInside`（否则一次长按会先开面板再关掉人声）。
+        let longPress = UILongPressGestureRecognizer(
+            target: self,
+            action: #selector(handleLongPress(_:))
+        )
+        longPress.minimumPressDuration = 0.45
+        addGestureRecognizer(longPress)
+
         refreshAppearance()
+    }
+
+    @objc private func handleLongPress(_ recognizer: UILongPressGestureRecognizer) {
+        guard recognizer.state == .began else { return }
+        guard let host = window else { return }
+        KaraokeVocalPanel.present(from: self, in: host)
     }
 
     required init?(coder: NSCoder) {
@@ -167,19 +199,16 @@ final class NowPlayingKaraokeControl: UIControl {
     /// 按引擎状态刷新图标与颜色。
     func refreshAppearance() {
         let on = KaraokeEngine.isEnabled
-        // 只画字形、不铺圆底。`music.mic` 是 Apple Music 那颗斜放的麦克风；
-        // 老系统 / 符号缺失时退回 `mic.fill` / `mic.slash`。
+        // 只画字形、不铺圆底。`wand.and.stars` 是系统自带的那颗斜棒 + 三颗星；
+        // 符号缺失时退回 `sparkles`（同一个语义，只是没有棒）。
         let configuration = UIImage.SymbolConfiguration(pointSize: 20, weight: .semibold)
-        let preferred = UIImage(systemName: "music.mic", withConfiguration: configuration)
-        let fallback = UIImage(
-            systemName: on ? "mic.fill" : "mic.slash",
-            withConfiguration: configuration
-        )
+        let preferred = UIImage(systemName: "wand.and.stars", withConfiguration: configuration)
+        let fallback = UIImage(systemName: "sparkles", withConfiguration: configuration)
         if let image = preferred ?? fallback {
             glyph.image = image.withRenderingMode(.alwaysTemplate)
         }
         glyph.tintColor = UIColor.white.withAlphaComponent(on ? 1.0 : 0.55)
-        accessibilityLabel = on ? "Karaoke on" : "Karaoke off"
+        accessibilityLabel = on ? "Vocal removal on" : "Vocal removal off"
         accessibilityTraits = on ? [.button, .selected] : [.button]
 
         // 开着但还没攒够一个窗：画进度弧。这里不做动画，只在刷新时改一段静态弧，
