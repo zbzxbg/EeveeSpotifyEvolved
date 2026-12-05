@@ -61,6 +61,11 @@ enum KaraokeEngine {
     private static var enabled = false
     /// 人声电平 0…1：0 = 只听伴奏，1 = 原样。
     private static var vocalLevel: Float = 0.0
+    /// 目标增益。1 = 出声，0 = 静音。render 侧往它平滑逼近。
+    ///
+    /// 为什么不能直接切：打开时前面有 2 秒静音，静音结束那一下如果从 0 直接跳到原电平，
+    /// 就是一次阶跃 —— 扬声器上听起来是一声 pop。关掉时同理。
+    private static var targetGain: Float = 0
 
     // MARK: - 环形缓冲（非交错立体声）
 
@@ -97,6 +102,16 @@ enum KaraokeEngine {
 
     private static var renderEnabled = false
     private static var renderVocalLevel: Float = 0.0
+    /// render 侧当前增益。逐样本往 `renderTargetGain` 靠。
+    private static var renderGain: Float = 0
+    private static var renderTargetGain: Float = 0
+
+    /// 增益每帧的靠拢系数。
+    ///
+    /// 按"约 60 ms 走完 95%"折算：44100 Hz 下 60 ms ≈ 2646 帧，要让 `(1-k)^2646 ≈ 0.05`，
+    /// k ≈ 0.00113。取 0.0012。比逐块（23 ms）更细 —— 这块可能是几百帧，
+    /// 用逐样本能保证在任何块大小下都是同一条曲线。
+    private static let gainSmoothing: Float = 0.0012
 
     // MARK: - 可用性
 
@@ -143,7 +158,10 @@ enum KaraokeEngine {
 
     // MARK: - 控制
 
-    /// 打开 / 关闭。打开前先清缓冲：上一首的尾巴不能播出来。
+    /// 打开 / 关闭。
+    ///
+    /// 关闭**不立刻清环**：render 侧还要靠环里那一段做淡出（约 60 ms）。
+    /// 清早了它只能淡到静音，听起来是"声音被掐断"。所以先停 worker、等增益归零，再清。
     static func setEnabled(_ value: Bool) {
         guard #available(iOS 18.0, *) else { return }
         if value, !isAvailable {
@@ -157,15 +175,30 @@ enum KaraokeEngine {
             enabled = true
             os_unfair_lock_unlock(lock)
             KaraokeEngineWorker.shared.start()
+            writeDebugLog("[\(logTag)] on")
         } else {
             os_unfair_lock_lock(lock)
             enabled = false
             os_unfair_lock_unlock(lock)
             KaraokeEngineWorker.shared.stop()
-            // 关掉之后环里那 2 秒是"上一刻的声音"，下次打开必须从干净状态起。
-            clearRings()
+            scheduleClearAfterFadeOut()
+            writeDebugLog("[\(logTag)] off (fading out)")
         }
-        writeDebugLog("[\(logTag)] \(value ? "on" : "off")")
+    }
+
+    /// 等淡出走完再清环。
+    ///
+    /// 曲线实测：淡出到 0.005 约 100 ms（44100 Hz、k = 0.0012），这里等 200 ms 留足余量。
+    /// 期间 render 侧还在读环，所以**不能**当场清。
+    private static func scheduleClearAfterFadeOut() {
+        let expected = generation
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+            // 这 200 ms 里用户可能又开关过：代变了就说明有人重新打开（或换了歌），
+            // 那次已经自己清过环，这里再清一次会把刚攒的缓冲清掉。
+            guard !isEnabled, expected == generation else { return }
+            clearRings()
+            renderGain = 0
+        }
     }
 
     static func setVocalLevel(_ level: Float) {
@@ -178,6 +211,12 @@ enum KaraokeEngine {
     ///
     /// 只在控制线程上、且没有人在跑的时候调：`enabled` 先落下来让 render 侧直接返回，
     /// 清完再恢复 —— 否则 render 会在清到一半时读到半旧半新的环。
+    ///
+    /// 换歌时不需要淡出：那一刻 Spotify 自己正在交叉淡入下一首，我们这 2 秒的尾巴
+    /// 本来就该消失。真正需要淡的只有"用户手动开关"。
+    ///
+    /// ⚠️ 这一条**不用于关闭**：关闭要走 `scheduleClearAfterFadeOut()`，
+    /// 否则淡出还没播完环就被清了，声音是被掐断而不是淡掉的。
     static func reset() {
         os_unfair_lock_lock(lock)
         let wasEnabled = enabled
@@ -214,17 +253,26 @@ enum KaraokeEngine {
 
     /// 原回调填完 `ioData` 之后进来。
     ///
-    /// 关着时**一个样本都不碰** —— 这是逐位回到原声的保证。
-    /// 开着但定稿位置还没追上时输出静音，就是那 2 秒的安静。
+    /// 三档：
+    /// · **关着且增益已经归零** —— 一个样本都不碰，逐位回到原声；
+    /// · **正在淡入** —— 增益从 0 往上爬，`original × (1−g) + 分离结果 × g`；
+    /// · **全开** —— g = 1，纯分离结果。
+    ///
+    /// 淡出那一档同样是这个式子（g 往下爬），所以开关两个方向都不会有阶跃。
     static func process(ioData: UnsafeMutableRawPointer?, numberFrames: UInt32) {
         guard let ioData, numberFrames > 0 else { return }
 
         if os_unfair_lock_trylock(lock) {
             renderEnabled = enabled
             renderVocalLevel = vocalLevel
+            renderTargetGain = enabled ? 1 : 0
             os_unfair_lock_unlock(lock)
         }
-        guard renderEnabled else { return }
+        // 关着、而且上一次已经淡到底：什么都不做。这是"逐位原声"的保证。
+        guard renderEnabled || renderGain > 0.0001 else {
+            renderGain = 0
+            return
+        }
 
         let buffers = UnsafeMutableAudioBufferListPointer(
             ioData.assumingMemoryBound(to: AudioBufferList.self)
@@ -235,6 +283,7 @@ enum KaraokeEngine {
         // 这个块在时间轴上的起点：输出要落后一个窗。
         let outputStart = writeCursor - Int64(latencyFrames)
 
+        // 淡出期间照样写输入：读的是 2 秒前的位置，多写这几块不会影响正在淡出的那一段。
         writeInput(buffers: buffers, frames: frames, start: writeCursor)
         writeCursor += Int64(frames)
 
@@ -272,7 +321,14 @@ enum KaraokeEngine {
         }
     }
 
-    /// 从输出环读「一个窗之前」的那一段，按电平混进 `ioData`。
+    /// 从输出环读「一个窗之前」的那一段，按增益与电平混进 `ioData`。
+    ///
+    /// 混音式：`original × (1−g) + separated × g`。
+    /// · g = 0 ⇒ 逐位原声（淡出到底那一档）；
+    /// · g = 1 ⇒ 纯分离结果；
+    /// · 中间 ⇒ 淡入淡出。
+    ///
+    /// `g` 逐样本往 `renderTargetGain` 靠，所以任何块大小下都是同一条曲线。
     private static func readOutput(
         buffers: UnsafeMutableAudioBufferListPointer,
         frames: Int,
@@ -282,21 +338,51 @@ enum KaraokeEngine {
         let settled = renderedCursor
 
         for frame in 0..<frames {
+            // 先把增益往目标挪一格。放在逐样本循环里（不是逐块），
+            // 这样块大小变化时曲线不变。
+            renderGain += (renderTargetGain - renderGain) * gainSmoothing
+
             let position = start + Int64(frame)
-            var left: Float = 0
-            var right: Float = 0
-            // 还没定稿（含 position < 0，即刚打开的那 2 秒）：静音。
-            if position >= 0, position < settled {
-                let slot = Int(position % Int64(ringCapacity))
-                let vocalsL = outputVocalsLeft[slot]
-                let vocalsR = outputVocalsRight[slot]
-                left = vocalsL * renderVocalLevel + outputBackingLeft[slot]
-                right = vocalsR * renderVocalLevel + outputBackingRight[slot]
+            let slot = Int(position % Int64(ringCapacity))
+            // 还没定稿（含 position < 0，即刚打开的那 2 秒）：分离那一路当静音。
+            let ready = position >= 0 && position < settled
+            let vocalsL = ready ? outputVocalsLeft[slot] : 0
+            let vocalsR = ready ? outputVocalsRight[slot] : 0
+            let backingL = ready ? outputBackingLeft[slot] : 0
+            let backingR = ready ? outputBackingRight[slot] : 0
+
+            let separatedL = vocalsL * renderVocalLevel + backingL
+            let separatedR = vocalsR * renderVocalLevel + backingR
+
+            // 原声直接从 ioData 里读（还没被覆盖）。
+            var originalL: Float = 0
+            var originalR: Float = 0
+            var channels = 1
+            var data: UnsafeMutablePointer<Float>?
+            if interleaved {
+                if let buffer = buffers[0].mData?.assumingMemoryBound(to: Float.self) {
+                    data = buffer
+                    channels = max(Int(buffers[0].mNumberChannels), 1)
+                    originalL = buffer[frame * channels]
+                    originalR = channels > 1 ? buffer[frame * channels + 1] : originalL
+                }
+            } else {
+                if let l = buffers[0].mData?.assumingMemoryBound(to: Float.self) {
+                    originalL = l[frame]
+                }
+                if buffers.count > 1,
+                   let r = buffers[1].mData?.assumingMemoryBound(to: Float.self) {
+                    originalR = r[frame]
+                } else {
+                    originalR = originalL
+                }
             }
 
+            let left = originalL * (1 - renderGain) + separatedL * renderGain
+            let right = originalR * (1 - renderGain) + separatedR * renderGain
+
             if interleaved {
-                guard let data = buffers[0].mData?.assumingMemoryBound(to: Float.self) else { return }
-                let channels = max(Int(buffers[0].mNumberChannels), 1)
+                guard let data else { continue }
                 data[frame * channels] = left
                 if channels > 1 { data[frame * channels + 1] = right }
             } else {
