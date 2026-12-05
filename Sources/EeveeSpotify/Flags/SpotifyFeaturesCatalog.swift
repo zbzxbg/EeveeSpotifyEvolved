@@ -123,6 +123,12 @@ enum SpotifyFeaturesCatalog {
             titleKey: "spotify_features_section_lyrics",
             flags: [
                 SpotifyFeatureFlag(
+                    key: "ios-feature-lyrics.enable_vocal_removal",
+                    labelKey: "spotify_features_vocal_removal",
+                    noteKey: "spotify_features_vocal_removal_note",
+                    minimumSpotifyVersion: "9.1.90"
+                ),
+                SpotifyFeatureFlag(
                     key: "ios-feature-lyrics.vocal_removal_mask_v2_enabled",
                     labelKey: "spotify_features_vocal_removal_mask_v2",
                     noteKey: "spotify_features_vocal_removal_mask_v2_note",
