@@ -77,10 +77,15 @@ struct AppleMusicInterludeRow: View {
     /// ⚠️ 缩放锚点必须用 `dotAnchorX(at:)`：外侧两点是**越界锚点**（1.8 / −0.8），
     /// 于是整排缩放时外两点朝外"展开"、而不是从中心一起鼓起来 ——
     /// 那一下冲峰的样子就是这么来的（把锚点改成 0.5 会明显不像 Apple Music）。
+    ///
+    /// ⚠️ 越界锚点的代价是外两点会画出内容框：竖屏歌词区宽，看不出来；横屏右栏的宽度
+    /// 是按可用空间算出来的，放大那一拍就会顶出栏外（看起来像"呼吸符号溢出边界"）。
+    /// 所以这里按 `horizontalBleed` 预留左右空间，放大到峰值时也仍在行内。
     private func dots(
         presentation: AppleMusicInterludeDotsPresentation
     ) -> some View {
-        HStack(spacing: Self.profile.dotMargin) {
+        let bleed = Self.profile.horizontalBleed
+        return HStack(spacing: Self.profile.dotMargin) {
             ForEach(presentation.dotOpacities.indices, id: \.self) { index in
                 Circle()
                     .fill(primaryColor.opacity(presentation.dotOpacities[index]))
@@ -102,6 +107,8 @@ struct AppleMusicInterludeRow: View {
             height: Self.profile.viewHeight,
             alignment: .leading
         )
+        .padding(.leading, bleed.left)
+        .padding(.trailing, bleed.right)
         .opacity(presentation.opacity)
     }
 }

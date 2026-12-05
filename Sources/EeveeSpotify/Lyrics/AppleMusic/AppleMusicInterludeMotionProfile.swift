@@ -51,6 +51,26 @@ struct AppleMusicInterludeMotionProfile: Hashable, Sendable {
             + CGFloat(max(dotCount - 1, 0)) * dotMargin
     }
 
+    /// 整排放大到峰值时，向左右**越出内容框**的最大距离。
+    ///
+    /// 外侧两点的锚点是越界的（`dotAnchorX` 给 1.8 / −0.8），所以缩放会把它们推到
+    /// 内容框之外 —— 竖屏歌词区很宽时看不出来，横屏右栏的宽度是算出来的，越界那一截
+    /// 就会压出栏外。绘制时把这段预留出来（见 `AppleMusicInterludeRow`）。
+    ///
+    /// 峰值取 `cuePeakScale` 与 `breathUpperScale` 的较大者：两者都会把点放大。
+    var horizontalBleed: (left: CGFloat, right: CGFloat) {
+        let peak = max(cuePeakScale, breathUpperScale)
+        let growth = dotLength * max(peak - 1, 0)
+        var left: CGFloat = 0
+        var right: CGFloat = 0
+        for index in 0..<dotCount {
+            let anchor = dotAnchorX(at: index)
+            left = max(left, growth * anchor)
+            right = max(right, growth * (1 - anchor))
+        }
+        return (max(left, 0), max(right, 0))
+    }
+
     /// 退出动画在下一个歌词时间戳之前就视觉结束（淡出 1.3s、缩放塌缩 1.5s 取较大者）。
     var visualExitDuration: TimeInterval {
         max(

@@ -1,4 +1,5 @@
-// 听歌页的卡拉OK麦克风：一枚 44×44 的圆键，贴在**页内歌词**标题行的右端。
+// 听歌页的卡拉OK麦克风：一枚 44×44 的透明命中区，只画麦克风字形（没有圆底），
+// 贴在**页内歌词**标题行的右端。
 //
 // 位置的理由：歌词模式下封面缩成 64pt 缩略图、标题挪到它右边，标题行右侧到屏幕右沿
 // 那一整段是空的，而且只在歌词模式出现 —— 正好是用户会想跟唱的时刻。不放在
@@ -6,8 +7,8 @@
 //
 // 三态：
 //   · 关闭        `mic.slash`，55% 不透明度；
-//   · 准备中      缓冲还没攒满一个窗（约 2 秒）`mic` + 一圈进度弧；
-//   · 开启        `mic`，主色。
+//   · 准备中      缓冲还没攒满一个窗（约 2 秒）`mic.fill` + 一圈进度弧；
+//   · 开启        `mic.fill`，纯白。
 //
 // 只在 `KaraokeEngine.isAvailable`（iOS 18+ 且装了模型）时出现。模型没装时画一颗
 // 点了没反应的键，比不画更糟。
@@ -127,9 +128,8 @@ final class NowPlayingKaraokeControl: UIControl {
 
     override init(frame: CGRect) {
         super.init(frame: frame)
-        backgroundColor = UIColor.white.withAlphaComponent(0.12)
-        layer.cornerRadius = frame.width / 2
-        layer.cornerCurve = .continuous
+        // 只画字形：不铺圆底，背景完全透明（命中区仍是整个 frame）。
+        backgroundColor = .clear
         clipsToBounds = false
         isUserInteractionEnabled = true
 
@@ -167,11 +167,15 @@ final class NowPlayingKaraokeControl: UIControl {
     /// 按引擎状态刷新图标与颜色。
     func refreshAppearance() {
         let on = KaraokeEngine.isEnabled
-        let symbol = on ? "mic.fill" : "mic.slash"
-        if let image = UIImage(
-            systemName: symbol,
-            withConfiguration: UIImage.SymbolConfiguration(pointSize: 18, weight: .semibold)
-        ) {
+        // 只画字形、不铺圆底。`music.mic` 是 Apple Music 那颗斜放的麦克风；
+        // 老系统 / 符号缺失时退回 `mic.fill` / `mic.slash`。
+        let configuration = UIImage.SymbolConfiguration(pointSize: 20, weight: .semibold)
+        let preferred = UIImage(systemName: "music.mic", withConfiguration: configuration)
+        let fallback = UIImage(
+            systemName: on ? "mic.fill" : "mic.slash",
+            withConfiguration: configuration
+        )
+        if let image = preferred ?? fallback {
             glyph.image = image.withRenderingMode(.alwaysTemplate)
         }
         glyph.tintColor = UIColor.white.withAlphaComponent(on ? 1.0 : 0.55)

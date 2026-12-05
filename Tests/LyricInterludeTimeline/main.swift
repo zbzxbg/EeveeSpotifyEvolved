@@ -434,6 +434,19 @@ requireClose(
 // MARK: - 6. 这一拍该显示什么：三个阶段必须无缝衔接
 
 let motion = AppleMusicInterludeMotionProfile.iOS26_6.timing(for: interlude)
+
+// 越界锚点的预留宽度：放大到峰值时外两点仍在行内，横屏右栏不会画出边界。
+// 两侧都必须是正数，且加起来不超过一个点的直径 —— 越界锚点只在"往外长"那一侧多出
+// (peak − 1) × dotLength，两侧同时预留就是这个量级。
+let profile = AppleMusicInterludeMotionProfile.iOS26_6
+let bleed = profile.horizontalBleed
+require(bleed.left > 0, "the left dot needs room to grow outward")
+require(bleed.right > 0, "the right dot needs room to grow outward")
+require(
+    bleed.left + bleed.right < profile.dotLength * max(profile.cuePeakScale, profile.breathUpperScale),
+    "the reserved bleed stays within one dot's peak diameter"
+)
+
 requireClose(motion.cueOutTime, 36 - 1.8, "cue-out leads the next lyric by 1.8s")
 requireClose(
     motion.visualEndTime,
