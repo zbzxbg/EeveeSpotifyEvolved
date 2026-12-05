@@ -385,6 +385,10 @@ enum AudioDSP {
     fileprivate static func process(ioData: UnsafeMutableRawPointer?, numberFrames: UInt32) {
         guard let ioData, numberFrames > 0 else { return }
 
+        // 卡拉OK这条链**必须在 DSP 的开关判断之前**跑：它有自己的开关，而且
+        // 关掉 EQ 的用户照样要能用人声消除。它自己判开关、自己直接返回。
+        KaraokeEngine.process(ioData: ioData, numberFrames: numberFrames)
+
         if os_unfair_lock_trylock(lock) {
             if enabled {
                 copy(coefficients, to: renderTargetCoefficients, count: chainCapacity)

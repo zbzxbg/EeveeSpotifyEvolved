@@ -204,6 +204,8 @@ enum NowPlayingIOS27 {
     static var lastTrackId = ""
     /// 上一次给 field 上色的曲目（`lastTrackId` 在 `updateArtwork` 里先写了，这里要单独一笔）。
     static var lastFieldTrackId = ""
+    /// 卡拉OK上一次清缓冲时是哪首歌（换歌要清掉环形缓冲）。
+    static var karaokeTrackId = ""
     /// 上一次取色时 Apple 那档配色是哪一条（`""` = 没有）。它动了就要重算底色。
     static var lastFieldAppleKey = ""
     /// 上一次给 field 上色用的**那张图** —— 真正的判据（见 `updateField` 顶部那段：
@@ -1125,6 +1127,13 @@ enum NowPlayingIOS27 {
         // 封面壳还没认出来时也要让"元数据封面"开始加载（它不依赖壳）。
         if let trackId = NowPlayingLyricsPlate.currentTrackId() {
             refreshMetadataArtwork(trackId: trackId)
+            // 换歌时清掉卡拉OK的环形缓冲：上一首的尾巴不能播进下一首。
+            if trackId != karaokeTrackId {
+                karaokeTrackId = trackId
+                if KaraokeEngine.isEnabled {
+                    KaraokeEngine.reset()
+                }
+            }
         }
         // **先摆不依赖封面壳的那几行**：换歌 / 关歌词的头一两拍，新的封面 cell 还没挂到
         // 页面上（`resolvedShell` 返回 nil），若"先 resolve 封面、拿不到就 return"，
@@ -1172,6 +1181,13 @@ enum NowPlayingIOS27 {
         // 开歌词时**等封面缩完再挂**（`lyricsModeRevealed`），否则歌词和宿主第一帧的
         // 深色底会压在那张还没缩小的封面上。
         if lyricsModeActive, lyricsModeRevealed, updateLyricsStage(in: page) { changed = true }
+        // 卡拉OK麦克风：只在页内歌词亮出来之后出现（那时标题行已经让到缩略图右边，
+        // 右侧那一段才是空的）。它不依赖封面壳，但依赖标题行的位置，所以排在它之后。
+        if lyricsModeActive, lyricsModeRevealed {
+            NowPlayingKaraokeButton.place(in: page, titleRow: titleRow)
+        } else {
+            NowPlayingKaraokeButton.remove()
+        }
         // 歌词区左下角那块「歌词来源 / 提供者/翻译者」。
         // 收起时保留视图、alpha 归 0（和歌词一起淡出），下一次打开直接淡入。
         if placeLyricsCredit(in: page) { changed = true }
