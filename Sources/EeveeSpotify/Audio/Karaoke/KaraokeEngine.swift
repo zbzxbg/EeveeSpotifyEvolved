@@ -18,7 +18,8 @@ import os
 /// 要输出时刻 t，需要覆盖 t 的那个窗已定稿：
 /// · t 刚过 1.5s ⇒ 需要窗 S=1.5s 的输入攒到 3.5s，前瞻 2.0s；
 /// · t 快到 3.0s ⇒ 同一个窗，前瞻 0.5s。
-/// 最坏 2.0s ⇒ **延迟取窗长**，这就是打开时"先安静 2 秒"的来源。
+/// 最坏 2.0s ⇒ **延迟取窗长**。但这只影响"分离后的人声/伴奏什么时候跟上"，
+/// **不影响听感**：第一个窗交出来之前增益停在 0、原声照旧播出，交出时才平滑切过去。
 ///
 /// ── 线程模型
 ///
@@ -154,6 +155,14 @@ enum KaraokeEngine {
     private static var writeCursor: Int64 = 0
     /// worker 侧已定稿到哪一帧。render 只读。
     private static var renderedCursor: Int64 = 0
+    /// worker 至少交过一个完整的窗。render 只读。
+    ///
+    /// 增益要等它为真才往上推：分离环在第一窗交出来之前全是零，提前推上去就是
+    /// **整段静音** —— 模型慢一点（比如首窗要编译）听起来就是「开了以后什么声音都没了」。
+    /// 这里宁可多等，也不要把原声切掉。
+    private static var hasProducedWindow = false
+    /// 打开人声消除的时刻，用来量「第一窗多久才出来」。
+    private static var enabledAtNanoseconds: UInt64 = 0
     /// worker 下一个窗的起点。
     private static var nextWindowStart: Int64 = 0
 
@@ -202,7 +211,7 @@ enum KaraokeEngine {
 
     /// 已经攒够一个窗、render 侧有真声音可读。
     ///
-    /// 打开之后到第一个窗算完之间是**静音**的（前瞻 2 秒），界面据此显示"准备中"。
+    /// 打开之后到第一个窗算完之间**原声还在播**（增益停在 0），界面据此显示"准备中"。
     /// 这里刻意不去碰 `renderedCursor` 的锁：它由 worker 单调推进，读到旧值只会让
     /// 界面多显示一拍"准备中"，没有副作用。
     static var hasSettledAudio: Bool {
@@ -249,8 +258,16 @@ enum KaraokeEngine {
             os_unfair_lock_lock(lock)
             enabled = true
             os_unfair_lock_unlock(lock)
+            enabledAtNanoseconds = DispatchTime.now().uptimeNanoseconds
             KaraokeEngineWorker.shared.start()
-            writeDebugLog("[\(logTag)] on")
+            writeDebugLog("[\(logTag)] on — output stays on the original audio until the first window is ready")
+            // 20 秒还没有第一个窗：模型太慢或 worker 卡住。这时原声照旧，
+            // 但界面上那颗键一直是"准备中"，日志里要留下这句话，否则只能靠猜。
+            DispatchQueue.main.asyncAfter(deadline: .now() + 20) {
+                guard isEnabled, !hasProducedWindow else { return }
+                writeDebugLog("[\(logTag)] no window after 20 s —"
+                    + " the original audio is playing unchanged (model too slow or worker stuck)")
+            }
         } else {
             os_unfair_lock_lock(lock)
             enabled = false
@@ -315,6 +332,7 @@ enum KaraokeEngine {
         generation &+= 1
         writeCursor = 0
         renderedCursor = 0
+        hasProducedWindow = false
         nextWindowStart = 0
         clearRing(inputLeft)
         clearRing(inputRight)
@@ -343,7 +361,8 @@ enum KaraokeEngine {
         if os_unfair_lock_trylock(lock) {
             renderEnabled = enabled
             renderVocalLevel = vocalLevel
-            renderTargetGain = enabled ? 1 : 0
+            // 第一窗还没交出来就别把增益推上去：这时候分离环是零，推上去等于静音。
+            renderTargetGain = (enabled && hasProducedWindow) ? 1 : 0
             os_unfair_lock_unlock(lock)
         }
         // 关着、而且上一次已经淡到底：什么都不做。这是"逐位原声"的保证。
@@ -485,6 +504,13 @@ enum KaraokeEngine {
     ) {
         // 这一窗是在上一代里算的（中途换歌 / 关开过一次）：整块丢弃。
         guard windowGeneration == generation else { return }
+        if !hasProducedWindow {
+            hasProducedWindow = true
+            let elapsed = enabledAtNanoseconds == 0 ? 0
+                : Double(DispatchTime.now().uptimeNanoseconds &- enabledAtNanoseconds) / 1_000_000
+            writeDebugLog("[\(logTag)] first window ready after \(Int(elapsed)) ms —"
+                + " output switches to the separated mix")
+        }
         let window = KaraokeFormat.windowFrames
         for i in 0..<window {
             let slot = Int((start + Int64(i)) % Int64(ringCapacity))
