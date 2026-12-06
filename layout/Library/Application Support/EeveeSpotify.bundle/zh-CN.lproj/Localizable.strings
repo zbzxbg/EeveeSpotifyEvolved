@@ -174,6 +174,9 @@ let_the_music_play = "♪";
 liked_songs = "喜欢的歌曲";
 
 contributors = "参与者";
+settings_brand_credit = "由 zbzxbg 维护 · 基于 EeveeSpotifyReincarnated";
+join_telegram = "加入 Telegram";
+join_telegram_subtitle = "版本发布通知、问题反馈与预览";
 
 lrclib_api = "服务器地址";
 

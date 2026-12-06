@@ -15,6 +15,7 @@ import UIKit
 /// 与拆分前一致（`UserDefaults.ownedKeys` 没有删键）。
 ///
 /// ⚠️ 刻意**没有**跟上游那样加 logo 大标题：我们 bundle 里只有 `github.png`。
+/// 顶部只有一行名字与署名（`brandSection`），不放 banner。
 struct EeveeSettingsView: View {
     let navigationController: UINavigationController
     static let spotifyAccentColor = Color(hex: "#1ed760")
@@ -43,6 +44,9 @@ struct EeveeSettingsView: View {
 
     var body: some View {
         List {
+            brandSection
+            telegramSection
+
             EeveeSettingsVersionView()
 
             if !hasShownCommonIssuesTip {
@@ -144,6 +148,59 @@ struct EeveeSettingsView: View {
             WindowHelper.shared.overrideUserInterfaceStyle(.dark)
         }
     }
+
+    /// 顶部：这一版叫什么、谁维护。
+    ///
+    /// 只放一行字，不做大 banner：bundle 里没有自己的标识（见文件头），拿 GitHub 图标当脸
+    /// 只会显得没做过设计。署名本身有意义 —— 这是 GPL-3.0 的 fork，要写清基于什么。
+    private var brandSection: some View {
+        Section {
+            VStack(spacing: 6) {
+                Text(Self.brandName)
+                    .font(.title3.weight(.bold))
+                Text("settings_brand_credit".localized)
+                    .font(.footnote)
+                    .foregroundColor(.secondary)
+                    .multilineTextAlignment(.center)
+            }
+            .frame(maxWidth: .infinity)
+            .listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
+        }
+    }
+
+    /// 「加入 Telegram」：发布通知、问题反馈、预览都在那一个群。
+    ///
+    /// 图标 + 主标题 + 一句副标题，与设置里其它入口同一档信息量；链接是仓库公开的那个群。
+    private var telegramSection: some View {
+        Section {
+            Link(destination: Self.telegramURL) {
+                HStack(spacing: 14) {
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .fill(Self.telegramBlue)
+                        .frame(width: 44, height: 44)
+                        .overlay(
+                            Image(systemName: "paperplane.fill")
+                                .font(.system(size: 20, weight: .semibold))
+                                .foregroundColor(.white)
+                        )
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("join_telegram".localized)
+                            .font(.body.weight(.semibold))
+                            .foregroundColor(Self.telegramBlue)
+                        Text("join_telegram_subtitle".localized)
+                            .font(.footnote)
+                            .foregroundColor(Self.telegramBlue.opacity(0.85))
+                    }
+                }
+                .padding(.vertical, 4)
+            }
+        }
+    }
+
+    private static let brandName = "EeveeSpotify Evolved"
+    private static let telegramBlue = Color(hex: "#229ED9")
+    private static let telegramURL = URL(string: "https://t.me/zbzxbg")!
 
     /// 搜索入口：单独一行，点开是一个带输入框的过滤页。
     ///
