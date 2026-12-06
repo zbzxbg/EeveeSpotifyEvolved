@@ -43,6 +43,7 @@ struct TabBarAndMiniBarSettingsView: View {
         var tabBarHideLabels = UserDefaults.tabBarHideLabels
         var tabBarHideCreate = UserDefaults.tabBarHideCreate
         var tabBarSystemGlass = UserDefaults.tabBarSystemGlass
+        var tabBarMinimizeOnScroll = UserDefaults.tabBarMinimizeOnScroll
         var miniBarGlass = UserDefaults.miniBarGlass
         var miniBarRoundArtwork = UserDefaults.miniBarRoundArtwork
     }
@@ -108,6 +109,18 @@ struct TabBarAndMiniBarSettingsView: View {
                     }
                 )
                 .disabled(!GlassLayout.isEligible)
+
+                // The minimized state needs the system bar (it is that bar's capsule that
+                // shrinks), so it follows the glass switch and the iPhone-only gate.
+                Toggle(
+                    "tab_bar_minimize_on_scroll".localized,
+                    isOn: settingsShadowBinding($shadow.tabBarMinimizeOnScroll) { value in
+                        UserDefaults.tabBarMinimizeOnScroll = value
+                        // 当场落地：不用等下一次页面滚动。
+                        TabBarMinimize.settingsDidChange()
+                    }
+                )
+                .disabled(!GlassLayout.isEligible || !shadow.tabBarSystemGlass)
 
                 if !GlassLayout.isEligible {
                     Text("glass_iphone_only_footer".localized)

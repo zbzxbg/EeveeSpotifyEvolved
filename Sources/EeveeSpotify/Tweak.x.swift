@@ -499,6 +499,13 @@ struct EeveeSpotify: Tweak {
         // 与 `CreateMenu_TabBarItemImpl.CreateMenuTabBarItemView`。
         activateTabBarGlass()
 
+        // 页面主滚动视图的滚动状态（只读 offset，不改 Spotify 的 delegate）。
+        // 标签栏随滚动收起由 `TabBarMinimize` 消费这一份状态；导航栏的大标题收起也走它。
+        onMainThreadSync {
+            ScrollEdgeMeter.start()
+            TabBarMinimize.start()
+        }
+
         // 标签栏内部结构探针：**只读、只打一次日志**，用来量出那条栏的真实层级
         // （谁是底、谁是选中滑块、图标在哪、安全区多少）。
         // 玻璃的尺寸不能按"每颗 103×49"猜：会又难看又挡住选中胶囊 —— 用量出来的值。

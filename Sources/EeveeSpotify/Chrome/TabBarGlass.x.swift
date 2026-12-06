@@ -91,7 +91,7 @@ enum TabBarGlassPlate {
     //
     // ⚠️ 副作用是**故意**的：顺手把宽度报给迷你播放条那条胶囊（两条等宽）。
     @MainActor
-    static func capsuleRect(in bar: UIView, band: CGRect) -> CGRect {
+    static func capsuleRect(in bar: UIView, band: CGRect, compact: Bool = false) -> CGRect {
         let width = min(
             max(16, bar.bounds.width - sideInset * 2),
             max(16, band.width + horizontalPadding * 2)
@@ -99,7 +99,12 @@ enum TabBarGlassPlate {
         capsuleWidth = width
         capsuleWidthRatio = bar.bounds.width > 1 ? width / bar.bounds.width : 0
 
-        let height = min(bar.bounds.height + maxOverhang, max(16, GlassCapsule.height))
+        // The minimized state keeps the width (the tabs stay where they are, so a tap still lands
+        // on the same slot) and only lowers the capsule: a shorter pill reads as "out of the way"
+        // without moving any hit target. The expanded height stays the one the mini bar shares.
+        let height: CGFloat = compact
+            ? min(AMControl.side, bar.bounds.height)
+            : min(bar.bounds.height + maxOverhang, max(16, GlassCapsule.height))
         let centeredY = band.midY - height / 2
         let y = min(max(-maxOverhang, centeredY), max(0, bar.bounds.height - height))
         return CGRect(x: band.midX - width / 2, y: y, width: width, height: height)
@@ -110,14 +115,14 @@ enum TabBarGlassPlate {
     /// 几何不可信（首次布局、栏还没进窗口）时返回 `nil` —— 调用方那一次按自己的兜底摆，
     /// 下一拍再来（`isUsable` 那条纪律：**宁可不动，也别摆歪**）。
     @MainActor
-    static func targetCapsuleRect(in bar: UIView) -> CGRect? {
+    static func targetCapsuleRect(in bar: UIView, compact: Bool = false) -> CGRect? {
         guard bar.bounds.width > 1, bar.bounds.height > 1 else { return nil }
         let stack = findTabsStack(in: bar)
         let dx = tightenOffsets(in: bar, stack: stack)
         let measured = measure(in: bar, stack: stack, dx: dx)
         let band = measured?.full ?? measured?.icons ?? contentBand(in: bar, stack: stack)
         guard isUsable(band: band, bar: bar) else { return nil }
-        return capsuleRect(in: bar, band: band)
+        return capsuleRect(in: bar, band: band, compact: compact)
     }
 
     // MARK: - 量算：四颗的布局几何（v4.6 起不再读 frame，也不 convert 到栏）

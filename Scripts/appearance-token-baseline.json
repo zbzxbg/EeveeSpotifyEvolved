@@ -1,8 +1,10 @@
 {
   "Chrome/EntityPageStatusBar.x.swift": 4,
   "Chrome/NewDesignYield.x.swift": 3,
+  "Chrome/ScrollEdgeMeter.swift": 13,
   "Chrome/TabBarGlass.x.swift": 87,
   "Chrome/TabBarGlassProbe.x.swift": 36,
+  "Chrome/TabBarMinimize.swift": 0,
   "Chrome/TabBarSystemGlass.x.swift": 141,
   "Chrome/TabBarSystemGlassViews.swift": 2,
   "Design/GlassCapsule.swift": 1,
