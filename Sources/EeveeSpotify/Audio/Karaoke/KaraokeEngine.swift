@@ -90,7 +90,17 @@ enum KaraokeEngine {
     }
 
     /// 调试页读的一段文字。窗长、hop、延迟都按实际采样率换算，不写死秒数。
+    ///
+    /// 「没算过窗」有四种完全不同的原因，这里逐个分开说 —— 合成一句话只会把排查方向
+    /// 引到模型上去，而最常见的那个是音频钩子没装。
     static var realtimeReport: String {
+        if !isAvailable {
+            return "模型未安装 —— 先在下面下载一个分离模型"
+        }
+        guard isEnabled else {
+            return "人声消除没开（收藏键上方那颗星形键，单击打开）"
+        }
+
         os_unfair_lock_lock(statsLock)
         let windows = statWindows
         let total = statTotalMs
@@ -99,7 +109,9 @@ enum KaraokeEngine {
         os_unfair_lock_unlock(statsLock)
 
         guard windows > 0 else {
-            return "还没算过窗（模型未安装，或人声消除没开）"
+            return AudioTapService.isArmed
+                ? "已开启，但还没收到音频 —— 暂停再播放一次（钩子是在音频单元启动时挂上去的）"
+                : "已开启，但音频渲染钩子没装 —— 这条链拿不到 PCM"
         }
         let rate = Double(KaraokeFormat.sampleRate)
         let average = total / Double(windows)
@@ -230,6 +242,10 @@ enum KaraokeEngine {
 
         if value {
             reset()
+            // 这条链靠 `AudioDSP.process` 拿 PCM，自己不装音频钩子：钩子只在探针 / 律动 /
+            // 均衡器开着时才装，所以这里必须主动要一次 —— 否则开关打开、回调不来，
+            // 表现为「开着但一个窗都没算过」。
+            AudioTapService.ensureInstalled()
             os_unfair_lock_lock(lock)
             enabled = true
             os_unfair_lock_unlock(lock)

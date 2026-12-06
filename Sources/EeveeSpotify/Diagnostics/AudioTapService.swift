@@ -45,9 +45,21 @@ enum AudioTapService {
     private static var hooksReady = false
     private static var renderUnits = Set<AudioUnit>()
 
-    /// 三类消费方里任意一个开着就需要 hook。
+    /// 依赖这条 render 回调的消费方里任意一个开着就需要 hook。
+    ///
+    /// 卡拉OK也在其中：它不自己装音频钩子，而是从 `AudioDSP.process` 里拿 PCM ——
+    /// 少列这一项，开人声消除时回调根本不会来，表现为「开了但一个窗都没算过」。
     static var isWanted: Bool {
         AudioTapProbe.isEnabled || AudioReactiveEngine.isWanted || AudioDSP.isEnabled
+            || KaraokeEngine.isEnabled
+    }
+
+    /// 钩子装好了没有（调试页用来分开「没开」与「开了但没装钩子」）。
+    static var isArmed: Bool {
+        os_unfair_lock_lock(lock)
+        let ready = installed && hooksReady
+        os_unfair_lock_unlock(lock)
+        return ready
     }
 
     /// 启动时调一次（在 `Tweak.x.swift` 的 `return` 之前）。
@@ -79,6 +91,7 @@ enum AudioTapService {
                 AudioFeatures.setActive(false)
                 AudioDSP.syncWithSettings()
                 AudioReactiveEngine.shared.refresh()
+                KaraokeEngine.setEnabled(false)
                 writeDebugLog(
                     "[\(logTag)] hook install incomplete — setProperty=\(rebound.setProperty)"
                         + " outputUnitStart=\(rebound.outputStart), consumers turned off"
@@ -99,6 +112,7 @@ enum AudioTapService {
             if AudioTapProbe.isEnabled { consumers.append("audio tap probe") }
             if AudioReactiveEngine.isWanted { consumers.append("audio reactive engine") }
             if AudioDSP.isEnabled { consumers.append("AudioDSP") }
+            if KaraokeEngine.isEnabled { consumers.append("karaoke") }
             writeDebugLog(
                 "[\(logTag)] armed on Spotify \(version) — AudioUnitSetProperty /"
                     + " AudioOutputUnitStart; asked by "
