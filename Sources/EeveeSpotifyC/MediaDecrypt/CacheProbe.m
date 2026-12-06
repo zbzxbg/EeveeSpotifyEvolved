@@ -139,6 +139,7 @@ typedef struct {
     size_t length;
     uint64_t sequence;
     uint64_t index;
+    uint32_t serial;
     int bos;
     size_t offset;
 } ChunkPiece;
@@ -384,20 +385,30 @@ static BOOL assembleChunks(NSData *identifier, NSDictionary *candidate,
                     pieces[count].length = got;
                     pieces[count].sequence = sequence;
                     pieces[count].index = index;
+                    pieces[count].serial = serial;
                     pieces[count].bos = bos;
                     pieces[count].offset = offset;
                     count++;
                     winningKey = k;
                     collected = YES;
+                    lastStatus = "extracted";
                 }
             }
         }
         fclose(physical);
     }
 
+    // 一块也能说明问题：流的第一块本身就带 Vorbis 识别页，单独校验它就能证明
+    // 密钥、描述符与容器格式这三件事都对了。只有一块时不需要拼接。
     BOOL ok = NO;
-    if (count >= 2) {
+    NSDictionary *firstChunk = nil;
+    if (count > 0) {
         qsort(pieces, count, sizeof(ChunkPiece), compareChunks);
+        firstChunk = @{@"length": @(pieces[0].length),
+                       @"sequence": @(pieces[0].sequence),
+                       @"serial": @(pieces[0].serial),
+                       @"bos": @(pieces[0].bos),
+                       @"page_offset": @(pieces[0].offset)};
         NSMutableData *assembled = [NSMutableData data];
         for (size_t i = 0; i < count; i++) {
             size_t strip = 0;
@@ -424,15 +435,18 @@ static BOOL assembleChunks(NSData *identifier, NSDictionary *candidate,
     if (containerReport) {
         NSString *status = lastStatus ? [NSString stringWithUTF8String:lastStatus]
                                       : (keyCount ? @"no_payload" : @"no_key");
-        *containerReport = @{@"cache_id": [cacheID substringToIndex:8],
-                             @"kind": @(kind),
-                             @"index": @(index),
-                             @"plaintext_header": @(plaintextContainer),
-                             @"storage_key": @(haveStorage),
-                             @"keys": @(keyCount),
-                             @"head": headInfo ?: @{},
-                             @"decoded": decodedInfo ?: @{},
-                             @"status": status};
+        NSMutableDictionary *report = [@{@"cache_id": [cacheID substringToIndex:8],
+                                         @"kind": @(kind),
+                                         @"index": @(index),
+                                         @"plaintext_header": @(plaintextContainer),
+                                         @"storage_key": @(haveStorage),
+                                         @"keys": @(keyCount),
+                                         @"head": headInfo ?: @{},
+                                         @"decoded": decodedInfo ?: @{},
+                                         @"pieces": @(count),
+                                         @"status": status} mutableCopy];
+        if (firstChunk) report[@"first_chunk"] = firstChunk;
+        *containerReport = report;
     }
 
     if (piecesOut) *piecesOut = count;
@@ -666,7 +680,12 @@ static BOOL tryDecrypt(FILE *input, NSData *identifier, NSDictionary *candidate,
                                   (unsigned long)pieceCount];
                 return result;
             }
-            if (pieceCount >= 2) chunkPieces += pieceCount;
+            if (pieceCount > 0) {
+                chunkPieces += pieceCount;
+                // 解出容器就不是「解不开」了：把这一路失败原因的记录清掉，
+                // 免得页面上挂着前一个候选的 invalid_header。
+                envelopeFailure = NULL;
+            }
             // 只留第一份：它是"这个设备上的缓存文件到底是不是那种容器"的第一个答案。
             if (!containerReport && containerInfo) containerReport = containerInfo;
         }
@@ -771,6 +790,17 @@ static BOOL tryDecrypt(FILE *input, NSData *identifier, NSDictionary *candidate,
         result.summary = candidateCount
             ? [NSString stringWithFormat:@"缓存文件打不开（%lu 个候选）", (unsigned long)candidateCount]
             : [NSString stringWithFormat:@"没有缓存映射（%lu 个已知资源）—— 先播一首歌", (unsigned long)fileCount];
+    } else if (chunkPieces > 0) {
+        // 容器解开了就是结论：密钥、描述符、容器格式三件事已经对上。还没拿到合法
+        // Vorbis 流，只是因为手里这几块不含流首 —— 识别页只出现在第一块里。
+        result.stage = SAPCacheProbeStageDecryptFailed;
+        details[@"decrypted_chunks"] = @(chunkPieces);
+        NSDictionary *first = containerReport[@"first_chunk"];
+        result.summary = [NSString stringWithFormat:
+            @"缓存容器解开了 %lu 块（首块 Ogg 页 seq=%@ · BOS=%@）—— 不是流首，继续播放攒缓存",
+            (unsigned long)chunkPieces,
+            first[@"sequence"] ?: @"?",
+            [first[@"bos"] boolValue] ? @"是" : @"否"];
     } else if (anyKey) {
         // 有密钥、有文件，但每一组都没解出 Vorbis：假设矩阵不够，或 IV 推导错。
         result.stage = SAPCacheProbeStageDecryptFailed;

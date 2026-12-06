@@ -138,6 +138,16 @@ final class CacheProbeModel: ObservableObject {
             } else {
                 lines.append("　└ 头没解出来：256 个类型字节 × 两个位序 × 每把钥匙均未通过魔数校验")
             }
+            let pieceCount = (container["pieces"] as? NSNumber)?.intValue ?? 0
+            if pieceCount > 0 {
+                let first = container["first_chunk"] as? [String: Any] ?? [:]
+                let length = first["length"].map { "\($0)" } ?? "?"
+                let sequence = first["sequence"].map { "\($0)" } ?? "?"
+                let bos = (first["bos"] as? NSNumber)?.boolValue == true
+                let pageOffset = first["page_offset"].map { "\($0)" } ?? "?"
+                lines.append("　└ 解出 \(pieceCount) 块 · 首块 \(length) 字节 · "
+                             + "Ogg 页 seq \(sequence) · BOS \(bos ? "是" : "否") · 页偏移 \(pageOffset)")
+            }
             if let head = container["head"] as? [String: Any], !head.isEmpty {
                 let hex = head["head_hex"] as? String ?? ""
                 let tail = (head["at_tail"] as? NSNumber)?.intValue == 1
