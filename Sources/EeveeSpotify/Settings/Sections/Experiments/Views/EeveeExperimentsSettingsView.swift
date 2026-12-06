@@ -15,10 +15,14 @@ import UIKit
 /// 「PetitLyrics 回退逐行」——最后这条现在**无条件生效**，不再有开关。
 /// 它们的问题不在于"依赖外部"，只是作用面在歌词本身，放在这一页等于让人去实验区找日常设置。
 ///
-/// 这一页现在只剩三件：Instagram 分享位、SpicyLyrics 交叉验证、Apple Music 官方 TTML，
-/// 三件都默认关、且都占准入的 ① 与 ②。
+/// 这一页现在只剩四件：卡拉OK人声分离、Instagram 分享位、SpicyLyrics 交叉验证、
+/// Apple Music 官方 TTML，四件都默认关、且都占准入的 ① 与 ②。
 struct EeveeExperimentsSettingsView: View {
     @State var experimentsOptions = UserDefaults.experimentsOptions
+
+    /// 卡拉OK模型的下载状态。与调试页共用一个单例：在哪一页下载，另一页都看得到，
+    /// 切走再回来也不会丢进度（理由见 `KaraokeProbeModel` 的文件头）。
+    @StateObject private var karaoke = KaraokeProbeModel.shared
 
     /// 「启用Apple Music官方TTML歌词」那一栏的令牌输入框（见 `appleMusicTokenField`）。
     ///
@@ -42,6 +46,24 @@ struct EeveeExperimentsSettingsView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .fixedSize(horizontal: false, vertical: true)
             }
+            // 卡拉OK人声分离：本地跑 Core ML 分离模型，听歌页收藏键上方多一颗键
+            // （单击开合、长按调人声量）。默认关，理由见
+            // `ExperimentsOptions.karaokeVocalRemoval`。
+            //
+            // 打开后才展开模型管理：光给一个开关、模型只能去调试页下，等于这个功能
+            // 对普通用户不存在；反过来，装好模型就自动出现也不对 —— 老机型上它只是
+            // "原声照旧、一直准备中"，所以要先在这里表态（`KaraokeEngine.canActivate`）。
+            Section(footer: Text(karaokeFooter)) {
+                Toggle(
+                    "karaoke_vocal_removal".localized,
+                    isOn: $experimentsOptions.karaokeVocalRemoval
+                )
+
+                if experimentsOptions.karaokeVocalRemoval {
+                    karaokeModelRows()
+                }
+            }
+
             // （「分享到 LiveContainer」搬到「杂项设定」。理由见文件头的准入三条：
             // 它的行为早就定死了 —— 链接打不开就转给 LC、失败就把 URL 复制到剪贴板；
             // 真正"没定性"的是 LC 那一侧的私有深链，不是这个开关。）
@@ -95,6 +117,8 @@ struct EeveeExperimentsSettingsView: View {
             }
         }
         .onChange(of: experimentsOptions) { options in
+            // ⚠️ 先抓旧值再写盘 —— 写完再比 `karaokeVocalRemoval` 就永远相等了。
+            let previous = UserDefaults.experimentsOptions
             UserDefaults.experimentsOptions = options
 
             // （照上游 `EeveeSpotifyReincarnated` 的做法）：打开这一刻就把
@@ -103,6 +127,18 @@ struct EeveeExperimentsSettingsView: View {
             // （`OfflineHelper.resetData` 里全是 `try?`）。
             if options.showInstagramDestination {
                 OfflineHelper.resetData()
+            }
+
+            // 关掉卡拉OK开关的同一拍就把链路停掉：键本身会被下一帧 `place` 收走，
+            // 但引擎还开着的话音频会继续走分离链路 —— 关一个开关却要等下一首歌才生效，
+            // 用户只会当成没关掉。
+            if previous.karaokeVocalRemoval, !options.karaokeVocalRemoval {
+                onMainThreadSync {
+                    if KaraokeEngine.isEnabled {
+                        KaraokeEngine.setEnabled(false)
+                    }
+                    NowPlayingKaraokeButton.remove()
+                }
             }
         }
 
@@ -167,5 +203,92 @@ struct EeveeExperimentsSettingsView: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// 卡拉OK那一节的 footer：先讲清机型 / 版本要求与风险，开关打开后再补"怎么用"。
+    ///
+    /// 两段分开是因为打开开关前那段（哪里能开、老机型会怎样）**必须**先看到 ——
+    /// 它决定用户要不要往下走；而"模型在哪、那颗键在哪"只有真要用了才有意义。
+    private var karaokeFooter: String {
+        var text = "karaoke_vocal_removal_description".localized
+
+        if experimentsOptions.karaokeVocalRemoval {
+            text.append("\n\n")
+            text.append("karaoke_vocal_removal_usage".localized)
+        }
+
+        return text
+    }
+
+    /// 两种模型各一行：名字 + 装没装 + 下载 / 删除。
+    ///
+    /// 状态全部读 `KaraokeProbeModel`（`@Published`），不在这里当场问磁盘 ——
+    /// 删完模型那一行不重算的话，看起来就像删除键没生效。
+    @ViewBuilder private func karaokeModelRows() -> some View {
+        ForEach(KaraokeModelStore.Kind.allCases, id: \.rawValue) { kind in
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(verbatim: kind.displayName)
+                    Text(verbatim: karaoke.installed[kind] == true
+                        ? "karaoke_model_downloaded".localized
+                        : "karaoke_model_missing".localized)
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                }
+
+                Spacer()
+
+                // 两颗键按状态**只出现一颗**：并排放的时候它们只差一个字，
+                // 想删模型却点中"下载"会把整份重下一遍。
+                if karaoke.installed[kind] == true {
+                    Button("karaoke_remove".localized, role: .destructive) {
+                        karaoke.remove(kind)
+                    }
+                    .disabled(karaoke.activity.isBusy)
+                } else {
+                    Button("karaoke_download".localized) {
+                        karaoke.startDownload(kind)
+                    }
+                    .disabled(karaoke.activity.isBusy)
+                }
+            }
+        }
+
+        // 跑动期间给出口：209 MB 的模型在慢网络上要很久，没有取消等于逼用户杀 App。
+        if karaoke.activity.isBusy {
+            Button("karaoke_cancel".localized, role: .destructive) {
+                karaoke.cancel()
+            }
+
+            if let fraction = karaoke.fraction {
+                ProgressView(value: fraction) {
+                    Text(verbatim: karaoke.status)
+                        .font(.caption)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                } currentValueLabel: {
+                    Text(verbatim: "\(Int((fraction * 100).rounded()))%")
+                        .font(.caption)
+                        .monospacedDigit()
+                }
+            } else {
+                // `fraction` 为 nil 时画不定态：这一段真的测不出比例，
+                // 画一条假的确定进度只会骗人。
+                ProgressView {
+                    Text(verbatim: karaoke.status)
+                        .font(.caption)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
+            }
+        }
+
+        // 失败原因只留一行（见 `KaraokeProbeModel.failureLine`）。
+        if let failure = karaoke.failureLine {
+            Text(verbatim: failure)
+                .font(.caption)
+                .foregroundColor(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
     }
 }

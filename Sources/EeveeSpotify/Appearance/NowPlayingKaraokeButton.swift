@@ -20,8 +20,8 @@
 //   · 准备中      缓冲还没攒满一个窗（约 2 秒）一圈进度弧；
 //   · 开启       纯白。
 //
-// 只在 `KaraokeEngine.isAvailable`（iOS 18+ 且装了模型）时出现。模型没装时画一颗
-// 点了没反应的键，比不画更糟。
+// 只在 `KaraokeEngine.canActivate`（iOS 18+、装了模型、且「实验」页的开关打开）时出现。
+// 前两条任一不满足时画一颗点了没反应的键，比不画更糟；最后一条是用户自己的选择。
 import Foundation
 import UIKit
 
@@ -61,7 +61,7 @@ enum NowPlayingKaraokeButton {
     ///     （用户把 ＋ 藏了、或那颗键这一拍还没上屏）。
     @MainActor
     static func place(in page: UIView, above like: UIView?, titleRow: UIView?) {
-        guard KaraokeEngine.isAvailable else {
+        guard KaraokeEngine.canActivate else {
             remove()
             return
         }
@@ -159,7 +159,7 @@ enum NowPlayingKaraokeButton {
 
     @MainActor
     static func toggle() {
-        guard KaraokeEngine.isAvailable else { return }
+        guard KaraokeEngine.canActivate else { return }
         let next = !KaraokeEngine.isEnabled
         KaraokeEngine.setEnabled(next)
         view?.refreshAppearance()

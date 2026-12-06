@@ -108,11 +108,14 @@ enum KaraokeEngine {
 
     /// 调试页读的一段文字。窗长、hop、延迟都按实际采样率换算，不写死秒数。
     ///
-    /// 「没算过窗」有四种完全不同的原因，这里逐个分开说 —— 合成一句话只会把排查方向
+    /// 「没算过窗」有五种完全不同的原因，这里逐个分开说 —— 合成一句话只会把排查方向
     /// 引到模型上去，而最常见的那个是音频钩子没装。
     static var realtimeReport: String {
         if !isAvailable {
             return "模型未安装 —— 先在下面下载一个分离模型"
+        }
+        if !isOptedIn {
+            return "「实验」页的卡拉OK开关没开 —— 打开后听歌页才会出现那颗键"
         }
         guard isEnabled else {
             return "人声消除没开（收藏键上方那颗星形键，单击打开）"
@@ -211,12 +214,31 @@ enum KaraokeEngine {
 
     // MARK: - 可用性
 
-    /// 这个功能能不能开：iOS 18 起、且至少装了一个模型。
+    /// 这台机器的能力够不够：iOS 18 起、且至少装了一个模型。
+    ///
+    /// 只回答"跑不跑得动"，不含用户的意愿 —— 调试页的自检与耗时统计读的也是它。
     static var isAvailable: Bool {
         if #available(iOS 18.0, *) {
             return KaraokeModelStore.Kind.allCases.contains { KaraokeModelStore.isInstalled($0) }
         }
         return false
+    }
+
+    /// 用户把「实验」页的卡拉OK开关打开了没有。
+    ///
+    /// 这条链路默认对所有人都关着：模型吃固定两秒窗、hop 1.5 秒，一个窗必须在
+    /// hop 之内算完，只有较新的芯片做得到；老机型上打开只会是"原声照旧、一直准备中"，
+    /// 首窗特化的峰值内存还可能让进程被系统回收。所以它不是一个"装好模型就出现"的
+    /// 功能，而是先在设置里明确表态（见 `ExperimentsOptions.karaokeVocalRemoval`）。
+    static var isOptedIn: Bool {
+        UserDefaults.experimentsOptions.karaokeVocalRemoval
+    }
+
+    /// 界面上能不能出现、引擎能不能真的开：能力够 **且** 用户开着这个实验开关。
+    ///
+    /// 听歌页那颗键与 `setEnabled(true)` 都走这一条。
+    static var canActivate: Bool {
+        isAvailable && isOptedIn
     }
 
     static var isEnabled: Bool {
@@ -260,8 +282,13 @@ enum KaraokeEngine {
     /// 清早了它只能淡到静音，听起来是"声音被掐断"。所以先停 worker、等增益归零，再清。
     static func setEnabled(_ value: Bool) {
         guard #available(iOS 18.0, *) else { return }
-        if value, !isAvailable {
-            writeDebugLog("[\(logTag)] no model installed — cannot start")
+        if value, !canActivate {
+            // 两条原因分开写：模型没装 vs 实验开关没开。混成一句会把排查方向带偏。
+            if isAvailable {
+                writeDebugLog("[\(logTag)] the experimental karaoke switch is off — cannot start")
+            } else {
+                writeDebugLog("[\(logTag)] no model installed — cannot start")
+            }
             return
         }
 

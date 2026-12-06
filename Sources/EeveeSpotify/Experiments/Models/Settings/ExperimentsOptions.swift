@@ -57,6 +57,16 @@ struct ExperimentsOptions: Codable, Equatable {
     /// ⚠️ 它会误删"整行被方括号包住的真歌词"（`[I love you]` 这种写法确实存在，但极少）；
     /// 默认关，就是这个原因。
     var aggressiveMarkerRemoval: Bool
+    /// 「卡拉OK人声分离」——本地跑分离模型，把正在播的这首拆成人声 + 伴奏，
+    /// 听歌页收藏键上方多一颗键来开合它（见 `KaraokeEngine` / `KaraokeVocalPanel`）。
+    ///
+    /// **默认关，整个功能都挂在这个开关后面**（`KaraokeEngine.canActivate`）：
+    /// 模型吃固定两秒窗、hop 1.5 秒，一个窗必须在这个时间内算完，
+    /// 而只有较新的芯片做得到；老机型上表现为"原声照旧、一直准备中"，
+    /// 更糟的是首窗特化的峰值内存可能让进程被系统按内存回收（没有 .ips）。
+    /// 效果也没有在真机上定性过，所以由用户按自己的机型决定要不要开，
+    /// 不是装好模型就自动出现。
+    var karaokeVocalRemoval: Bool
 
     init(
         liveContainerSharing: Bool,
@@ -65,7 +75,8 @@ struct ExperimentsOptions: Codable, Equatable {
         spicyLyricsCrossValidation: Bool = false,
         appleMusicOfficialTtml: Bool = false,
         pseudoWordByWordLyrics: Bool = false,
-        aggressiveMarkerRemoval: Bool = false
+        aggressiveMarkerRemoval: Bool = false,
+        karaokeVocalRemoval: Bool = false
     ) {
         self.liveContainerSharing = liveContainerSharing
         self.showInstagramDestination = showInstagramDestination
@@ -74,6 +85,7 @@ struct ExperimentsOptions: Codable, Equatable {
         self.appleMusicOfficialTtml = appleMusicOfficialTtml
         self.pseudoWordByWordLyrics = pseudoWordByWordLyrics
         self.aggressiveMarkerRemoval = aggressiveMarkerRemoval
+        self.karaokeVocalRemoval = karaokeVocalRemoval
     }
 
     /// 手写解码：`liveContainerSharing` 之外那些都是**后加的**字段，早期盘上根本没有它们。
@@ -92,6 +104,8 @@ struct ExperimentsOptions: Codable, Equatable {
         pseudoWordByWordLyrics = try container.decodeIfPresent(Bool.self, forKey: .pseudoWordByWordLyrics)
             ?? false
         aggressiveMarkerRemoval = try container.decodeIfPresent(Bool.self, forKey: .aggressiveMarkerRemoval)
+            ?? false
+        karaokeVocalRemoval = try container.decodeIfPresent(Bool.self, forKey: .karaokeVocalRemoval)
             ?? false
     }
 }
