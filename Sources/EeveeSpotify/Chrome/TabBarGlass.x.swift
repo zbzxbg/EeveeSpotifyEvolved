@@ -103,23 +103,23 @@ enum TabBarGlassPlate {
             capsuleWidthRatio = bar.bounds.width > 1 ? width / bar.bounds.width : 0
         }
 
-        let requestedHeight = compact ? AMGlass.collapsedPillSide : GlassCapsule.height
-        let height = min(bar.bounds.height + maxOverhang, max(16, requestedHeight))
+        let height = min(bar.bounds.height + maxOverhang, max(16, GlassCapsule.height))
         let centeredY = band.midY - height / 2
         let y = min(max(-maxOverhang, centeredY), max(0, bar.bounds.height - height))
         let expanded = CGRect(x: band.midX - width / 2, y: y, width: width, height: height)
         guard compact else { return expanded }
 
-        // UIKit 的选中镜片有约 98pt 的最小可绘制宽度。收起态仍保留当前 item，
-        // 但宿主不能缩到设计上的 44pt，否则 platter 被裁成窄竖线。
-        let compactWidth = max(AMGlass.collapsedPillSide, 98)
-        let compactRect = CGRect(
-            x: expanded.minX,
-            y: expanded.midY - AMGlass.collapsedPillSide / 2,
-            width: compactWidth,
-            height: AMGlass.collapsedPillSide
+        // 收起态 = **贴左边的一颗圆钮**，不是"把整条压矮"（几何在 `LayoutGeometry`，可单测）。
+        //
+        // 为什么这样就能让 UIKit 画出圆钮：这条玻璃的宽度**等于它那几颗 item 的宽度之和**
+        // （真机日志：三颗 × 120 = 360；四颗 × 90 = 360）——"21/21 内边距"只是宿主比 item 宽
+        // 出来之后的居中差，不是 UIKit 的内置留白。所以宿主框给成一颗圆钮那么大、系统栏上
+        // 只留一颗那么宽的 item，它画出来就是圆的。
+        return LayoutGeometry.collapsedPillRect(
+            expanded: expanded,
+            in: bar.bounds,
+            side: AMGlass.collapsedPillSide
         )
-        return compactRect.intersection(bar.bounds)
     }
 
     /// 给**系统玻璃**那条路用：跑一遍同一套量算，返回"我们要对齐到的那个矩形"（**不画任何东西**）。

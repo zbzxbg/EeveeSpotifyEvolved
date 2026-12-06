@@ -83,13 +83,10 @@ enum TabBarSystemGlass {
     private static var iconSnapshots: [ObjectIdentifier: UIImage] = [:]
     /// 我们装在 **Spotify 自己那条栏**上的那只"点一下"手势（**不抢触摸**，只让气泡立刻对过去）。
     ///
-    /// 系统栏接管触摸时，系统玻璃负责连续拖动；我们只保留一只非取消式 pan，
-    /// 在系统栏没有提供切页回调时，把手指经过的目标转发给 Spotify。
+    /// ⚠️ 这里只能有这一只：pan（"按住划 = 滑过哪格切哪格"）`cancelsTouchesInView = true`，
+    /// 会吃掉系统玻璃要的那次触摸，还会**替用户换页**、切不动时把气泡拨回原位 ⇒ 已删除。
+    /// "跟手"是系统玻璃自己接住手指之后才有的东西，不是我们画出来的。
     private static var stockTapKey: UInt8 = 0
-    private static var glassPanKey: UInt8 = 0
-    private static var swipeStartIndex = -1
-    private static var swipeTargetIndex = -1
-    private static var swipeDidMove = false
     private static var mirroredSelections = 0
     /// 上一次"探转发路"的时刻（`ProcessInfo.systemUptime`）—— 节流用，见 `probeForwardRouteThrottled`。
     private static var lastProbeAt: TimeInterval = 0
@@ -415,7 +412,6 @@ enum TabBarSystemGlass {
         // **手指落在哪条栏上，哪条栏就得有手势** —— 触摸归系统玻璃时，这条栏上一次触摸都
         // 收不到，所以"点一下立刻对气泡"这只也得装在这里（两只各装一遍，`label` 区分日志）。
         installStockGestures(on: systemBar, label: "our system glass")
-        installGlassSwipe(on: systemBar)
 
         host.addSubview(systemBar)
         bar.addSubview(host)
@@ -574,7 +570,7 @@ enum TabBarSystemGlass {
         let itemCount = systemBar.items?.count ?? 0
         if itemCount >= 1 {
             let wanted = minimized
-                ? max(98, AMGlass.collapsedPillSide)
+                ? AMGlass.collapsedPillSide
                 : (target.width / CGFloat(itemCount)).rounded()
             if abs(systemBar.itemWidth - wanted) > 0.5 {
                 systemBar.itemWidth = wanted
@@ -962,45 +958,7 @@ enum TabBarSystemGlass {
         }
     }
 
-    private static func installGlassSwipe(on systemBar: UITabBar) {
-        guard objc_getAssociatedObject(systemBar, &glassPanKey) == nil else { return }
-        let pan = UIPanGestureRecognizer(target: TabBarSystemGlassGestureRelay.shared,
-                                          action: #selector(TabBarSystemGlassGestureRelay.glassPanned(_:)))
-        pan.cancelsTouchesInView = false
-        pan.maximumNumberOfTouches = 1
-        systemBar.addGestureRecognizer(pan)
-        objc_setAssociatedObject(systemBar, &glassPanKey, pan, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
-    }
-
-    static func handleGlassPan(_ recognizer: UIPanGestureRecognizer) {
-        guard let bar = lastBar, let systemBar = recognizer.view as? UITabBar,
-              !minimized, let stack = TabBarGlassPlate.findTabsStack(in: bar) else { return }
-        let items = TabBarGlassPlate.visibleItems(in: stack)
-        guard items.count > 1 else { return }
-        let point = recognizer.location(in: bar)
-        switch recognizer.state {
-        case .began:
-            swipeStartIndex = itemIndex(at: point, in: bar) ?? -1
-            swipeTargetIndex = swipeStartIndex
-            swipeDidMove = false
-        case .changed:
-            guard swipeStartIndex >= 0, let index = itemIndex(at: point, in: bar), index != swipeTargetIndex else { return }
-            swipeTargetIndex = index
-            swipeDidMove = true
-            mirrorSelection(index: index, reason: "glass swipe")
-        case .ended, .cancelled, .failed:
-            if swipeDidMove, swipeTargetIndex >= 0 {
-                forwardTap(to: items[swipeTargetIndex], index: swipeTargetIndex, systemBar: systemBar)
-                TabBarMinimize.reset(reason: "tab swiped")
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { reapply() }
-            }
-            swipeStartIndex = -1
-            swipeTargetIndex = -1
-            swipeDidMove = false
-        default: break
-        }
-    }
-
+    /// 点击/划动时算"手指在哪一格"（按四颗的 frame 判；落缝里就按 x 等分兜底）。
     ///
     /// ⚠️ 走 `visibleItems`：藏掉「创建」之后这里只有三格，与系统栏那三颗**同序同数**
     /// （两处不一致的话，点第 3 颗会被算成第 4 颗）。
