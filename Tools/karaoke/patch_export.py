@@ -193,7 +193,11 @@ def check_relocatable(name: str, displaced: bytes) -> None:
 def plan(image: Image, profile: dict) -> list[dict]:
     """逐点核对 profile 与二进制，返回每个点的入口、cave 与机器码。"""
     if image.uuid != bytes.fromhex(profile["uuid"]):
-        raise ProfileError(f"UUID 不符：{image.uuid.hex()} ≠ {profile['uuid']}")
+        raise ProfileError(
+            f"UUID 不符：{image.uuid.hex()} ≠ {profile['uuid']}"
+            f"（profile 针对 Spotify {profile.get('spotify_version', '?')}；"
+            "换版本要重新定位观察点，不能沿用这份 profile）"
+        )
     if not image.is_executable():
         raise ProfileError("__TEXT 不是可执行段")
 
