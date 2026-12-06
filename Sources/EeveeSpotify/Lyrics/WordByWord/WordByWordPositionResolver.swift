@@ -87,7 +87,7 @@ final class WordByWordPositionResolver {
         for (label, obj) in candidates {
             if let value = ivarInt64(obj, "currentTrackTimeSecs") {
                 getter = { Double(value) }
-                sourceLabel = "\(label).currentTrackTimeSecs -> Int64(秒)"
+                sourceLabel = "\(label).currentTrackTimeSecs -> Int64(seconds)"
                 writeDebugLog("[WordByWord] position source: \(sourceLabel)")
                 return
             }

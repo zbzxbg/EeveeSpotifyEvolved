@@ -760,7 +760,7 @@ static BOOL tryDecrypt(FILE *input, NSData *identifier, NSDictionary *candidate,
                 details[@"opened"] = @(openedCount);
                 details[@"chunk_pieces"] = @(chunkPieces);
                 result.details = details;
-                result.summary = [NSString stringWithFormat:@"vorbis: valid（拼了 %lu 块）",
+                result.summary = [NSString stringWithFormat:@"vorbis: valid (%lu pieces joined)",
                                   (unsigned long)pieceCount];
                 return result;
             }
@@ -885,10 +885,10 @@ static BOOL tryDecrypt(FILE *input, NSData *identifier, NSDictionary *candidate,
         details[@"decrypted_chunks"] = @(chunkPieces);
         NSDictionary *first = containerReport[@"first_chunk"];
         result.summary = [NSString stringWithFormat:
-            @"缓存容器解开了 %lu 块（首块 Ogg 页 seq=%@ · BOS=%@）—— 不是流首，继续播放攒缓存",
+            @"cache container decrypted %lu piece(s) (first Ogg page seq=%@ · BOS=%@) — not the stream start; keep playing to fill the cache",
             (unsigned long)chunkPieces,
             first[@"sequence"] ?: @"?",
-            [first[@"bos"] boolValue] ? @"是" : @"否"];
+            [first[@"bos"] boolValue] ? @"yes" : @"no"];
     } else if (containerDecodedReport) {
         // 头解出来了就说明这个文件是那种容器（声明大小、块表与填充和文件长度自洽），
         // 剩下的是还没取出可校验的块 —— 报出卡在提取的哪一步。
@@ -897,7 +897,7 @@ static BOOL tryDecrypt(FILE *input, NSData *identifier, NSDictionary *candidate,
         details[@"decrypted_chunks"] = @(chunkPieces);
         details[@"container_status"] = containerDecodedReport[@"status"] ?: @"?";
         result.summary = [NSString stringWithFormat:
-            @"缓存容器头解开了（声明 %@ B · 种类 %@ · 填充 %@），但还没取出块：%@",
+            @"cache container header decoded (declared %@ B · kind %@ · padding %@), but no piece came out yet: %@",
             decoded[@"declared_size"] ?: @"?",
             decoded[@"kind"] ?: @"?",
             decoded[@"padding"] ?: @"?",
@@ -906,13 +906,13 @@ static BOOL tryDecrypt(FILE *input, NSData *identifier, NSDictionary *candidate,
         // 候选有了、文件也读到了，但头没能解出来：描述符或钥匙还没对上。
         result.stage = SAPCacheProbeStageDecryptFailed;
         details[@"container_status"] = containerReport[@"status"] ?: @"?";
-        result.summary = [NSString stringWithFormat:@"容器头没能解出来（%@）—— 描述符或钥匙还没对上",
+        result.summary = [NSString stringWithFormat:@"container header not decoded (%@) — the descriptor or the keys still do not match",
                           containerReport[@"status"] ?: @"?"];
     } else if (openedCount == 0) {
         result.stage = SAPCacheProbeStageNoFile;
         result.summary = candidateCount
-            ? [NSString stringWithFormat:@"缓存文件打不开（%lu 个候选）", (unsigned long)candidateCount]
-            : [NSString stringWithFormat:@"没有缓存映射（%lu 个已知资源）—— 先播一首歌", (unsigned long)fileCount];
+            ? [NSString stringWithFormat:@"cache file could not be opened (%lu candidate(s))", (unsigned long)candidateCount]
+            : [NSString stringWithFormat:@"no cache map (%lu known resource(s)) — play a song first", (unsigned long)fileCount];
     } else if (anyKey) {
         // 有密钥、有文件，但每一组都没解出 Vorbis：假设矩阵不够，或 IV 推导错。
         result.stage = SAPCacheProbeStageDecryptFailed;
@@ -921,12 +921,12 @@ static BOOL tryDecrypt(FILE *input, NSData *identifier, NSDictionary *candidate,
                                         @"variants_total": @(bestTotal),
                                         @"key_owners": @(keyOwners.count)};
         result.summary = previewBudget == 0
-            ? [NSString stringWithFormat:@"有密钥，试满 %lu 个假设仍未解开（预算用完）",
+            ? [NSString stringWithFormat:@"keys present, all %lu hypotheses tried with no success (budget exhausted)",
                (unsigned long)PreviewBudget]
-            : [NSString stringWithFormat:@"有密钥但解不开（试了 %lu 个假设）", (unsigned long)bestTried];
+            : [NSString stringWithFormat:@"keys present but nothing decrypted (%lu hypotheses tried)", (unsigned long)bestTried];
     } else {
         result.stage = SAPCacheProbeStageNoKey;
-        result.summary = @"找到缓存文件，但进程里一把密钥都没有 —— 继续播放一会儿再试";
+        result.summary = @"cache file found, but the process holds no keys — keep playing for a while and retry";
     }
     return result;
 }

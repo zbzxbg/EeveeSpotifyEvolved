@@ -132,7 +132,7 @@ enum NowPlayingOneScreen {
 
         // 列表换过实例（列表随页面重建）⇒ 重找一次。
         guard let list = locateList(in: page) else {
-            logOnce("找不到听歌页的列表（\(listIdentifier)）— 本次不施加")
+            logOnce("now-playing list not found (\(listIdentifier)) — not applying this time")
             return false
         }
         lastList = list

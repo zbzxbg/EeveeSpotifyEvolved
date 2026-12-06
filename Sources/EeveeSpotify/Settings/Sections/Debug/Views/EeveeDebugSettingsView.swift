@@ -127,7 +127,7 @@ struct EeveeDebugSettingsView: View {
     /// 文字直接用字面量，**不走本地化** —— 这一页是给排查的人看的，26 种语言各翻一遍没有意义。
     @ViewBuilder private func debugWarningSection() -> some View {
         Section {
-            Text(verbatim: "请注意：这里的开关会改变 Spotify 行为，在不了解这些功能的用途的情况下，请不要随便开关任何选项或修改任何值。否则可能造成日志冗余，隐私泄露等日常使用不该出现的问题。")
+            Text(verbatim: "Note: the switches on this page change how Spotify behaves. Unless you know what an option does, do not toggle it and do not edit any value — otherwise you can end up with bloated logs, leaked privacy data and other problems that should never happen in normal use.")
                 .font(.footnote)
                 .foregroundColor(.secondary)
                 .frame(maxWidth: .infinity, alignment: .leading)

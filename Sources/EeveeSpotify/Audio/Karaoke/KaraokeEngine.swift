@@ -112,13 +112,14 @@ enum KaraokeEngine {
     /// 引到模型上去，而最常见的那个是音频钩子没装。
     static var realtimeReport: String {
         if !isAvailable {
-            return "模型未安装 —— 先在下面下载一个分离模型"
+            return "no model installed — download a separator model below"
         }
         if !isOptedIn {
-            return "「实验」页的卡拉OK开关没开 —— 打开后听歌页才会出现那颗键"
+            return "the karaoke switch on the Experiments page is off —"
+                + " the now-playing button appears only after it is on"
         }
         guard isEnabled else {
-            return "人声消除没开（收藏键上方那颗星形键，单击打开）"
+            return "vocal removal is off (the star button above the like button — tap it to start)"
         }
 
         os_unfair_lock_lock(statsLock)
@@ -130,15 +131,16 @@ enum KaraokeEngine {
 
         guard windows > 0 else {
             return AudioTapService.isArmed
-                ? "已开启，但还没收到音频 —— 暂停再播放一次（钩子是在音频单元启动时挂上去的）"
-                : "已开启，但音频渲染钩子没装 —— 这条链拿不到 PCM"
+                ? "on, but no audio has arrived yet — pause and play again"
+                    + " (the hook is installed when the audio unit starts)"
+                : "on, but the audio render hook is not installed — this chain gets no PCM"
         }
         let rate = Double(KaraokeFormat.sampleRate)
         let average = total / Double(windows)
         let hopMs = Double(hopFrames) / rate * 1000
         let latencyMs = Double(latencyFrames) / rate * 1000
-        return "窗 \(windows) 个 · 平均 \(Int(average.rounded())) ms · 最大 \(Int(maxMs.rounded())) ms"
-            + " · hop \(Int(hopMs.rounded())) ms · 欠载 \(skips) 次 · 延迟 \(Int(latencyMs.rounded())) ms"
+        return "windows \(windows) · avg \(Int(average.rounded())) ms · max \(Int(maxMs.rounded())) ms"
+            + " · hop \(Int(hopMs.rounded())) ms · underruns \(skips) · latency \(Int(latencyMs.rounded())) ms"
     }
 
     // MARK: - 参数（锁保护）
