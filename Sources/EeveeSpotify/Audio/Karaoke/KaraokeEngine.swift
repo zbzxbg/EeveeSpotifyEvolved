@@ -610,6 +610,11 @@ final class KaraokeEngineWorker {
 
     private let queue = DispatchQueue(label: "com.eeveespotify.karaoke.engine", qos: .userInitiated)
     private var running = false
+    /// 每次 `start()` / `stop()` 都换一代。`running` 单独不够用：`stop()` 之后紧接着
+    /// `start()`（改计算单元就是这么做的）会把 `running` 立刻翻回真，正在跑的循环
+    /// 因此永远看不到"该停了"，新循环又排在同一个串行队列后面 —— 结果是旧模型
+    /// 一直在跑、新设置永远不生效。代际让旧循环在下一次检查时一定退出。
+    private var epoch: UInt64 = 0
     private let stateLock = NSLock()
 
     private var model: KaraokeVocalModel?
@@ -630,12 +635,6 @@ final class KaraokeEngineWorker {
         outRight.initialize(repeating: 0, count: count)
     }
 
-    private var isRunning: Bool {
-        stateLock.lock()
-        defer { stateLock.unlock() }
-        return running
-    }
-
     func start() {
         stateLock.lock()
         guard !running else {
@@ -643,24 +642,35 @@ final class KaraokeEngineWorker {
             return
         }
         running = true
+        epoch &+= 1
+        let myEpoch = epoch
         stateLock.unlock()
 
         queue.async { [weak self] in
-            self?.loop()
+            self?.loop(epoch: myEpoch)
         }
     }
 
     func stop() {
         stateLock.lock()
+        // 换一代让正在跑的循环下一次检查时退出；`running` 归 false 只是顺带的。
+        epoch &+= 1
         running = false
         stateLock.unlock()
+    }
+
+    /// 这个循环还属于当前这一代吗。`stop()` 之后哪怕马上又 `start()`，旧循环也会退出。
+    private func isCurrent(_ value: UInt64) -> Bool {
+        stateLock.lock()
+        defer { stateLock.unlock() }
+        return running && epoch == value
     }
 
     /// 主循环：攒够一个窗就跑一次，把结果按重叠相加交给 `KaraokeEngine`。
     ///
     /// 用轮询而不是信号量：这条链本来就有 2 秒延迟，多睡 5ms 无所谓，
     /// 换来的是没有漏唤醒、没有 render 线程上的额外开销。
-    private func loop() {
+    private func loop(epoch loopEpoch: UInt64) {
         guard let kind = KaraokeModelStore.Kind.allCases
             .first(where: { KaraokeModelStore.isInstalled($0) }) else {
             writeDebugLog("[\(KaraokeEngine.logTag)] worker found no installed model, stopping")
@@ -691,7 +701,7 @@ final class KaraokeEngineWorker {
 
         let window = Int64(KaraokeFormat.windowFrames)
 
-        while isRunning {
+        while isCurrent(loopEpoch) {
             guard KaraokeEngine.isEnabled else {
                 usleep(50_000)
                 continue
