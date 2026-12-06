@@ -209,6 +209,23 @@ static BOOL readContainerHead(FILE *file, NSDictionary **info) {
     return found;
 }
 
+// 容器提取的失败状态是**最后一刀**写的：换一把钥匙或换一种位序再试一次，会把上一次
+// 走得更远的进度覆盖成「头没验证」。按"走了多远"排序，只留最深的那个 —— 否则页面
+// 显示的那一步永远是最后一个尝试，而不是真正卡住的那一步。
+static int containerStatusRank(const char *status) {
+    if (!status) return 0;
+    if (!strcmp(status, "extracted")) return 9;
+    if (!strcmp(status, "incomplete_blocks")) return 7;
+    if (!strcmp(status, "payload_not_ogg")) return 6;
+    if (!strcmp(status, "payload_copy_failed")) return 6;
+    if (!strcmp(status, "inconsistent_size")) return 5;
+    if (!strcmp(status, "invalid_header")) return 4;
+    if (!strcmp(status, "block_table_read_failed")) return 3;
+    if (!strcmp(status, "native_header_not_validated")) return 2;
+    if (!strcmp(status, "header_read_failed")) return 1;
+    return 0;
+}
+
 // 把同一首歌的流式分块拼成一条完整流。
 //
 // 为什么必须有这一步：Spotify 的流式播放只缓存**分块**，不是完整文件。每块是
@@ -357,7 +374,9 @@ static BOOL assembleChunks(NSData *identifier, NSDictionary *candidate,
                     if (!decoded) {
                         // 记下失败的那一步：容器没解出来与「解出来了但不是 Ogg」是两回事，
                         // 前者要查密钥 / 描述符 / 容器格式，后者才轮到密钥对错。
-                        lastStatus = details.status ? details.status : "unknown";
+                        // 只保留走得最远的那个状态。
+                        const char *next = details.status ? details.status : "unknown";
+                        if (containerStatusRank(next) >= containerStatusRank(lastStatus)) lastStatus = next;
                         if (envelopeFailure) *envelopeFailure = lastStatus;
                         fclose(scratch);
                         continue;
@@ -376,7 +395,9 @@ static BOOL assembleChunks(NSData *identifier, NSDictionary *candidate,
                     int bos = 0;
                     if (!oggPageFields(buffer, got, &offset, &serial, &sequence, &bos)) {
                         // 容器解开了但载荷不是 Ogg ⇒ 密钥不对（头是明文时就是这样）。
-                        lastStatus = "payload_not_ogg";
+                        if (containerStatusRank("payload_not_ogg") >= containerStatusRank(lastStatus)) {
+                            lastStatus = "payload_not_ogg";
+                        }
                         if (envelopeFailure) *envelopeFailure = lastStatus;
                         free(buffer);
                         continue;
@@ -635,6 +656,7 @@ static BOOL tryDecrypt(FILE *input, NSData *identifier, NSDictionary *candidate,
     NSUInteger allocationFailures = 0;
     SAPProbeDiagnostics diag = {0};
     NSDictionary *containerReport = nil;
+    NSDictionary *containerDecodedReport = nil;
     const char *envelopeFailure = NULL;
     NSUInteger bestTried = 0, bestTotal = 0;
     BOOL anyKey = NO;
@@ -651,6 +673,8 @@ static BOOL tryDecrypt(FILE *input, NSData *identifier, NSDictionary *candidate,
         fileCount++;
         NSArray *candidates = SAPNativeCacheCandidates(identifier);
         candidateCount += candidates.count;
+        BOOL containerDecoded = NO;
+        NSDictionary *containerDecodedAt = nil;
 
         // 先走容器这条路：分块缓存是"64 字节头 + 块表 + 负载"的容器，
         // 不剥掉头就永远对不上 Ogg 页。
@@ -688,12 +712,19 @@ static BOOL tryDecrypt(FILE *input, NSData *identifier, NSDictionary *candidate,
             }
             // 只留第一份：它是"这个设备上的缓存文件到底是不是那种容器"的第一个答案。
             if (!containerReport && containerInfo) containerReport = containerInfo;
+            if (containerDecodedAt == nil && [containerInfo[@"decoded"] count]) {
+                containerDecodedAt = containerInfo;
+                containerDecoded = YES;
+            }
         }
 
-        for (NSDictionary *candidate in candidates) {
-            NSString *cacheID = candidate[@"cache_id_hex"];
-            if (cacheID.length != 40) continue;
-            if (previewBudget == 0) break;
+        // 容器头已经解出来了：这个文件就是那种容器，整文件假设那条路对它没有意义 ——
+        // 而它会吃掉整份预览预算（每个文件上千条假设）。跳过。
+        if (!containerDecoded) {
+            for (NSDictionary *candidate in candidates) {
+                NSString *cacheID = candidate[@"cache_id_hex"];
+                if (cacheID.length != 40) continue;
+                if (previewBudget == 0) break;
             for (NSString *root in cacheRoots()) {
                 if (previewBudget == 0) break;
                 struct stat info;
@@ -748,6 +779,8 @@ static BOOL tryDecrypt(FILE *input, NSData *identifier, NSDictionary *candidate,
                 }
             }
         }
+        }
+        if (containerDecodedAt && !containerDecodedReport) containerDecodedReport = containerDecodedAt;
     }
 
     details[@"files"] = @(fileCount);
@@ -801,6 +834,19 @@ static BOOL tryDecrypt(FILE *input, NSData *identifier, NSDictionary *candidate,
             (unsigned long)chunkPieces,
             first[@"sequence"] ?: @"?",
             [first[@"bos"] boolValue] ? @"是" : @"否"];
+    } else if (containerDecodedReport) {
+        // 头解出来了就说明这个文件是那种容器（声明大小、块表与填充和文件长度自洽），
+        // 剩下的是还没取出可校验的块 —— 报出卡在提取的哪一步。
+        result.stage = SAPCacheProbeStageDecryptFailed;
+        NSDictionary *decoded = containerDecodedReport[@"decoded"];
+        details[@"decrypted_chunks"] = @(chunkPieces);
+        details[@"container_status"] = containerDecodedReport[@"status"] ?: @"?";
+        result.summary = [NSString stringWithFormat:
+            @"缓存容器头解开了（声明 %@ B · 种类 %@ · 填充 %@），但还没取出块：%@",
+            decoded[@"declared_size"] ?: @"?",
+            decoded[@"kind"] ?: @"?",
+            decoded[@"padding"] ?: @"?",
+            containerDecodedReport[@"status"] ?: @"?"];
     } else if (anyKey) {
         // 有密钥、有文件，但每一组都没解出 Vorbis：假设矩阵不够，或 IV 推导错。
         result.stage = SAPCacheProbeStageDecryptFailed;
