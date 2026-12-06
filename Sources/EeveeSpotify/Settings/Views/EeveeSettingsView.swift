@@ -214,7 +214,10 @@ struct EeveeSettingsView: View {
 
     private static let brandName = "EeveeSpotify Evolved"
     /// 名字下面那行介绍（英文，硬编码）。
-    private static let brandIntro = "Make EeveeSpotify great again!"
+    ///
+    /// 写「谁维护 + 基于什么」，不写标语：这是 GPL-3.0 的 fork，署名与来源应当在屏上，
+    /// 而不只在 README 里。
+    private static let brandIntro = "Maintained by zbzxbg · built on EeveeSpotifyReincarnated"
     private static let telegramTitle = "Join Telegram"
     private static let telegramSubtitle = "Release notes, support and previews"
     private static let telegramBlue = Color(hex: "#229ED9")
