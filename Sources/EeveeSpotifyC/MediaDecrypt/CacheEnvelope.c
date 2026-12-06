@@ -54,8 +54,9 @@ static int readAt(FILE *file,uint64_t offset,uint8_t *out,size_t size,const uint
 static int reject(SAPCacheEnvelopeDetails *details,const char *status) {
     if(details)details->status=status;return 0;
 }
-int SAPExtractCacheEnvelopeCancellable(FILE *input,FILE *output,const uint8_t *key,
-                           const uint8_t descriptor[24],SAPCacheEnvelopeDetails *details,SAPExportContinue keepGoing,void *context) {
+static int extractEnvelope(FILE *input,FILE *output,const uint8_t *key,
+                           const uint8_t descriptor[24],SAPCacheEnvelopeDetails *details,
+                           SAPExportContinue keepGoing,void *context,int checkKind) {
     if(details){memset(details,0,sizeof(*details));details->status="invalid_arguments";}
     if(!input || !output || !descriptor || input==output)return 0;
     if(!SAPExportMayContinue(keepGoing,context))return reject(details,"cancelled");
@@ -71,7 +72,7 @@ int SAPExtractCacheEnvelopeCancellable(FILE *input,FILE *output,const uint8_t *k
         if(!readAt(input,headerOffset,head,sizeof(head),useKey,descriptor))return reject(details,"header_read_failed");
         if(le32(head+4)!=0x617233ab || le32(head)!=adler(head+4,60))continue;
         uint64_t size=le32(head+8);
-        if(!size || size>1024ULL*1024*1024 || head[32]!=descriptor[20] || head[33])
+        if(!size || size>1024ULL*1024*1024 || (checkKind && head[32]!=descriptor[20]) || head[33])
             return reject(details,"invalid_header");
         uint64_t count=(size+16383)/16384,metadata=64+4*count;
         uint64_t padding=(uint64_t)head[34]|(uint64_t)head[35]<<8|(uint64_t)head[44]<<16;
@@ -115,5 +116,44 @@ int SAPExtractCacheEnvelopeCancellable(FILE *input,FILE *output,const uint8_t *k
     return reject(details,key?"native_header_not_validated":"storage_context_unavailable_or_legacy_file");
 }
 
-int SAPExtractCacheEnvelope(FILE *input,FILE *output,const uint8_t *key,const uint8_t descriptor[24],SAPCacheEnvelopeDetails *details) {return SAPExtractCacheEnvelopeCancellable(input,output,key,descriptor,details,NULL,NULL);}
+int SAPExtractCacheEnvelope(FILE *input,FILE *output,const uint8_t *key,const uint8_t descriptor[24],SAPCacheEnvelopeDetails *details) {
+    return extractEnvelope(input,output,key,descriptor,details,NULL,NULL,1);
+}
+
+int SAPExtractCacheEnvelopeCancellable(FILE *input,FILE *output,const uint8_t *key,const uint8_t descriptor[24],SAPCacheEnvelopeDetails *details,SAPExportContinue keepGoing,void *context) {
+    return extractEnvelope(input,output,key,descriptor,details,keepGoing,context,1);
+}
+
+int SAPExtractCacheEnvelopeLenient(FILE *input,FILE *output,const uint8_t *key,const uint8_t descriptor[24],SAPCacheEnvelopeDetails *details) {
+    return extractEnvelope(input,output,key,descriptor,details,NULL,NULL,0);
+}
+
+int SAPCacheEnvelopeDecodeHead(FILE *input,const uint8_t *key,
+                               const uint8_t descriptor[24],SAPCacheEnvelopeHead *out) {
+    if(!out)return 0;
+    memset(out,0,sizeof(*out));
+    out->at_tail=-1;
+    if(!input||!descriptor)return 0;
+    if(fseeko(input,0,SEEK_END))return 0;
+    off_t total=ftello(input);
+    if(total<64)return 0;
+    uint8_t head[64];
+    for(unsigned encrypted=0;encrypted<(key?2u:1u);encrypted++)
+        for(unsigned tail=0;tail<2;tail++) {
+            uint64_t offset=tail?(uint64_t)total-64:0;
+            if(!readAt(input,offset,head,sizeof(head),encrypted?key:NULL,descriptor))continue;
+            if(le32(head+4)!=0x617233ab || le32(head)!=adler(head+4,60))continue;
+            out->found=1;
+            out->at_tail=(int)tail;
+            out->encrypted=(int)encrypted;
+            out->declared_size=le32(head+8);
+            out->kind=head[32];
+            out->reserved=head[33];
+            out->padding=(uint64_t)head[34]|(uint64_t)head[35]<<8|(uint64_t)head[44]<<16;
+            clearBytes(head, sizeof(head));
+            return 1;
+        }
+    clearBytes(head, sizeof(head));
+    return 0;
+}
 
