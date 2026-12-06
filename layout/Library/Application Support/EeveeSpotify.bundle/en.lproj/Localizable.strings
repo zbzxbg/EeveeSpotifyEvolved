@@ -850,7 +850,7 @@ lyrics_vocal_removal_on = "Vocals removed";
 /* MARK: Cache probe (verifies the decrypt chain, memory only) */
 
 cache_probe_section = "Cache decrypt probe";
-cache_probe_description = "Checks whether the cached audio for tracks you have played can be decrypted: it looks up the cache file, collects the keys the app has already seen, and tries a bounded set of decryption layouts. A hit means the first bytes form a valid Vorbis header. Nothing is written to disk and the decrypted bytes are discarded after the check.";
+cache_probe_description = "Checks whether the cached audio for tracks you have played can be decrypted: it looks up the cache file, collects the keys the app has already seen, and tries a bounded set of decryption layouts. A hit means the first bytes form a valid Vorbis header. Nothing is written to disk and the decrypted bytes are discarded after the check. The probe only produces hits in a build whose Spotify binary carries the observation points, and those are located for 9.2.2 only — on any other version it reports zeros.";
 cache_probe_run = "Probe cached audio";
 cache_probe_cancel_hint = "Probing...";
 /* MARK: Vocal removal panel (long-press on the lyrics wand) */

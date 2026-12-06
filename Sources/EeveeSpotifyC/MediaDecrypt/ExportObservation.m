@@ -120,6 +120,11 @@ void SAPObserveExportBoundaryV2(unsigned kind, const SAPExportRegisterFrame *fra
 
 NSDictionary *SAPExportObservationReport(void) {
     uintptr_t base = atomic_load(&verifiedImage);
+    // 两个版本号都给：`spotify_version` 是 App **现在**跑的版本，`observation_profile`
+    // 是观察点**按哪一份二进制**定位的。观察点只装进 9.2.2 的包，装在别的版本上时
+    // 两者不同，而且那几个点根本不存在 —— 读报告的人要先能看出来这一点。
+    NSString *runtimeVersion =
+        [[NSBundle mainBundle] objectForInfoDictionaryKey:@"CFBundleShortVersionString"];
     return @{@"cache_boundary_calls": @(atomic_load(&cacheBoundaries)),
              @"stream_success_boundary_calls": @(atomic_load(&streamBoundaries)),
              @"media_key_blob_boundary_calls": @(atomic_load(&blobBoundaries)),
@@ -127,6 +132,7 @@ NSDictionary *SAPExportObservationReport(void) {
              @"dispatch_calls": @(atomic_load(&dispatchCalls)),
              @"unsupported_calls": @(atomic_load(&unsupportedCalls)),
              @"image_verified": @(base != 0),
-             @"spotify_version": @(SAP_SPOTIFY_VERSION),
+             @"spotify_version": runtimeVersion ?: @"?",
+             @"observation_profile": [NSString stringWithUTF8String:SAP_SPOTIFY_VERSION],
              @"counter_scope": @"process lifetime"};
 }

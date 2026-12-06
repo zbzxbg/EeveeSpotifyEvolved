@@ -5,7 +5,7 @@
 Spotify, arranged like Apple Music.
 
 [![iOS](https://img.shields.io/badge/iOS-17.4%2B-000000?style=for-the-badge&logo=ios&logoColor=white)](#requirements)
-[![Spotify](https://img.shields.io/badge/Spotify-9.2.2-1ED760?style=for-the-badge&logo=spotify&logoColor=white)](#requirements)
+[![Spotify](https://img.shields.io/badge/Spotify-9.2.2%20%7C%209.2.6-1ED760?style=for-the-badge&logo=spotify&logoColor=white)](#requirements)
 [![License](https://img.shields.io/badge/License-GPL--3.0-2C6EDB?style=for-the-badge)](LICENSE)
 
 [Download](https://github.com/zbzxbg/EeveeSpotifyEvolved/releases/latest) · [Features](#features) · [Install](#install) · [Build](docs/BUILDING.md) · [Credits](#credits)
@@ -13,7 +13,7 @@ Spotify, arranged like Apple Music.
 </div>
 
 > [!NOTE]
-> Tested on Spotify 9.2.2. This repository does not do offline downloads, and does not do lossless audio. I can't maintain that feature and I'm not taking the legal risk. So not now, and not ever. If you consider it essential, look at [EeveeSpotifyReincarnated](https://github.com/SideloadLabs/EeveeSpotifyReincarnated) or [Taurus](https://github.com/samj-exe/taurus).
+> Built for Spotify 9.2.2 and 9.2.6. This repository does not do offline downloads, and does not do lossless audio. I can't maintain that feature and I'm not taking the legal risk. So not now, and not ever. If you consider it essential, look at [EeveeSpotifyReincarnated](https://github.com/SideloadLabs/EeveeSpotifyReincarnated) or [Taurus](https://github.com/samj-exe/taurus).
 
 <p align="center">
   <img src="docs/screenshots/lock.webp" width="24%" alt="Lock screen: animated artwork in place of the still cover">
@@ -113,9 +113,11 @@ Common issues, a longer FAQ, and why some Premium features stay locked: **[commo
 ## Requirements
 
 - iOS 17.4 or later (iOS 26+ recommended for the liquid-glass look)
-- Spotify **9.2.2** — the build every release is tested against. Earlier 9.x builds still
-  install, but they are not re-tested each release: every layer is guarded, so a class
-  Spotify renamed turns that layer off instead of crashing the app.
+- Spotify **9.2.2** or **9.2.6** — releases are built from either decrypted IPA, and every
+  layer that hooks Spotify resolves its class names at runtime, falling back to the other
+  build's name when a class moved. Earlier 9.x builds still install, but they are not
+  re-tested each release: every layer is guarded, so a class Spotify renamed turns that
+  layer off instead of crashing the app.
 
 Latest release: [releases/latest](https://github.com/zbzxbg/EeveeSpotifyEvolved/releases/latest) · every build: [all releases](https://github.com/zbzxbg/EeveeSpotifyEvolved/releases)
 

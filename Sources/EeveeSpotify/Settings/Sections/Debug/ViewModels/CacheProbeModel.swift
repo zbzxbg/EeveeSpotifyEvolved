@@ -215,6 +215,14 @@ final class CacheProbeModel: ObservableObject {
         // 每个观察点被触发了多少次。区分「hook 没装上」与「装上了但守卫拒绝」
         // 全靠这一组数字：全是 0 说明 trampoline 根本没被调用。
         if let observation = details["observation"] as? [String: Any] {
+            // 观察点只对某一份二进制定位，而 App 可能跑在别的版本上（那些点根本不存在）。
+            // 两行分开报：跑的版本、点是对着谁定位的 —— 只看到一个版本号会把 0 命中读成 bug。
+            if let runtime = observation["spotify_version"] as? String {
+                lines.append("Spotify version: \(runtime)")
+            }
+            if let profile = observation["observation_profile"] as? String {
+                lines.append("Observation points: located for \(profile)")
+            }
             let keys = ["cache_boundary_calls", "stream_success_boundary_calls",
                         "media_key_blob_boundary_calls", "media_record_boundary_calls"]
             let counts = keys.compactMap { observation[$0] as? NSNumber }
