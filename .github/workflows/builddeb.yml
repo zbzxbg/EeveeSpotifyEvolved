@@ -40,14 +40,18 @@ jobs:
       THEOS_PACKAGE_SCHEME: ${{ matrix.scheme }}
 
     steps:
-      # Releases are cut from main only. The draft release tag is created at the
-      # commit the workflow runs on, so dispatching this from ng-dev would tag a
-      # development commit that has not been through a version bump.
-      - name: Refuse to release from a non-main ref
-        if: github.ref != 'refs/heads/main'
+      # Stable releases are cut from main only: the draft release tag is created
+      # at the commit the workflow runs on, so a stable dispatch from ng-dev
+      # would tag a development commit that never went through a version bump.
+      #
+      # A prerelease is the exception. Its draft stays invisible to everyone
+      # without write access until someone publishes it, and the tag is meant to
+      # mark the beta on the branch that carries it, not to sit on main.
+      - name: Refuse to release a stable build from a non-main ref
+        if: github.ref != 'refs/heads/main' && inputs.prerelease != 'true'
         run: |
-          echo "::error::Release workflows run on main only; got ${{ github.ref }}."
-          echo "Bump the version on ng-dev, fast-forward main, then dispatch from main."
+          echo "::error::Stable releases run on main only; got ${{ github.ref }}."
+          echo "Bump the version on ng-dev, fast-forward main, then dispatch from main; or set prerelease to true to cut a beta from this ref."
           exit 1
 
       - name: Checkout repo
