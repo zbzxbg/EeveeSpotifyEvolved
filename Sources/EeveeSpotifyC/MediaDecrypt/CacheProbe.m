@@ -333,23 +333,27 @@ static BOOL assembleChunks(NSData *identifier, NSDictionary *candidate,
         if (readContainerHead(physical, &head)) plaintextContainer = YES;
         if (!headInfo) headInfo = head;
 
-        // 描述符 [20] 是类型字节、[22]/[23] 是序号的位序：三处都没被证实。
-        // 用「头能不能解出来（魔数 + adler）」当判据把它们一枚一枚定下来 ——
-        // 每次只碰 64 字节，256 × 两个位序 × 每把钥匙的代价可以忽略。
-        unsigned watermark = head ? (unsigned)[head[@"descriptor_byte"] unsignedIntValue] : kind;
-        NSDictionary *decodedHere = nil;
-        for (NSUInteger k = 0; k < keyCount && !decodedHere; k++) {
-            for (unsigned order = 0; order < 2 && !decodedHere; order++) {
-                for (unsigned candidate = 0; candidate < 256; candidate++) {
-                    uint8_t probeDescriptor[24] = {0};
-                    memcpy(probeDescriptor, identifier.bytes, 20);
-                    probeDescriptor[20] = (uint8_t)candidate;
-                    probeDescriptor[22] = (uint8_t)(order ? (index >> 8) : index);
-                    probeDescriptor[23] = (uint8_t)(order ? index : (index >> 8));
-                    SAPCacheEnvelopeHead decoded = {0};
-                    if (!SAPCacheEnvelopeDecodeHead(physical, keys[k], probeDescriptor, &decoded)) continue;
-                    watermark = candidate;
-                    decodedHere = @{@"watermark": @(candidate),
+        // 先照上游 `SAPExportTrackFromCache` 的取法：描述符 = file ID + kind + 序号（小端），
+        // 钥匙只用按命名空间取到的存储密钥。只有它不成立时才把类型字节枚举一遍 ——
+        // 枚举只碰 64 字节的头，代价可以忽略，但没有理由先付。
+        unsigned watermark = (unsigned)kind;
+        BOOL collected = NO;
+        for (unsigned pass = 0; pass < 2 && !collected; pass++) {
+            if (pass == 1) {
+                NSDictionary *hit = nil;
+                unsigned scanned = watermark;
+                for (NSUInteger k = 0; k < keyCount && !hit; k++) {
+                    for (unsigned order = 0; order < 2 && !hit; order++) {
+                        for (unsigned candidate = 0; candidate < 256; candidate++) {
+                            uint8_t probeDescriptor[24] = {0};
+                            memcpy(probeDescriptor, identifier.bytes, 20);
+                            probeDescriptor[20] = (uint8_t)candidate;
+                            probeDescriptor[22] = (uint8_t)(order ? (index >> 8) : index);
+                            probeDescriptor[23] = (uint8_t)(order ? index : (index >> 8));
+                            SAPCacheEnvelopeHead decoded = {0};
+                            if (!SAPCacheEnvelopeDecodeHead(physical, keys[k], probeDescriptor, &decoded)) continue;
+                            scanned = candidate;
+                            hit = @{@"watermark": @(candidate),
                                     @"key": @(labels[k] ? labels[k] : "unknown"),
                                     @"order": @(order),
                                     @"at_tail": @(decoded.at_tail),
@@ -358,13 +362,15 @@ static BOOL assembleChunks(NSData *identifier, NSDictionary *candidate,
                                     @"kind": @(decoded.kind),
                                     @"reserved": @(decoded.reserved),
                                     @"padding": @(decoded.padding)};
-                    break;
+                            break;
+                        }
+                    }
                 }
+                if (!hit) break;
+                watermark = scanned;
+                if (!decodedInfo) decodedInfo = hit;
             }
-        }
-        if (!decodedInfo && decodedHere) decodedInfo = decodedHere;
 
-        BOOL collected = NO;
         for (NSUInteger k = 0; k < keyCount && !collected; k++) {
             // 描述符：前 20 字节是 file ID，[20] 类型字节，[22]/[23] 参与计数器。
             // 那两格的位序没被证实，两种都试；判定只看容器头解不解得出来。
@@ -398,6 +404,22 @@ static BOOL assembleChunks(NSData *identifier, NSDictionary *candidate,
                         if (envelopeFailure) *envelopeFailure = lastStatus;
                         fclose(scratch);
                         continue;
+                    }
+                    // 提取成立时补上头字段：走的是上游那套参数（没经过枚举），
+                    // 页面上也要能读到声明大小与种类，而不是显示成"头没解出来"。
+                    if (!decodedInfo) {
+                        SAPCacheEnvelopeHead head = {0};
+                        if (SAPCacheEnvelopeDecodeHead(physical, keys[k], nativeDescriptor, &head)) {
+                            decodedInfo = @{@"watermark": @(watermark),
+                                            @"key": @(labels[k] ? labels[k] : "unknown"),
+                                            @"order": @(order),
+                                            @"at_tail": @(head.at_tail),
+                                            @"encrypted": @(head.encrypted),
+                                            @"declared_size": @(head.declared_size),
+                                            @"kind": @(head.kind),
+                                            @"reserved": @(head.reserved),
+                                            @"padding": @(head.padding)};
+                        }
                     }
                     long size = ftell(scratch);
                     if (size <= 0) { fclose(scratch); continue; }
@@ -433,6 +455,7 @@ static BOOL assembleChunks(NSData *identifier, NSDictionary *candidate,
                     lastStatus = "extracted";
                 }
             }
+        }
         }
         fclose(physical);
     }
