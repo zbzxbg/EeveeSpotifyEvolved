@@ -3,7 +3,7 @@ import Foundation
 // 「没词可画时写哪一句」的判定回归测试（纯 Foundation，不需要设备 / Theos）。
 //
 // 跑法（需要 Swift 工具链；本仓库本机没有，所以由 CI 跑）：
-//   swiftc Sources/EeveeSpotify/Appearance/LyricsNoticePolicy.swift \
+//   swiftc Sources/EeveeSpotify/Player/LyricsNoticePolicy.swift \
 //          Tests/LyricsNoticePolicy/main.swift \
 //          -o /tmp/lyrics-notice-policy-tests && /tmp/lyrics-notice-policy-tests
 //

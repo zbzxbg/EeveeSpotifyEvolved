@@ -153,7 +153,7 @@ struct PagesAppearanceSettingsView: View {
             // 那个四宫格**不是视图层拼的**（视图拿到的就是一张成品图）：地址里串着四张图的 id
             // （`https://mosaic.scdn.co/<size>/<id1><id2><id3><id4>`），截到第一个 id 之后
             // 服务端回的就是正常单张封面 ⇒ 改写点在图片请求上，不在视图上。
-            // 完整证据链与"为什么不能写 `setURL:`"见 `Appearance/PlaylistSingleCover.x.swift` 文件头。
+            // 完整证据链与"为什么不能写 `setURL:`"见 `Screens/PlaylistSingleCover.x.swift` 文件头。
             Section(
                 header: Text("playlist_cover_section".localized),
                 footer: Text("playlist_single_cover_description".localized)

@@ -152,7 +152,7 @@ struct NowPlayingSettingsView: View {
             // 上游那套 `PlayerHideSettingsView` 一共 18 颗（含 6 颗按钮）；我们只取卡片，
             // 因为"藏掉按钮 = 功能没了"，而其中几颗（分享 / 队列 / Connect / 收藏）用户
             // 亲手点名在用。判据、marker 表、缓存与"折成 0 高"的做法全写在
-            // `Appearance/PlayerDeclutter.x.swift`，这里只摆开关。
+            // `Player/PlayerDeclutter.x.swift`，这里只摆开关。
             Section(
                 header: Text("player_cards_section".localized)
             ) {

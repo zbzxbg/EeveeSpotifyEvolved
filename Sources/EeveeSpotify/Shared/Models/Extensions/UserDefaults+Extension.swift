@@ -205,7 +205,7 @@ extension UserDefaults {
         miniBarRoundArtworkKey,
 
         // 不在上面那批常量里、但同样属于我们的：
-        // · 「艺人介绍从哪来」—— 常量在 `Appearance/ArtistBioSourceKind.swift` 的扩展里
+        // · 「艺人介绍从哪来」—— 常量在 `Screens/ArtistBioSourceKind.swift` 的扩展里
         // （与 `LyricsSource` 一样：**键由功能自己拥有**）；
         // · 「Flag 覆盖」表（`FlagOverrideStore` 用 `flagOverrides` 存 JSON Data）。
         "artistBioSource",
@@ -880,7 +880,7 @@ extension UserDefaults {
     /// 认不出页头时这一颗不会做任何事（一个视图都不藏）⇒ 失败的表现是「没生效」，
     /// 不是「页面坏了」。只作用于歌单页：专辑页用同一个布局类，但头部结构不同。
     ///
-    /// 出处与判断见 `Appearance/EntityPageHeader.swift` 文件头（借鉴 spoti.pw v0.21.1，
+    /// 出处与判断见 `Screens/EntityPageHeader.swift` 文件头（借鉴 spoti.pw v0.21.1，
     /// GPL-3.0；v0.22.0 起那份已改为 PolyForm Strict，不可复制）。
     static var entityPageAMHeader: Bool {
         get {
@@ -921,7 +921,7 @@ extension UserDefaults {
         }
     }
 
-    /// Home 顶部那排**小卡片**的底色从各自的封面取色（出处见 `Appearance/HomeShortcutTiles.x.swift`，
+    /// Home 顶部那排**小卡片**的底色从各自的封面取色（出处见 `Screens/HomeShortcutTiles.x.swift`，
     /// 借鉴 spoti.pw v0.21.1 的 `HomeTiles.m`，GPL-3.0）。**默认开**。
     ///
     /// 认不出卡片形状就什么都不做 ⇒ 失败的表现是「没生效」，不是「首页坏了」。
@@ -937,7 +937,7 @@ extension UserDefaults {
     }
 
     /// 迷你播放器左边那张封面做成**圆形**。**默认开**（上游同款开关叫 `npb_round_artwork`，
-    /// 见 `Appearance/MiniBarArtwork.swift`）。
+    /// 见 `Player/MiniBarArtwork.swift`）。
     ///
     /// 与 `miniBarGlass` 互不影响：关掉玻璃，封面照样是圆的。
     static var miniBarRoundArtwork: Bool {
@@ -1093,7 +1093,7 @@ extension UserDefaults {
     // 关掉 = **完全不动**（连一次布局都不碰）：藏起来的内容与让出去的高度都**精确写回**
     // （见 `TabBarSystemGlass.remove(reason:)`）。
     // 它是**唯一**一条标签栏玻璃的路（自绘那条已删除）。
-    // 实现与四步做法写在 `Appearance/TabBarSystemGlass.x.swift` 的文件头。
+    // 实现与四步做法写在 `Chrome/TabBarSystemGlass.x.swift` 的文件头。
     //
     // 光改默认值不够：这个键只要被设置页写过一次，盘上就是一个具体的 `false`，
     // `?? true` 再也追不到它 ⇒ 配套的一次性迁移见下面
@@ -1256,7 +1256,7 @@ extension UserDefaults {
     // 把这个地址截到**第一个 id**，服务端回的是一张正常的单张封面（640 与 300 的单 id
     // 地址都是 200 + `image/jpeg`）⇒ 不用换 host、不用自己裁图。**默认开**。
     //
-    // 机制、以及「为什么不能写 `setURL:`」都在 `Appearance/PlaylistSingleCover.x.swift` 文件头。
+    // 机制、以及「为什么不能写 `setURL:`」都在 `Screens/PlaylistSingleCover.x.swift` 文件头。
     //
     // 关掉即完全还原：钩子只在开关开着时改写（关着一行都不改）；已经加载过的那几张
     // 会留在图片缓存里，重开一次歌单页就是原来的四宫格。

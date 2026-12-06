@@ -518,7 +518,7 @@ struct EeveeSpotify: Tweak {
         // 听歌页**卡片类**清爽（歌词卡 / 了解艺人 / 相关视频 / SongDNA /
         // 现场演出 / 观看流 / 发行倒计时 / 制作名单 / 周边 / 推荐内容，外加一颗总开关）。
         // 与上面那条不同：这些是滚动列表的 cell，"藏"要拦布局去**折成 0 高**，
-        // 所以单独一条 hook（`Appearance/PlayerDeclutter.x.swift`）。
+        // 所以单独一条 hook（`Player/PlayerDeclutter.x.swift`）。
         // 按钮类（shuffle/repeat/addTo/queue/share/connect）**故意不做** —— 藏了功能就没了。
         activatePlayerCardsDeclutter()
 
@@ -566,7 +566,7 @@ struct EeveeSpotify: Tweak {
 
         // Home 那几个小方框的底色会跟着封面的样子跑 ——
         // 借鉴 spoti.pw **v0.21.1** 的 `Redesigned/Home/HomeTiles.m`（GPL-3.0），实现见
-        // `Appearance/HomeShortcutTiles.x.swift`。认不出卡片就什么都不做，
+        // `Screens/HomeShortcutTiles.x.swift`。认不出卡片就什么都不做，
         // 第一次命中会把卡片结构打进 `[HomeTiles]` 日志（转储器到不了那一层）。
         activateHomeShortcutTiles()
 
@@ -574,14 +574,14 @@ struct EeveeSpotify: Tweak {
         // 页头区（我们的模糊底）与列表区（Spotify 自己画的底色）之间那条硬边 —— 照 pw 的
         // `Kit/SGRRepaint.x`（GPL-3.0）劫住 `CALayer.setBackgroundColor:`，
         // 在我们接管的页面里把底面色**丢掉**。事件驱动，比"每 0.6s 走一遍页面"又准又省
-        // （见 `Appearance/EntityPageRepaint.x.swift` 文件头）。
+        // （见 `Screens/EntityPageRepaint.x.swift` 文件头）。
         activateEntityPageRepaint()
 
         // "渐变 / 往下滚保持 / 随艺人变"这三条我们**早就有**（`[PageField] field colour is
         // now #F2F7FB … bottom #A1A5A8` 就是 Nanatsukaze 那页的淡灰底）。真正缺的是 **AM 解决
         // "照片铺到顶"的办法：翻状态栏**（118 黑字 / 119 白字）—— 我们原来一处都没碰过它
         // ⇒ 亮封面上白字直接消失。挂点与依据见
-        // `Appearance/EntityPageStatusBar.x.swift` 文件头（Info.plist 没有关掉 VC 控制、
+        // `Chrome/EntityPageStatusBar.x.swift` 文件头（Info.plist 没有关掉 VC 控制、
         // 二进制里 `statusBarStyle` 0 命中）。
         activateEntityPageStatusBar()
 
@@ -592,7 +592,7 @@ struct EeveeSpotify: Tweak {
         // 就是一张正常的单张封面。
         // 钩子挂在 `SPTMosaicImageLoaderRequest` 拆路径之前（`load` / `loadMosaic` / `URL`），
         // 而**不是**去藏/替换视图 —— 视图那边拿到的本来就是一张成品图。
-        // 细节与关掉开关的效果都在 `Appearance/PlaylistSingleCover.x.swift` 文件头。**默认开**。
+        // 细节与关掉开关的效果都在 `Screens/PlaylistSingleCover.x.swift` 文件头。**默认开**。
         activatePlaylistSingleCover()
 
         // ⛔「播放器双击手势」已于删除（先删掉，之后再搞）。
@@ -754,7 +754,7 @@ struct EeveeSpotify: Tweak {
         // · 用户侧**只有一颗**（`entityPageDissolve`）—— "封面取色底"那条路径已并进它，
         // 且 `EntityPageAppearance.x.swift:317` 读的也是同一个键（老键 `entityPageField` 已删）；
         // · `entityPageDissolve` 默认是 **false**（`UserDefaults+Extension.swift` 里的 `?? false`）。
-        // 机制与证据见 `Appearance/EntityPageAppearance.x.swift` 文件头。日志 tag：`[PageField]`。
+        // 机制与证据见 `Screens/EntityPageAppearance.x.swift` 文件头。日志 tag：`[PageField]`。
         EntityPageAppearance.start()
 
         // 隐私 / 触感 / Flag 覆盖都是"默认关、用户自己开"的，所以启动时把**实际生效值**

@@ -5,8 +5,8 @@ The following projects shaped this one. Some of their code was modified to fit; 
 ## The fork this is built on
 
 - **[EeveeSpotifyReincarnated](https://github.com/SideloadLabs/EeveeSpotifyReincarnated)** supplies the Spicy Lyrics provider, the in-app logging and the log export. Several other pieces are ported or rewritten from it — the file comments name the source in each case:
-  - `Pages/Theme.swift` → the AMOLED palette and accent colour (`Appearance/Theme.swift`);
-  - `Player/PlayerDeclutter.x.swift` → the Now Playing card declutter (`Appearance/PlayerDeclutter.x.swift`);
+  - `Pages/Theme.swift` → the AMOLED palette and accent colour (`Design/Theme.swift`);
+  - `Player/PlayerDeclutter.x.swift` → the Now Playing card declutter (`Player/PlayerDeclutter.x.swift`);
   - `Shared/Helpers/PerfMeter.swift` → the layout-pass timing meter;
   - `Sources/EeveeSpotifyC/ColorSwap.m` → the theme colour swizzles, carried over as-is (its own header still says so);
   - `Flags/RemoteFlagsHooks.x.swift` → the remote-flag page, and the curated flag keys in `docs/reverse-engineering/flag-table.txt`;
@@ -73,7 +73,7 @@ Written for this repository:
 ## Look and feel
 
 - **[spoti.pw](https://spoti.pw)** — the liquid glass look, and the code several screens were built from: the Home header (`Redesigned/Home/HomeHeader.x`), library rows (`Redesigned/Library/LibraryRows.x`), the Home shortcut tiles (`Redesigned/Home/HomeTiles.m`), the album / playlist field (`Redesigned/Playlist/PlaylistHeader.x`, `PlaylistField.x`, whose `SGRField` constants gave us the "fade to black from 55%" recipe), and the Now Playing background on the iOS 27-style player (`Redesigned/Player/PlayerField.x`). Code from v0.21.1 and earlier is GPL-3.0 (© Vojtěch Škopek); the licence text is `LICENSE` in the repository root. v0.22.0+ is PolyForm Strict: none of its source code was read or reused.
-- **[kumone](https://github.com/missuo/kumone)** — the Now Playing side, at the level of actual layout, not just inspiration: the backdrop recipe (colour field → white radial glow from the top-left → 35% black at the bottom, 0.8 s crossfade between tracks, `endRadius: 700`), the lyrics block's spacing and its clearance above the progress bar, and the bare-glyph transport controls (`Appearance/NowPlayingBackdrop.swift`, `NowPlayingMetrics.swift`, `NowPlayingLyricsPlate*.swift`). kumone is LGPL-3.0 / GPL-3.0, compatible with this repository's GPL-3.0.
+- **[kumone](https://github.com/missuo/kumone)** — the Now Playing side, at the level of actual layout, not just inspiration: the backdrop recipe (colour field → white radial glow from the top-left → 35% black at the bottom, 0.8 s crossfade between tracks, `endRadius: 700`), the lyrics block's spacing and its clearance above the progress bar, and the bare-glyph transport controls (`Player/NowPlayingBackdrop.swift`, `NowPlayingMetrics.swift`, `NowPlayingLyricsPlate*.swift`). kumone is LGPL-3.0 / GPL-3.0, compatible with this repository's GPL-3.0.
 
 ## Design references (no code)
 

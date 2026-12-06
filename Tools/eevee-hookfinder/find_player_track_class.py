@@ -4,7 +4,7 @@
 
 为什么需要它
 ------------
-`SPTPlayerTrackHook`（Sources/EeveeSpotify/Lyrics/CustomLyrics+AllTracksLyrics.swift）
+`SPTPlayerTrackHook`（Sources/EeveeSpotify/Lyrics/CustomLyrics+AllTracksLyrics.x.swift）
 靠**版本号猜类名**去 hook `SPTPlayerTrack` / `SPTPlayerTrackImplementation`，用来把
 track 元数据里的 `has_lyrics` 覆写成 "true"。9.1.86 的类表里这两个名字都不存在
 （见 Scripts/dump-spotify-symbols.py 的 [classes] 桶），所以这条 hook 从来没生效过。

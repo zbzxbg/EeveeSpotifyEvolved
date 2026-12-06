@@ -249,7 +249,7 @@ enum NowPlayingLyricsPlate {
 
     /// 「展开到哪一步」的**唯一存储** —— 那六个旗标（`isOpen` / `wantsOpen` / `wantsOpenUntil` /
     /// `pendingOpenUntil` / `pageLeaving` / `coverGeneration`）现在都在这一个对象里，
-    /// 状态机与两条窗口的寿命写在 `Appearance/LyricsDoor.swift`（纯逻辑、有单测、
+    /// 状态机与两条窗口的寿命写在 `Player/LyricsDoor.swift`（纯逻辑、有单测、
     /// CI 每次 push 都编，见 `.github/workflows/tests.yml` 的 `Tests/LyricsDoor`）。
     ///
     /// ⚠️ 读它要写 `door.x`；**整组一起改**的那几处走它的方法

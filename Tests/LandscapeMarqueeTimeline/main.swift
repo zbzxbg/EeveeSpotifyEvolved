@@ -4,7 +4,7 @@ import Foundation
 // 横屏页歌名 / 艺人"分段停"滚动时间表的回归测试（纯 Foundation + CoreGraphics，不需要设备）。
 //
 // 跑法（需要 Swift 工具链；本仓库本机没有，所以由 CI 跑）：
-//   swiftc Sources/EeveeSpotify/Appearance/LandscapeMarqueeTimeline.swift \
+//   swiftc Sources/EeveeSpotify/Player/LandscapeMarqueeTimeline.swift \
 //          Tests/LandscapeMarqueeTimeline/main.swift \
 //          -o /tmp/landscape-marquee-tests && /tmp/landscape-marquee-tests
 //

@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Inventory and ratchet the appearance layer's numeric constants.
 
-Reads every Swift file under `Sources/EeveeSpotify/Appearance` (except the token
-file itself), strips comments and string literals while keeping line numbers
-stable, and reports the constants that decide how the redesigned pages look:
+Reads every Swift file of the redesign layer — `Design/`, `Screens/`, `Player/`
+and `Chrome/` under `Sources/EeveeSpotify` (except the token file itself),
+strips comments and string literals while keeping line numbers stable, and
+reports the constants that decide how the redesigned pages look:
 spacing, radii, sizes, durations, ratios and colours.
 
 The point is not to count lines. It is to answer three questions before numbers
@@ -33,9 +34,13 @@ import os
 import re
 import sys
 
-APPEARANCE_DIR = os.path.join("Sources", "EeveeSpotify", "Appearance")
-TOKEN_FILE = "DesignTokens.swift"
+SWIFT_ROOT = os.path.join("Sources", "EeveeSpotify")
+LAYER_DIRS = ("Design", "Screens", "Player", "Chrome")
+TOKEN_REL = "Design/DesignTokens.swift"
 BASELINE = os.path.join("Scripts", "appearance-token-baseline.json")
+
+# A moved or renamed layer dir must fail loudly instead of reporting "0 files, all clean".
+MIN_FILES = 60
 
 BUCKETS = [
     ("radius", re.compile(r"radius|corner|rounded", re.I)),
@@ -110,33 +115,49 @@ def bucket_of(name: str) -> str:
 
 
 def scan(repo: str):
-    base = os.path.join(repo, APPEARANCE_DIR)
-    files = sorted(f for f in os.listdir(base) if f.endswith(".swift"))
+    base = os.path.join(repo, SWIFT_ROOT)
     decls = []
     counts = {}
-    for fname in files:
-        clean = strip_comments_and_strings(
-            open(os.path.join(base, fname), encoding="utf-8", errors="replace").read()
-        )
-        if fname == TOKEN_FILE:
-            continue
-        for m in DECL.finditer(clean):
-            value = m.group("value").strip()
-            if not NUM.search(value):
-                continue
-            decls.append(
-                {
-                    "file": fname,
-                    "line": clean.count("\n", 0, m.start()) + 1,
-                    "name": m.group("name"),
-                    "type": (m.group("type") or "").strip(),
-                    "value": value,
-                    "bucket": bucket_of(m.group("name")),
-                    "numbers": NUM.findall(value),
-                }
-            )
-        counts[fname] = len(NUM.findall(clean))
+    for layer in LAYER_DIRS:
+        root_dir = os.path.join(base, layer)
+        for dirpath, _dirnames, filenames in os.walk(root_dir):
+            for fname in sorted(filenames):
+                if not fname.endswith(".swift"):
+                    continue
+                path = os.path.join(dirpath, fname)
+                rel = os.path.relpath(path, base).replace(os.sep, "/")
+                if rel == TOKEN_REL:
+                    continue
+                clean = strip_comments_and_strings(
+                    open(path, encoding="utf-8", errors="replace").read()
+                )
+                for m in DECL.finditer(clean):
+                    value = m.group("value").strip()
+                    if not NUM.search(value):
+                        continue
+                    decls.append(
+                        {
+                            "file": rel,
+                            "line": clean.count("\n", 0, m.start()) + 1,
+                            "name": m.group("name"),
+                            "type": (m.group("type") or "").strip(),
+                            "value": value,
+                            "bucket": bucket_of(m.group("name")),
+                            "numbers": NUM.findall(value),
+                        }
+                    )
+                counts[rel] = len(NUM.findall(clean))
     return decls, counts
+
+
+def ensure_scope(counts) -> bool:
+    if len(counts) >= MIN_FILES:
+        return True
+    print(
+        f"appearance token scan: only {len(counts)} files under "
+        f"{', '.join(LAYER_DIRS)} — the layer was moved or renamed, refusing to report"
+    )
+    return False
 
 
 def clusters(decls):
@@ -186,6 +207,8 @@ def main() -> int:
     args = ap.parse_args()
 
     decls, counts = scan(args.repo)
+    if not ensure_scope(counts):
+        return 1
 
     if args.write_baseline:
         path = os.path.join(args.repo, BASELINE)
@@ -212,7 +235,7 @@ def main() -> int:
             for fname, allowed, count in sorted(grown):
                 print(f"  {fname}: {allowed} -> {count}")
             print(
-                "Move the number into Sources/EeveeSpotify/Appearance/DesignTokens.swift "
+                "Move the number into Sources/EeveeSpotify/Design/DesignTokens.swift "
                 "and reference the token, or lower the file's baseline in the same commit."
             )
             return 1

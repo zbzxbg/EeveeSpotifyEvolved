@@ -5,7 +5,7 @@ import Foundation
 //
 // 跑法（需要 Swift 工具链）：
 //   swiftc Tests/LayoutGeometry/main.swift \
-//          Sources/EeveeSpotify/Appearance/LayoutGeometry.swift \
+//          Sources/EeveeSpotify/Design/LayoutGeometry.swift \
 //          -o /tmp/layout-geometry-tests && /tmp/layout-geometry-tests
 //
 // 钉的是「换任何屏幕宽度都不越界、不错位」：

@@ -138,7 +138,7 @@ struct TabBarAndMiniBarSettingsView: View {
                 // 我记得上游有这个东西）：**上游确实有** —— `LiquidGlassOptions.roundArtwork`
                 // （设置行 `npb_round_artwork`，图标 `circle.fill`），实现就一行：
                 // `options.roundArtwork ? artwork.bounds.width / 2 : 12`（`GlassNowPlayingBar.x.swift:97`）。
-                // 这里的做法、认图的结构判据与"原值写回"见 `Appearance/MiniBarArtwork.swift`。
+                // 这里的做法、认图的结构判据与"原值写回"见 `Player/MiniBarArtwork.swift`。
                 // 它**独立于上面那条玻璃开关**（关掉玻璃也照样是圆的）。
                 Toggle(
                     "mini_bar_round_artwork".localized,

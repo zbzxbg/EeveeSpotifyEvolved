@@ -326,7 +326,7 @@ extension NowPlayingLyricsPlate {
     /// 这一拍处在哪一相（关 / 展开中 / 开 / 收起中）。
     ///
     /// 规则全在 `LyricsDoorRules` 里（**纯逻辑、有单测、CI 每次 push 都跑**，见
-    /// `Appearance/LyricsDoorPhase.swift` 与 `Tests/LyricsDoorPhase`）；本文件只负责把 UI 事实喂进去。
+    /// `Player/LyricsDoorPhase.swift` 与 `Tests/LyricsDoorPhase`）；本文件只负责把 UI 事实喂进去。
     static var doorPhase: LyricsDoorPhase {
         door.phase(isLive: isAnythingLive)
     }

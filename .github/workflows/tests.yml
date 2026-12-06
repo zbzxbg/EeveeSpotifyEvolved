@@ -83,7 +83,7 @@ jobs:
         run: python3 Tools/eevee-hookfinder/swift_string_check.py
       - name: Guard — static member scopes (Sources)
         run: python3 Tools/eevee-hookfinder/swift_member_check.py
-      # 重设计层的裸数字只许减不许增：新数字先进 `Appearance/DesignTokens.swift`，
+      # 重设计层的裸数字只许减不许增：新数字先进 `Design/DesignTokens.swift`，
       # 页面只留引用。按文件计"代码里的数字字面量"，基线在
       # `Scripts/appearance-token-baseline.json`；规则与待定项见 `docs/appearance-tokens.md`。
       - name: Guard — appearance tokens (raw literal ratchet)
@@ -180,7 +180,7 @@ jobs:
       - name: Layout geometry
         run: |
           swiftc Tests/LayoutGeometry/main.swift \
-                 Sources/EeveeSpotify/Appearance/LayoutGeometry.swift \
+                 Sources/EeveeSpotify/Design/LayoutGeometry.swift \
                  -o layout-geometry-tests
           ./layout-geometry-tests
 
@@ -190,7 +190,7 @@ jobs:
       # 视图层要 UIKit，进不来。
       - name: Landscape scroll hide rule (plain vs timed lyrics)
         run: |
-          swiftc Sources/EeveeSpotify/Appearance/LandscapeScrollHideRule.swift \
+          swiftc Sources/EeveeSpotify/Player/LandscapeScrollHideRule.swift \
                  Tests/LandscapeScrollHideRule/main.swift \
                  -o landscape-scroll-hide-rule-tests
           ./landscape-scroll-hide-rule-tests
@@ -201,7 +201,7 @@ jobs:
       # 最后停的是完整溢出量、回滚不是一帧跳切，以及"每段不超过配置位移"。
       - name: Landscape marquee timeline (paged scroll)
         run: |
-          swiftc Sources/EeveeSpotify/Appearance/LandscapeMarqueeTimeline.swift \
+          swiftc Sources/EeveeSpotify/Player/LandscapeMarqueeTimeline.swift \
                  Tests/LandscapeMarqueeTimeline/main.swift \
                  -o landscape-marquee-timeline-tests
           ./landscape-marquee-timeline-tests
@@ -211,7 +211,7 @@ jobs:
       # 投票本身是纯逻辑，能在这里真编真跑；读页面文字 / 网络那两层要 UIKit，进不来。
       - name: Artist release disambiguation (same-name artists)
         run: |
-          swiftc Sources/EeveeSpotify/Appearance/ArtistReleaseDisambiguation.swift \
+          swiftc Sources/EeveeSpotify/Screens/ArtistReleaseDisambiguation.swift \
                  Tests/ArtistReleaseDisambiguation/main.swift \
                  -o artist-release-disambiguation-tests
           ./artist-release-disambiguation-tests
@@ -305,7 +305,7 @@ jobs:
       # —— 但那一层现在**只把 UI 事实喂给这套规则**，判定本身在这里被测着。
       - name: Lyrics door phase rules (player lyrics layer)
         run: |
-          swiftc Sources/EeveeSpotify/Appearance/LyricsDoorPhase.swift \
+          swiftc Sources/EeveeSpotify/Player/LyricsDoorPhase.swift \
                  Tests/LyricsDoorPhase/main.swift \
                  -o lyrics-door-phase-tests
           ./lyrics-door-phase-tests
@@ -596,7 +596,7 @@ jobs:
       # 分开说 —— 混档就是用户能看见的误报（"歌词明明有、我们却说未找到"）。纯 Foundation。
       - name: Lyrics notice policy (what we say when there is nothing to draw)
         run: |
-          swiftc Sources/EeveeSpotify/Appearance/LyricsNoticePolicy.swift \
+          swiftc Sources/EeveeSpotify/Player/LyricsNoticePolicy.swift \
                  Tests/LyricsNoticePolicy/main.swift \
                  -o lyrics-notice-policy-tests
           ./lyrics-notice-policy-tests
@@ -605,8 +605,8 @@ jobs:
       # 以及整组操作（点开 / 失败 / 重试 / 过期 / 收尾 / 离开页面）。它和相位规则一起编。
       - name: Lyrics door state machine (player lyrics layer)
         run: |
-          swiftc Sources/EeveeSpotify/Appearance/LyricsDoorPhase.swift \
-                 Sources/EeveeSpotify/Appearance/LyricsDoor.swift \
+          swiftc Sources/EeveeSpotify/Player/LyricsDoorPhase.swift \
+                 Sources/EeveeSpotify/Player/LyricsDoor.swift \
                  Tests/LyricsDoor/main.swift \
                  -o lyrics-door-tests
           ./lyrics-door-tests

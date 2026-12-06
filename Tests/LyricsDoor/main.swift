@@ -3,8 +3,8 @@ import Foundation
 // 「歌词进播放器」状态机的回归测试（纯 Foundation，不需要设备 / Theos）。
 //
 // 跑法（需要 Swift 工具链；本仓库本机没有，所以由 CI 跑）：
-//   swiftc Sources/EeveeSpotify/Appearance/LyricsDoorPhase.swift \
-//          Sources/EeveeSpotify/Appearance/LyricsDoor.swift \
+//   swiftc Sources/EeveeSpotify/Player/LyricsDoorPhase.swift \
+//          Sources/EeveeSpotify/Player/LyricsDoor.swift \
 //          Tests/LyricsDoor/main.swift \
 //          -o /tmp/lyrics-door-tests && /tmp/lyrics-door-tests
 //

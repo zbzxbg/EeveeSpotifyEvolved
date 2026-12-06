@@ -3,7 +3,7 @@ import Foundation
 // 「最新发布」在多位同名艺人之间用页面歌名投票的回归测试（纯 Foundation）。
 //
 // 跑法（需要 Swift 工具链；本仓库本机没有，所以由 CI 跑）：
-//   swiftc Sources/EeveeSpotify/Appearance/ArtistReleaseDisambiguation.swift \
+//   swiftc Sources/EeveeSpotify/Screens/ArtistReleaseDisambiguation.swift \
 //          Tests/ArtistReleaseDisambiguation/main.swift \
 //          -o /tmp/artist-release-disambiguation-tests && /tmp/artist-release-disambiguation-tests
 

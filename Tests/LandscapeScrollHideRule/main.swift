@@ -4,7 +4,7 @@ import Foundation
 // 横屏歌词页"划动时收控件"的判据（纯 Foundation + CoreGraphics，不需要设备）。
 //
 // 跑法（需要 Swift 工具链；本仓库本机没有，所以由 CI 跑）：
-//   swiftc Sources/EeveeSpotify/Appearance/LandscapeScrollHideRule.swift \
+//   swiftc Sources/EeveeSpotify/Player/LandscapeScrollHideRule.swift \
 //          Tests/LandscapeScrollHideRule/main.swift \
 //          -o /tmp/landscape-scroll-hide-tests && /tmp/landscape-scroll-hide-tests
 //
