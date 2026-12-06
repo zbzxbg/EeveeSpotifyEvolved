@@ -584,7 +584,6 @@ home_header_original = "Spotify原生";
 
 tab_bar_hide_labels = "隐藏标签文字";
 tab_bar_hide_create = "隐藏「创建」标签";
-tab_bar_minimize_on_scroll = "滚动时收起标签栏";
 
 mini_bar_glass_section = "迷你播放条";
 mini_bar_glass = "迷你播放条用液态玻璃";

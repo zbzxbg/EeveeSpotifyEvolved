@@ -84,8 +84,6 @@ extension UserDefaults {
     private static let tabBarSystemGlassKey = "tabBarSystemGlass"
     private static let tabBarHideLabelsKey = "tabBarHideLabels"
     private static let tabBarHideCreateKey = "tabBarHideCreate"
-    /// 「标签栏随页面滚动收起」，见 `TabBarMinimize`。
-    private static let tabBarMinimizeOnScrollKey = "tabBarMinimizeOnScroll"
     private static let miniBarGlassKey = "miniBarGlass"
     private static let playlistSingleCoverKey = "playlistSingleCover"
     /// 「修改 Spotify 听歌页布局」总开关，见 `nowPlayingLayout`。
@@ -188,7 +186,6 @@ extension UserDefaults {
         tabBarSystemGlassDefaultMigratedKey,
         tabBarHideLabelsKey,
         tabBarHideCreateKey,
-        tabBarMinimizeOnScrollKey,
         miniBarGlassKey,
         playlistSingleCoverKey,
         nowPlayingLayoutKey,
@@ -1229,22 +1226,6 @@ extension UserDefaults {
         }
         set {
             container.set(newValue, forKey: tabBarHideCreateKey)
-        }
-    }
-
-    /// 「**标签栏随页面滚动收起**」。
-    ///
-    /// **默认关**：收起后的胶囊高度还没在真机上对过。打开后由 `TabBarMinimize` 驱动：
-    /// 页面滚出顶部就收成矮胶囊，回到顶部自动展开；切换标签时强制展开（新页面在顶部）。
-    ///
-    /// 只改胶囊高度，**宽度与点击区域不动** —— 收起态下每一颗仍然落在原位，手指不用重新找。
-    /// 关掉 = 立刻把状态写回展开（`TabBarSystemGlass.setMinimized(false)`）。
-    static var tabBarMinimizeOnScroll: Bool {
-        get {
-            container.object(forKey: tabBarMinimizeOnScrollKey) as? Bool ?? false
-        }
-        set {
-            container.set(newValue, forKey: tabBarMinimizeOnScrollKey)
         }
     }
 

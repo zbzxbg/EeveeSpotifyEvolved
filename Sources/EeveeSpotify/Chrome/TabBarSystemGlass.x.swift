@@ -33,19 +33,6 @@ enum TabBarSystemGlass {
 
     static var isEnabled: Bool { GlassLayout.tabBarSystemGlassEnabled }
 
-    /// The bar is in its minimized state (driven by `TabBarMinimize` from the page's scroll
-    /// position). Only the capsule height changes; the width and the tap targets stay put.
-    /// Written only through `setMinimized`; read by `syncItems` and `place`.
-    static var minimized = false
-
-    /// Called by `TabBarMinimize` when the page leaves / returns to the top.
-    static func setMinimized(_ value: Bool) {
-        guard value != minimized else { return }
-        minimized = value
-        guard let bar = lastBar, bar.window != nil else { return }
-        apply(to: bar)
-    }
-
     // MARK: - 状态（全部挂在**别人的对象**上：关联对象 / 弱注册表）
 
     private static var systemBarKey: UInt8 = 0
@@ -204,7 +191,6 @@ enum TabBarSystemGlass {
             restoreRoom(in: target)
         }
         restoreStockContent()
-        minimized = false
         measuredGlassHeight = 0
         measuredGlassWidth = 0
         lastGlassSize = .zero
@@ -477,7 +463,7 @@ enum TabBarSystemGlass {
             measuredInsetsBar = nil
             glassInsetsCount = -1
         }
-        let target = TabBarGlassPlate.targetCapsuleRect(in: bar, compact: minimized) ?? bar.bounds
+        let target = TabBarGlassPlate.targetCapsuleRect(in: bar) ?? bar.bounds
 
         // UIKit 这块浮岛玻璃是**按 item 宽度**撑出来的（三颗 → platter 274；四颗 → 360），
         // 而 `.fill` 在 iOS 26 这条新玻璃上不生效 ⇒ 只能**把每颗的宽度钉死**：
@@ -584,7 +570,7 @@ enum TabBarSystemGlass {
     /// · 图标拿不到就**照实记 `false`**（`glyphImage` 没找到）—— 调用方据此**不藏**原来那颗图标；
     /// · `tag` = 索引：转发要用它（`didSelectItem` 只给 item，不给序号）。
     private static func syncItems(on systemBar: UITabBar, from items: [UIView]) -> Mirror {
-        let hidesLabels = UserDefaults.tabBarHideLabels || minimized
+        let hidesLabels = UserDefaults.tabBarHideLabels
 
         var wanted: [UITabBarItem] = []
         var icons: [Bool] = []
@@ -669,9 +655,6 @@ enum TabBarSystemGlass {
             return
         }
         forwardTap(to: items[index], index: index, systemBar: systemBar)
-
-        // A tapped tab opens a page that starts at the top: show the full bar again.
-        TabBarMinimize.reset(reason: "tab tapped")
 
         // Spotify 会在 ~0.25s 后重画标签颜色（那是我们唯一的选中态信号）⇒ 那一刻再对一次气泡。
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { reapply() }
@@ -1219,7 +1202,6 @@ enum TabBarSystemGlass {
         guard picked.index != lastSelectionIndex else { return }
         lastSelectionIndex = picked.index
         systemBar.selectedItem = target
-        TabBarMinimize.reset(reason: "tab switch")
         writeDebugLog("[\(logTag)] selection → #\(picked.index)")
     }
 

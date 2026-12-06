@@ -585,7 +585,6 @@ home_header_style = "Home header style";
 home_header_original = "Spotify's own";
 tab_bar_hide_labels = "Hide tab labels";
 tab_bar_hide_create = "Hide the Create tab";
-tab_bar_minimize_on_scroll = "Minimize the tab bar on scroll";
 
 mini_bar_glass_section = "Mini player";
 mini_bar_glass = "Liquid Glass mini player";
