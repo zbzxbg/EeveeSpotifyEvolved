@@ -390,12 +390,20 @@ static BOOL assembleChunks(NSData *identifier, NSDictionary *candidate,
                     FILE *scratch = tmpfile();
                     if (!scratch) break;
                     SAPCacheEnvelopeDetails details = {0};
-                    BOOL decoded = lenient
-                        ? SAPExtractCacheEnvelopeLenient(physical, scratch, keys[k],
-                                                         nativeDescriptor, &details)
-                        : SAPExtractCacheEnvelopeCancellable(physical, scratch, keys[k],
-                                                             nativeDescriptor, &details,
-                                                             NULL, NULL);
+                    BOOL decoded;
+                    if (pass == 1) {
+                        // 头已经由扫描证明解得开：这一遍按头声明的范围直接解负载，
+                        // 不再经过提取器的块表/种类/填充校验。
+                        decoded = SAPCacheEnvelopeExtractRaw(physical, scratch, keys[k],
+                                                             nativeDescriptor, &details);
+                    } else {
+                        decoded = lenient
+                            ? SAPExtractCacheEnvelopeLenient(physical, scratch, keys[k],
+                                                             nativeDescriptor, &details)
+                            : SAPExtractCacheEnvelopeCancellable(physical, scratch, keys[k],
+                                                                 nativeDescriptor, &details,
+                                                                 NULL, NULL);
+                    }
                     if (!decoded) {
                         // 记下失败的那一步：容器没解出来与「解出来了但不是 Ogg」是两回事，
                         // 前者要查密钥 / 描述符 / 容器格式，后者才轮到密钥对错。

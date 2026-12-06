@@ -128,6 +128,52 @@ int SAPExtractCacheEnvelopeLenient(FILE *input,FILE *output,const uint8_t *key,c
     return extractEnvelope(input,output,key,descriptor,details,NULL,NULL,0);
 }
 
+// 只要头能解出来，就按头里声明的范围把负载解出来：不读块表、不比对种类字节、
+// 不检查填充自洽。解出来的字节仍要过 Ogg 校验才说明成功 —— 这里只是把「校验挡住了
+// 提取」和「密钥/计数器不对」分开。
+int SAPCacheEnvelopeExtractRaw(FILE *input,FILE *output,const uint8_t *key,const uint8_t descriptor[24],SAPCacheEnvelopeDetails *details) {
+    if(details){memset(details,0,sizeof(*details));details->status="invalid_arguments";}
+    if(!input||!output||!descriptor||input==output)return 0;
+    if(fseeko(input,0,SEEK_END))return reject(details,"seek_failed");
+    off_t total=ftello(input);
+    if(total<68||total>1024LL*1024*1024)return reject(details,"unsupported_size");
+    uint8_t head[64],buffer[65536];
+    for(unsigned encrypted=0;encrypted<(key?2u:1u);encrypted++)for(unsigned tail=0;tail<2;tail++) {
+        const uint8_t *useKey=encrypted?key:NULL;
+        uint64_t offset=tail?(uint64_t)total-64:0;
+        if(!readAt(input,offset,head,sizeof(head),useKey,descriptor))return reject(details,"header_read_failed");
+        if(le32(head+4)!=0x617233ab || le32(head)!=adler(head+4,60))continue;
+        uint64_t size=le32(head+8);
+        if(!size||size>1024ULL*1024*1024)return reject(details,"invalid_header");
+        uint64_t count=(size+16383)/16384,metadata=64+4*count;
+        uint64_t padding=(uint64_t)head[34]|(uint64_t)head[35]<<8|(uint64_t)head[44]<<16;
+        uint64_t payload=tail?0:metadata+padding;
+        if(payload>(uint64_t)total||size>(uint64_t)total-payload)return reject(details,"inconsistent_size");
+        if(ftruncate(fileno(output),0)||fseeko(output,0,SEEK_SET))return reject(details,"output_reset_failed");
+        CCCryptorRef cipher=NULL;
+        if(useKey&&!cipherAt(useKey,descriptor,payload,&cipher))return reject(details,"storage_cipher_failed");
+        int ok=1;
+        for(uint64_t at=0;at<size;) {
+            size_t n=(size_t)(size-at);if(n>sizeof(buffer))n=sizeof(buffer);
+            if(!readAt(input,payload+at,buffer,n,NULL,descriptor)){ok=0;break;}
+            if(cipher) {
+                size_t written=0;
+                if(CCCryptorUpdate(cipher,buffer,n,buffer,sizeof(buffer),&written)!=kCCSuccess||written!=n){ok=0;break;}
+            }
+            if(fwrite(buffer,1,n,output)!=n){ok=0;break;}
+            at+=n;
+        }
+        if(cipher)CCCryptorRelease(cipher);
+        clearBytes(buffer, sizeof(buffer));
+        if(!ok||fflush(output))return reject(details,"payload_copy_failed");
+        if(details){details->status="ok";details->payload_bytes=size;details->payload_offset=payload;
+            details->blocks=(unsigned)count;details->encrypted=(int)encrypted;details->metadata_at_end=(int)tail;}
+        return !fseeko(output,0,SEEK_SET);
+    }
+    clearBytes(head, sizeof(head));
+    return reject(details,key?"native_header_not_validated":"storage_context_unavailable_or_legacy_file");
+}
+
 int SAPCacheEnvelopeDecodeHead(FILE *input,const uint8_t *key,
                                const uint8_t descriptor[24],SAPCacheEnvelopeHead *out) {
     if(!out)return 0;

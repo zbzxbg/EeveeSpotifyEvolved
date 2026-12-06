@@ -23,6 +23,11 @@ int SAPExtractCacheEnvelopeCancellable(FILE *input,FILE *output,const uint8_t *s
 int SAPExtractCacheEnvelopeLenient(FILE *input,FILE *output,const uint8_t *storageKey,
                                    const uint8_t descriptor[24],SAPCacheEnvelopeDetails *details);
 
+// 只按头里声明的范围解负载：不读块表、不比对种类字节、不检查填充自洽。
+// 用来把「校验挡住了提取」与「密钥/计数器不对」分开；解出来的字节仍要过 Ogg 校验。
+int SAPCacheEnvelopeExtractRaw(FILE *input,FILE *output,const uint8_t *storageKey,
+                               const uint8_t descriptor[24],SAPCacheEnvelopeDetails *details);
+
 // 只解容器头（不碰负载）：魔数与 adler 都对时返回 1，并把头里的标量字段填进 `out`。
 // 用途是把「描述符里那几个字节取什么值」用魔数校验当判据定下来 —— 一个字节一个字节
 // 试，代价是 64 字节一次的解密。不交出整段头字节。
