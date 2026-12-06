@@ -27,9 +27,9 @@ extension NowPlayingIOS27 {
     /// 轨道厚度（AM 那条按 414pt 宽量 ≈ 4pt；原生是 2–3pt）。
     static let progressTrackHeight: CGFloat = 4
     /// 已播部分：接近纯白。
-    static let progressPlayedColour = UIColor(white: 1, alpha: 0.95)
+    static let progressPlayedColour = AMInk.played
     /// 未播部分：半透明白。
-    static let progressRestColour = UIColor(white: 1, alpha: 0.30)
+    static let progressRestColour = AMInk.rest
     /// 透明圆钮的边长 —— 留一点尺寸，免得 UISlider 把轨道算成整宽。
     static let progressThumbSide: CGFloat = 28
     /// 时间标签换的字体权重。

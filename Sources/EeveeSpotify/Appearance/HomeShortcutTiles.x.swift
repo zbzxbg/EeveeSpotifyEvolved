@@ -36,7 +36,7 @@ enum HomeTileTint {
     // 封面从上/下/左边缘让出这么多（pw 的 `kInset = 5`）。
     private static let coverInset: CGFloat = 5
     /// 让出之后封面的圆角（pw 的 `kCoverRadius = 4`）。
-    private static let coverRadius: CGFloat = 4
+    private static let coverRadius: CGFloat = AMRadius.tile
     /// 卡片的暗面：Spotify 自己的"抬起一层"的深灰。
     private static let base = UIColor(white: 0.11, alpha: 1)
     /// pw 的 `kTintLuminance = 0.05`：主色先压到这个亮度（线性光）。

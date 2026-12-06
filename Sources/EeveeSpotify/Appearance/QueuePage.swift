@@ -35,9 +35,9 @@ enum QueuePage {
     static let coverSide: CGFloat = 48
     static let coverInset: CGFloat = 20
     static let coverTextGap: CGFloat = 12
-    static let buttonRowHeight: CGFloat = 56
-    static let buttonSide: CGFloat = 44
-    static let cornerRadius: CGFloat = 8
+    static let buttonRowHeight: CGFloat = AMControl.rowHeight
+    static let buttonSide: CGFloat = AMControl.side
+    static let cornerRadius: CGFloat = AMRadius.cover
 
     /// 找原生三颗按钮用的关键词（中英各一套；`accessibilityLabel` 命中即算）。
     static let shuffleNeedles = ["随机", "shuffle"]

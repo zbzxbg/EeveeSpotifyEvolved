@@ -59,7 +59,7 @@ enum NowPlayingIOS27 {
     ///
     /// 起点必须落在封面下沿（0.58）**之前**：否则封面下沿与这行歌名（y≈545）之间那一条
     /// 完全没有压暗，浅色封面上就是一条亮灰/亮蓝的带（"渐变遮不住封面底部"）。
-    static let blackFromRatio: CGFloat = 0.50
+    static let blackFromRatio: CGFloat = AMField.blackFromPlayer
     /// 渐变中段（页面高的比例）与它的黑度：到这里是"暗"，再往下才到黑。
     static let blackMidRatio: CGFloat = 0.78
     static let blackMidAlpha: CGFloat = 0.45
@@ -67,21 +67,21 @@ enum NowPlayingIOS27 {
     ///
     /// AM 那块底下几乎是黑的。只压到 0.50 时，亮封面会在下半屏留下一片发灰的中间调 ——
     /// 白字要靠"再补一层可读性黑纱"硬顶，看起来就是"灰扑扑的渐变"。
-    static let blackScrimAlpha: CGFloat = 0.92
+    static let blackScrimAlpha: CGFloat = AMField.scrim
     /// 字段色：饱和度封顶（pw 的 0.55）与**线性亮度**上限（pw 的 0.07，这里放宽到 0.10）。
     ///
     /// 这两条是"白字读得清"的全部保证，也是"看起来像 AM"的关键：先按**主色**取色，
     /// 再把线性亮度压到上限以下 —— 直接在 sRGB 数值上乘会偏亮，那正是发灰的来源。
-    static let fieldSaturationCap: CGFloat = 0.55
+    static let fieldSaturationCap: CGFloat = AMField.saturationCap
     static let fieldLuminanceCeiling: CGFloat = 0.10
     /// 模糊底上盖多少"压暗过的主色"（0 = 只看模糊图，1 = 只用纯色）。
     ///
     /// 0.45 是"还看得出是这张封面，但亮度已经被收进那一档"的位置；调大更接近 AM 的纯色感，
     /// 调小更接近"糊图"。
-    static let backdropTintAlpha: CGFloat = 0.45
+    static let backdropTintAlpha: CGFloat = AMField.backdropTint
     /// 换歌时封面与背景（field）的交叉淡入时长。**两边必须一样** —— 一个硬切一个渐显时，
     /// 那一下会被读成"页面跳了"。
-    static let fieldCrossFadeDuration: TimeInterval = 0.35
+    static let fieldCrossFadeDuration: TimeInterval = AMMotion.crossfade
     /// Spotify 那版底色**至少要有这么多饱和度**才采用。
     ///
     /// 它经常是一块被压过的浅灰（那是给他们自己那条渐变稿定的）；照单全收会把我们刚换掉的
@@ -283,7 +283,7 @@ enum NowPlayingIOS27 {
 
     /// 缩略图边长 / 圆角 / 左边距 / 离安全区顶的距离。
     static let lyricsThumbSide: CGFloat = 64
-    static let lyricsThumbCorner: CGFloat = 8
+    static let lyricsThumbCorner: CGFloat = AMRadius.cover
     static let lyricsThumbLeading: CGFloat = 28
     static let lyricsThumbTopInset: CGFloat = 46
     /// 歌词区左右内边距 / 顶部与缩略图之间的空隙 / 底部与进度条之间的空隙。

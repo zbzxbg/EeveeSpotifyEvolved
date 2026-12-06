@@ -111,8 +111,8 @@ enum EntityPageAppearance {
     /// · 页面**没有模糊底** —— pw 的 `_backdrop` 那一层只有**播放器**用（`SGRField.h:1-4`：
     /// *"The player's field also carries the artwork itself at the top, blurred and dimmed…"*），
     /// 而模糊封面正是"看不清字"的来源 ⇒ 三页都不再铺它（见 `ensureHero`）。
-    private static let blackFrom: CGFloat = 0.55
-    private static let blackTo: CGFloat = 1
+    private static let blackFrom: CGFloat = AMField.blackFromPage
+    private static let blackTo: CGFloat = AMField.blackTo
     /// （现在的艺人淡出那部分太刻意了，和图片不像）：
     /// **艺人页单独一条**更长的"灰 → 更深灰"渐变，不再和专辑/歌单页一样从 55% 一路压到纯黑。
     ///
@@ -130,7 +130,7 @@ enum EntityPageAppearance {
     /// pw 的 `SGRPalette.m:8-9`：底板颜色的**饱和度上限 0.55**、**线性亮度上限 0.07**。
     /// 后一条是最要紧的：**任何封面（哪怕一片白）都被压成一块很深的颜色** ⇒ 白字在上面读得清。
     /// 例：`#F2F7FB`（一张白猫封面）⇒ `#494B4C` 那一档；深色封面 ⇒ 一块暗棕。
-    private static let maxFieldSaturation: CGFloat = 0.55
+    private static let maxFieldSaturation: CGFloat = AMField.saturationCap
     /// | | AM | 我们（0.07） | 我们（0.20） |
     /// | 艺人页 | 淡灰 `#96999B` | `#494B4C` | ≈ `#7B7D7F` |
     /// | 专辑页 | 很深的灰 | 深 | 深 |
@@ -412,7 +412,7 @@ enum EntityPageAppearance {
     /// ⚠️ 只圆**里面那张图**（`firstImageView`），不碰外面那个可能带阴影的容器 ——
     /// 给它 `clipsToBounds` 会把阴影一起剪掉。
     private static var coverRounding: (view: UIView, radius: CGFloat, curve: CALayerCornerCurve, clips: Bool)?
-    private static let coverCornerRadius: CGFloat = 8
+    private static let coverCornerRadius: CGFloat = AMRadius.cover
 
     private static func roundCoverCard(_ cover: UIView?) {
         guard let imageView = cover.flatMap({ firstImageView(in: $0) }) ?? cover as? UIImageView else { return }

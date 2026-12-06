@@ -27,7 +27,7 @@ enum MiniBarGlassPlate {
     private static let contentIdentifier = "SPTNowPlayingBar"
 
     /// 内容缩到胶囊里时左右各留多少（与标签栏那条的 `sideInset` 同一个数）。
-    private static let sideInset: CGFloat = 8
+    private static let sideInset: CGFloat = AMGlass.sideInset
 
     /// 拿不到标签栏那条的宽度比例时的兜底（360 / 414）。
     private static let fallbackWidthRatio: CGFloat = 360.0 / 414.0

@@ -28,7 +28,7 @@ enum TabBarGlassPlate {
     private static let tabsStackIdentifier = "tabs-container-view-identifier"
 
     /// 左右留边。那条胶囊**不是**贴边的，两侧有明显留白。
-    private static let sideInset: CGFloat = 8
+    private static let sideInset: CGFloat = AMGlass.sideInset
 
     /// 上下留边**已经不在这里**：高度改由 `GlassCapsule.height` 统一给，
     /// 因为迷你播放条那条胶囊**与这条等高**（见 `GlassCapsule` 的说明）。

@@ -41,9 +41,9 @@ enum EntityPageHeaderMetrics {
     static let playSide: CGFloat = 84       // = 中间那颗粒子的直径
     /// 页头**右上角那颗 `⋯`** 的直径 —— AM 在同一位置放一颗"分享 + ⋯"的
     /// 玻璃胶囊，与左上角的返回键同高。
-    static let pinnedMoreSide: CGFloat = 44
+    static let pinnedMoreSide: CGFloat = AMControl.side
     /// 两侧按钮那圈**玻璃圆**的直径（= pw 的 `SGRGlassCircleSize`）。
-    static let glassCircle: CGFloat = 44
+    static let glassCircle: CGFloat = AMControl.side
     /// 两侧按钮的字形边长。（旁边的按键小了点）：
     /// 不按"48pt 的 27% 内缩"（≈26pt）——那比中间那颗轻；pw 是 44pt 玻璃圆里放字形，
     /// 所以这里改成**固定字形 + 44pt 玻璃圆**，与 Music app 的分量对齐。

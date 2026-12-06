@@ -143,16 +143,16 @@ enum NowPlayingLyricsPlate {
     // MARK: 封面那两个"画出来"的圆角 + 移动用的弹簧（pw `SGRTokens`）
     //
     // 全尺寸封面时的圆角（pw：`SGRRadiusArtwork = 12`）。
-    static let coverFullRadius: CGFloat = 12
+    static let coverFullRadius: CGFloat = AMRadius.artwork
     /// **缩略图在 72pt 下"看起来"的圆角**（pw：`SGRRadiusCover = 8`）。
     /// 注意：`transform` 的缩放会把圆角**一起缩放**，所以模型值要**除以 scale**
     /// —— pw 原话：*"a radius under a scale is drawn scaled, so the thumbnail asks for the radius
     /// it wants **divided by the shrink**"*。
-    static let thumbDrawnRadius: CGFloat = 8
+    static let thumbDrawnRadius: CGFloat = AMRadius.cover
     /// 移动/缩放用的时长与阻尼：pw 的 `SGRMotionLayout` 是
     /// `animateWithDuration:0.45 usingSpringWithDamping:1 initialSpringVelocity:0`
     /// —— **阻尼 1 = 临界阻尼、不回弹**（"a spring with no overshoot"）。
-    static let moveDuration: TimeInterval = 0.45
+    static let moveDuration: TimeInterval = AMMotion.move
 
     /// 歌词区左右内缩。
     static let stageSideInset: CGFloat = 20
@@ -164,7 +164,7 @@ enum NowPlayingLyricsPlate {
     // MARK: 「歌词键」那一枚（从"隐形热区"改成"看得见的按钮"）
     //
     // 圆形键的边长（与 Spotify 自己的图标键同尺）。
-    static let toggleSide: CGFloat = 44
+    static let toggleSide: CGFloat = AMControl.side
     /// 与"底部那一坨"的间距。
     static let toggleGap: CGFloat = 6
     /// 播放键顶边到"底部那一坨"顶边的距离（真机树：控件行顶 701 − 那一坨顶 558 = 143，
@@ -172,7 +172,7 @@ enum NowPlayingLyricsPlate {
     /// 兜底落点靠它把键放回"封面与那一坨之间那条空带"，而不是压在标题/进度条上。
     static let playToBandTop: CGFloat = 155
     /// 这一首没歌词时那枚键的透明度（pw：没词变灰）。
-    static let toggleDisabledAlpha: CGFloat = 0.35
+    static let toggleDisabledAlpha: CGFloat = AMInk.disabledAlpha
     /// 键上那个字形记的符号名（用来判断"要不要换图"）。
     static var toggleSymbolKey: UInt8 = 0
 

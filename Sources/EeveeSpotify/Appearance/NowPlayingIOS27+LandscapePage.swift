@@ -146,7 +146,7 @@ extension NowPlayingIOS27 {
     // 按偏移判会永远收着。纯文本不自动滚，但内容可能短到放得下（没得滚），所以它还要
     // "手势期间内容真的挪过"（`landscapeScrollStartOffsetY` 那条增量）才算划动。
 
-    static let landscapeControlsFadeDuration: TimeInterval = 0.18
+    static let landscapeControlsFadeDuration: TimeInterval = AMMotion.fadeOut
     static let landscapeControlsRestoreDelay: TimeInterval = 1.6
     static let landscapeScrollWatcher = LandscapeScrollWatcher()
     static weak var landscapeWatchedScrollView: UIScrollView?

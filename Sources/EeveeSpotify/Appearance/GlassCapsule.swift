@@ -14,7 +14,7 @@ enum GlassCapsule {
     /// 胶囊高度。标签栏那条按"有文字"版式量出来就是 `60`
     /// （图标 ∪ 文字 = 44 + 上下各 8；
     /// 迷你条的内容是 56，比它矮 4 → 上下各让 2pt 就同高）。
-    static let height: CGFloat = 60
+    static let height: CGFloat = AMGlass.capsuleHeight
 
     /// 圆角 = 半高（胶囊形状）。
     static var cornerRadius: CGFloat { height / 2 }
@@ -22,8 +22,8 @@ enum GlassCapsule {
     /// 边缘高光：借 **MeloX** 的手法 —— 他们旧系统兜底那一支画的是
     /// `Capsule.stroke(.white.opacity(0.32), lineWidth: 0.75)`。
     /// 我们这条是深色玻璃，取比他们更淡一点，只负责把边缘"立"起来。
-    private static let edgeHighlightWidth: CGFloat = 0.75
-    private static let edgeHighlightAlpha: CGFloat = 0.22
+    private static let edgeHighlightWidth: CGFloat = AMGlass.edgeWidth
+    private static let edgeHighlightAlpha: CGFloat = AMGlass.edgeAlpha
 
     /// 这版系统有没有真玻璃（两处日志都要用）。
     static var hasSystemGlass: Bool { NSClassFromString("UIGlassEffect") != nil }

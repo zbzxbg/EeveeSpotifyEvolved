@@ -245,7 +245,7 @@ extension NowPlayingIOS27 {
     /// 「循环开着」时字形用的 Spotify 绿。
     static let repeatActiveTint = UIColor(red: 0.11, green: 0.73, blue: 0.33, alpha: 1)
     /// 循环关着时的字形颜色。
-    static let repeatIdleTint = UIColor(white: 1, alpha: 0.92)
+    static let repeatIdleTint = AMInk.bright
 
     // MARK: - 状态
     //

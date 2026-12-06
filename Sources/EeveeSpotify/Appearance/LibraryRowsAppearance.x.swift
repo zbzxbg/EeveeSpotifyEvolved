@@ -34,13 +34,13 @@ import ObjectiveC.runtime
 /// 开关关掉时**逐颗写回**。
 enum LibraryRowsMetrics {
     /// pw 的 `SGRRadiusThumb` = 6：**行**里的 64pt 缩略图。
-    static let thumbRadius: CGFloat = 6
+    static let thumbRadius: CGFloat = AMRadius.thumb
     /// pw 的 `SGRRadiusCover` = 8：网格卡片的封面（AM 的规矩也是"图越大、圆角越大"）。
-    static let coverRadius: CGFloat = 8
+    static let coverRadius: CGFloat = AMRadius.cover
     /// 封面右沿 → 文字左沿（pw 读真机树：封面到 64，文字从 76 起）。
     static let textGap: CGFloat = 12
     /// pw 的 `SGRHairline`：white @ 12%。
-    static let hairlineAlpha: CGFloat = 0.12
+    static let hairlineAlpha: CGFloat = AMInk.hairlineAlpha
     /// "这是一行"的形状判据（照 pw）：宽 > 300 且高 ≤ 120 —— 卡片不要线。
     static let rowMinWidth: CGFloat = 300
     static let rowMaxHeight: CGFloat = 120

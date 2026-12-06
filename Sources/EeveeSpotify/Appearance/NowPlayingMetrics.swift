@@ -40,13 +40,13 @@ enum NowPlayingMetrics {
     static let easeOutCurve = CAMediaTimingFunction(controlPoints: 0.16, 1, 0.3, 1)
 
     /// 控制行显隐的时长（借：0.38 / 0.28 / 0.24 / 0.18）。
-    static let controlsLayoutDuration: TimeInterval = 0.38
-    static let controlsDismissDuration: TimeInterval = 0.28
-    static let controlsFadeInDuration: TimeInterval = 0.24
-    static let controlsFadeOutDuration: TimeInterval = 0.18
+    static let controlsLayoutDuration: TimeInterval = AMMotion.layout
+    static let controlsDismissDuration: TimeInterval = AMMotion.dismiss
+    static let controlsFadeInDuration: TimeInterval = AMMotion.fadeIn
+    static let controlsFadeOutDuration: TimeInterval = AMMotion.fadeOut
 
     /// 换歌时底色交叉淡入：kumone 用 `.easeInOut(0.8)`（SwiftUI 的 0.8s）。
-    static let backdropCrossfadeDuration: TimeInterval = 0.8
+    static let backdropCrossfadeDuration: TimeInterval = AMMotion.backdrop
 
     // MARK: - 借自 kumone 的歌词列观感（下一轮用）
     //
@@ -62,7 +62,7 @@ enum NowPlayingMetrics {
     /// 自动滚动跟随的 spring（0.8 / 0.85）—— UIKit 里对应
     /// `UIView.animate(withDuration:delay:usingSpringWithDamping:initialSpringVelocity:)`。
     static let lyricScrollFollowDuration: TimeInterval = 0.8
-    static let lyricScrollFollowDamping: CGFloat = 0.85
+    static let lyricScrollFollowDamping: CGFloat = AMMotion.damping
 
     // MARK: - 真机数字（来自 `[Tree]`）
     //

@@ -42,7 +42,7 @@ enum NowPlayingKaraokeButton {
     static let logTag = "[KaraokeButton]"
 
     /// 键的边长。
-    static let side: CGFloat = 44
+    static let side: CGFloat = AMControl.side
     /// 离屏幕右沿的距离（只有标题行兜底那条路会用到）。
     private static let trailingInset: CGFloat = 12
     /// 与收藏键之间的竖直间距。

@@ -83,6 +83,11 @@ jobs:
         run: python3 Tools/eevee-hookfinder/swift_string_check.py
       - name: Guard — static member scopes (Sources)
         run: python3 Tools/eevee-hookfinder/swift_member_check.py
+      # 重设计层的裸数字只许减不许增：新数字先进 `Appearance/DesignTokens.swift`，
+      # 页面只留引用。按文件计"代码里的数字字面量"，基线在
+      # `Scripts/appearance-token-baseline.json`；规则与待定项见 `docs/appearance-tokens.md`。
+      - name: Guard — appearance tokens (raw literal ratchet)
+        run: python3 Scripts/appearance_tokens.py --check
       # 上面那条自己的假阳性回归：闭包参数（带返回类型）与 `case` 模式绑定都是绑定、不是引用，
       # 必须不报；真·跨文件裸引用必须照旧报出，否则这条 guard 会开始吞真问题。
       - name: Guard — static member check fixtures

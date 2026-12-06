@@ -42,7 +42,7 @@ enum LyricsOffsetMenuRow {
     private static var activeContext: (trackId: String, source: LyricsSource, song: String)?
 
     /// 表尾行的高度（与 Spotify 自己的行同高，不显得突兀）。
-    private static let rowHeight: CGFloat = 56
+    private static let rowHeight: CGFloat = AMControl.rowHeight
 
     // MARK: - 挂上去
 

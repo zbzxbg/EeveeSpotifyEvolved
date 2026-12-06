@@ -56,11 +56,11 @@ extension NowPlayingIOS27 {
     /// ⚠️ 必须比字形大：原生那三颗只是**图标被藏了**、按钮还在原位（分享在 x≈329，
     /// 正好压在我们画的队列字形 328 底下）—— 可点区域太小的话，点"看得见的队列"会落到
     /// **看不见的分享键**上。44pt 正好把那一块盖住（苹果的最小触摸目标，也是它们的 frame）。
-    static let footerTapSide: CGFloat = 44
+    static let footerTapSide: CGFloat = AMControl.hitTarget
     /// SF Symbol 的 pointSize。
     static let footerGlyphPointSize: CGFloat = 19
     /// 字形颜色（AM 是隐约的浅白）。
-    static let footerGlyphTint = UIColor(white: 1, alpha: 0.92)
+    static let footerGlyphTint = AMInk.bright
     /// 没有歌词入口时左边那颗的暗度。
     ///
     /// （不开实验性 fo 的情况下，这个歌词点不动）：

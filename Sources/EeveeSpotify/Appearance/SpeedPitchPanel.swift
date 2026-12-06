@@ -164,7 +164,7 @@ extension SpeedPitchPanel {
 /// `LyricsOffsetMenuRow.attach`）。
 enum SpeedPitchMenuRow {
 
-    private static let rowHeight: CGFloat = 56
+    private static let rowHeight: CGFloat = AMControl.rowHeight
 
     /// 点开后要先收起菜单再弹面板：这一行自己不持有菜单实例，交给 `Target` 记。
     private static weak var activeMenu: UIViewController?
