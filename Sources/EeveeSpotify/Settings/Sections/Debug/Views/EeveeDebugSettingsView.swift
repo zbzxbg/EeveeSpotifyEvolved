@@ -1,3 +1,4 @@
+import Combine
 import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
@@ -55,6 +56,9 @@ struct EeveeDebugSettingsView: View {
 
             // 「卡拉OK人声分离自检」：模型能不能加载、一窗要多久、整曲分离成什么样。
             karaokeSection()
+
+            // 「实时链路」：正在播的这一首，每个窗实际算了多久、有没有欠载。
+            karaokeRealtimeSection()
 
             // 「缓存探测」：密钥抓不抓得到、缓存文件解不解得开。
             cacheProbeSection()
@@ -216,6 +220,22 @@ struct EeveeDebugSettingsView: View {
     /// 这一节的用途是**决定要不要做实时链路**：一窗必须明显快过 hop，否则提前拉缓冲的方案不成立。
     /// 重活在 `KaraokeProbe` 里 detach 出去跑；状态在 `KaraokeProbeModel` 上，所以切走再回来
     /// 进度还在。按钮在跑动期间换成「取消」—— 一轮完整扫描几分钟，没有出口等于逼用户杀 App。
+    /// 「实时链路」：自检回答的是"这个模型能不能用"，这一行回答的是"现在这首是否跟得上"。
+    ///
+    /// 数据来自 `KaraokeEngine` 的每窗计时：一个窗必须明显快过 hop，否则欠载次数会涨、
+    /// 输出会跳。每秒刷一次只在页面上跑 —— 退出页面订阅随视图一起消失。
+    @ViewBuilder private func karaokeRealtimeSection() -> some View {
+        Section(header: Text("karaoke_realtime".localized)) {
+            Text(verbatim: karaoke.realtime.isEmpty ? "…" : karaoke.realtime)
+                .font(.footnote)
+                .monospacedDigit()
+        }
+        .onAppear { karaoke.refreshRealtime() }
+        .onReceive(Timer.publish(every: 1, on: .main, in: .common).autoconnect()) { _ in
+            karaoke.refreshRealtime()
+        }
+    }
+
     @ViewBuilder private func karaokeSection() -> some View {
         Section(
             header: Text("karaoke_section".localized),

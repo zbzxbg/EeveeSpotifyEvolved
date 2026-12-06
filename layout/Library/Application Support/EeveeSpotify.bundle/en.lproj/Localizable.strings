@@ -102,6 +102,7 @@ apple_self_test_section = "Apple Music token";
 apple_self_test_description = "Runs the Apple Music lookups step by step and shows where it stops: web token, storefront, search, then lyrics.";
 apple_self_test_run = "Run self-test";
 karaoke_section = "Karaoke stem separation";
+karaoke_realtime = "Realtime pipeline";
 karaoke_description = "Times a 2-second window for every model and compute-unit combination and reports the fastest. Import any song (wav, m4a or mp3) to also write vocals.wav and backing.wav from its first 30 s with the fastest combination. The model needs iOS 18, and a full sweep takes a few minutes. Models download in the background and resume where they stopped.";
 karaoke_import = "Import a song";
 karaoke_download = "Download";

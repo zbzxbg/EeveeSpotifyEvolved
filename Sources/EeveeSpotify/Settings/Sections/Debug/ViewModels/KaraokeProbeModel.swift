@@ -67,6 +67,17 @@ final class KaraokeProbeModel: ObservableObject {
     /// 每次删除 / 下载结束 / 页面出现都重算一次。
     @Published private(set) var installed: [KaraokeModelStore.Kind: Bool] = [:]
 
+    /// 实时链路的一行统计：算过几个窗、每窗平均/最大耗时、欠载次数、hop 与延迟。
+    ///
+    /// 这一行回答的是「开着人声消除真的跟得上吗」——自检给的是"一个窗要在多久内算完"，
+    /// 而这一行给的是**正在播的这首**实际算成了什么。页面每秒刷一次。
+    @Published private(set) var realtime: String = ""
+
+    func refreshRealtime() {
+        let next = KaraokeEngine.realtimeReport
+        if next != realtime { realtime = next }
+    }
+
     private let cancelToken = KaraokeCancelToken()
 
     /// 进度回调每秒能来几十次，全推给 SwiftUI 会把主线程压住。

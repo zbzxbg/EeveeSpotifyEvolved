@@ -51,6 +51,64 @@ enum KaraokeEngine {
     /// 淡入淡出的长度：窗长 − hop = 0.5 秒。
     private static let fadeFrames = KaraokeFormat.windowFrames - hopFrames
 
+    // MARK: - 实时统计（调试页）
+
+    /// 一个窗从读出输入到算出人声用了多久。判断「能不能实时」只需要这一个比值：
+    /// 每 hop 来一个新窗，而一个窗必须明显快过 hop —— 否则缓冲只会越积越多，
+    /// 表现为 `publishSkip` 的欠载次数上涨。
+    private static let statsLock: UnsafeMutablePointer<os_unfair_lock> = {
+        let pointer = UnsafeMutablePointer<os_unfair_lock>.allocate(capacity: 1)
+        pointer.initialize(to: os_unfair_lock())
+        return pointer
+    }()
+    private static var statWindows = 0
+    private static var statTotalMs = 0.0
+    private static var statMaxMs = 0.0
+    private static var statSkips = 0
+
+    fileprivate static func recordWindow(milliseconds: Double) {
+        os_unfair_lock_lock(statsLock)
+        statWindows += 1
+        statTotalMs += milliseconds
+        if milliseconds > statMaxMs { statMaxMs = milliseconds }
+        os_unfair_lock_unlock(statsLock)
+    }
+
+    fileprivate static func recordSkip() {
+        os_unfair_lock_lock(statsLock)
+        statSkips += 1
+        os_unfair_lock_unlock(statsLock)
+    }
+
+    static func resetStats() {
+        os_unfair_lock_lock(statsLock)
+        statWindows = 0
+        statTotalMs = 0
+        statMaxMs = 0
+        statSkips = 0
+        os_unfair_lock_unlock(statsLock)
+    }
+
+    /// 调试页读的一段文字。窗长、hop、延迟都按实际采样率换算，不写死秒数。
+    static var realtimeReport: String {
+        os_unfair_lock_lock(statsLock)
+        let windows = statWindows
+        let total = statTotalMs
+        let maxMs = statMaxMs
+        let skips = statSkips
+        os_unfair_lock_unlock(statsLock)
+
+        guard windows > 0 else {
+            return "还没算过窗（模型未安装，或人声消除没开）"
+        }
+        let rate = Double(KaraokeFormat.sampleRate)
+        let average = total / Double(windows)
+        let hopMs = Double(hopFrames) / rate * 1000
+        let latencyMs = Double(latencyFrames) / rate * 1000
+        return "窗 \(windows) 个 · 平均 \(Int(average.rounded())) ms · 最大 \(Int(maxMs.rounded())) ms"
+            + " · hop \(Int(hopMs.rounded())) ms · 欠载 \(skips) 次 · 延迟 \(Int(latencyMs.rounded())) ms"
+    }
+
     // MARK: - 参数（锁保护）
 
     private static let lock: UnsafeMutablePointer<os_unfair_lock> = {
@@ -223,6 +281,9 @@ enum KaraokeEngine {
         let wasEnabled = enabled
         enabled = false
         os_unfair_lock_unlock(lock)
+
+        // 换歌了：上一首的耗时统计留着只会把平均拉偏。
+        resetStats()
 
         // 先让 render 侧看到"关"（它下一块就返回），再清。
         clearRings()
@@ -577,6 +638,7 @@ final class KaraokeEngineWorker {
 
             // 这个窗必须整段都还在环里，否则说明 worker 落后太多，直接跳过去。
             if written - start > Int64(KaraokeFormat.windowFrames * 4) {
+                KaraokeEngine.recordSkip()
                 KaraokeEngine.publishSkip(to: written - window, generation: generation)
                 continue
             }
@@ -586,6 +648,7 @@ final class KaraokeEngineWorker {
             }
 
             KaraokeEngine.readInput(start: start, left: windowLeft, right: windowRight)
+            let beganNanoseconds = DispatchTime.now().uptimeNanoseconds
             do {
                 try loaded.separate(
                     left: windowLeft,
@@ -598,6 +661,9 @@ final class KaraokeEngineWorker {
                 stop()
                 return
             }
+            KaraokeEngine.recordWindow(
+                milliseconds: Double(DispatchTime.now().uptimeNanoseconds &- beganNanoseconds) / 1_000_000
+            )
             KaraokeEngine.publishWindow(
                 start: start,
                 generation: generation,
