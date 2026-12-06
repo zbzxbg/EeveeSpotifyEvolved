@@ -635,7 +635,9 @@ enum KaraokeProbe {
     /// 这个问题尽早回答掉。
     @available(iOS 18.0, *)
     static func orderedComputeUnits(ramGB: Double) -> [MLComputeUnits] {
-        ramGB >= 5.5 ? [.all, .cpuAndNeuralEngine] : [.cpuAndNeuralEngine, .all]
+        // 小内存机器上**不测** `.all`：GPU + 神经引擎的首帧特化会把进程顶过 jetsam 线，
+        // 系统直接杀掉且不留 .ips —— 自检跑到那一档就"闪退"，而日志里什么都没有。
+        ramGB >= 5.5 ? [.all, .cpuAndNeuralEngine] : [.cpuAndNeuralEngine]
     }
 
     private static func thermalName() -> String {

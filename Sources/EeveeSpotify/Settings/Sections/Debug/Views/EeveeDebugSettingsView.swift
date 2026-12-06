@@ -233,7 +233,7 @@ struct EeveeDebugSettingsView: View {
     @ViewBuilder private func karaokeComputeUnitsSection() -> some View {
         Section(header: Text("karaoke_compute_unit_picker".localized)) {
             Picker("karaoke_compute_unit_picker".localized, selection: $karaokeUnits) {
-                ForEach(KaraokeComputeUnits.allCases, id: \.self) { units in
+                ForEach(KaraokeComputeUnits.selectable, id: \.self) { units in
                     Text(units.title).tag(units)
                 }
             }
