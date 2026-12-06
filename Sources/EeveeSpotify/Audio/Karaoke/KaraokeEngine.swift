@@ -66,13 +66,28 @@ enum KaraokeEngine {
     private static var statTotalMs = 0.0
     private static var statMaxMs = 0.0
     private static var statSkips = 0
+    /// 「太慢」的那句日志每开一次只写一次。
+    private static var loggedTooSlow = false
 
     fileprivate static func recordWindow(milliseconds: Double) {
         os_unfair_lock_lock(statsLock)
         statWindows += 1
         statTotalMs += milliseconds
         if milliseconds > statMaxMs { statMaxMs = milliseconds }
+        let windows = statWindows
+        let average = statTotalMs / Double(windows)
+        let shouldWarn = !loggedTooSlow && windows >= 3
+        if shouldWarn { loggedTooSlow = true }
         os_unfair_lock_unlock(statsLock)
+
+        // 一窗明显慢过 hop 就永远追不上：说清楚是"模型太慢"，而不是让界面停在准备中。
+        guard shouldWarn else { return }
+        let hopMs = Double(hopFrames) / Double(KaraokeFormat.sampleRate) * 1000
+        guard average > hopMs * 2 else { return }
+        writeDebugLog(
+            "[\(logTag)] \(Int(average.rounded())) ms per window against a \(Int(hopMs.rounded())) ms hop —"
+                + " the worker cannot keep up, the original audio stays in place"
+        )
     }
 
     fileprivate static func recordSkip() {
@@ -87,6 +102,7 @@ enum KaraokeEngine {
         statTotalMs = 0
         statMaxMs = 0
         statSkips = 0
+        loggedTooSlow = false
         os_unfair_lock_unlock(statsLock)
     }
 
@@ -475,8 +491,12 @@ enum KaraokeEngine {
                 }
             }
 
-            let left = originalL * (1 - renderGain) + separatedL * renderGain
-            let right = originalR * (1 - renderGain) + separatedR * renderGain
+            // 没定稿的位置不能乘分离结果：那一格还是零，乘上增益就是**静音**。
+            // 逐样本把增益压到 0、回落到原声 —— 模型跟不上时听到的是原曲，
+            // 而不是从第二个窗开始的一段空白。
+            let sampleGain = ready ? renderGain : 0
+            let left = originalL * (1 - sampleGain) + separatedL * sampleGain
+            let right = originalR * (1 - sampleGain) + separatedR * sampleGain
 
             if interleaved {
                 guard let data else { continue }
