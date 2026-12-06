@@ -46,19 +46,23 @@ final class TabBarSystemGlassRelay: NSObject, UITabBarDelegate {
 /// 与点击中继同一套写法：这个类**故意不标 `@MainActor`**（`@objc` 的手势 action 从
 /// UIKit 那侧调进来），真正的活全部在 `onMainThreadSync` 的闭包里干。
 ///
-/// ⚠️ 第四片**没有**第二只手势（`UIPanGestureRecognizer` "按住划"）—— 见文件头；
-/// 系统栏接管触摸时这一只根本收不到触摸（手指落在我们的宿主上），只在
-/// "把触摸交还 Spotify" 那一档里起作用。
+/// 系统栏接管触摸时，pan 负责把横向拖动转给系统玻璃和标签选择逻辑；
+/// 点击中继仍保持非取消式，让 Spotify 自己继续处理普通点击。
 final class TabBarSystemGlassGestureRelay: NSObject {
 
     static let shared = TabBarSystemGlassGestureRelay()
 
-    /// 点一下：Spotify 自己去换页（触摸没被我们取消），我们**同时**把气泡对过去。
+    @objc func glassPanned(_ recognizer: UIPanGestureRecognizer) {
+        onMainThreadSync {
+            TabBarSystemGlass.handleGlassPan(recognizer)
+        }
+    }
+
     @objc func stockTapped(_ recognizer: UITapGestureRecognizer) {
         onMainThreadSync {
             guard let bar = recognizer.view else { return }
-            // 收起态：这一下只负责**展开**（下面那几格在收起时已经关掉了交互，
-            // 唯一还收得到触摸的就是当前那一颗 —— 它底下还是同一个页面，不转发）。
+            // 收起态：这一下只负责展开（下面那几格在收起时已经关掉了交互，
+            // 唯一还收得到触摸的就是当前那一颗；它底下还是同一个页面，不转发）。
             if TabBarSystemGlass.expandIfMinimized(
                 tappedIn: bar, at: recognizer.location(in: bar)
             ) { return }
