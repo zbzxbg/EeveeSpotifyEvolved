@@ -19,6 +19,23 @@ TARGET := iphone:clang:latest:17.4
 INSTALL_TARGET_PROCESSES = Spotify
 ARCHS = arm64
 
+# ── Swift 编译并行度 ────────────────────────────────────────────────────────
+# theos 的 `SWIFT_OPTFLAG ?= -O -whole-module-optimization -num-threads 1` 会把全部
+# Swift 文件塞进**一次** swiftc 调用，而且只给一条线程。本工程 500 多个 Swift 文件，
+# 那一步占整个 IPA 工作流的 80% 以上（CI 上 10~14 分钟），并且完全不受 runner 核数影响。
+# 这里把 SIL 优化面放开到物理核数；theos 用的是 `?=`，我们的值必须先到，所以写在
+# include 之前。上限 4：再往上并行收益已经很小，却按线程吃内存。
+# 退回单线程（排查与并行相关的问题）：`make … SWIFT_THREADS=1`。
+SWIFT_THREADS ?= $(shell n=$$(sysctl -n hw.ncpu 2>/dev/null || echo 4); [ $$n -gt 4 ] && echo 4 || echo $$n)
+SWIFT_OPTFLAG := -Osize -whole-module-optimization -num-threads $(SWIFT_THREADS)
+
+# ── CI 不带调试信息 ─────────────────────────────────────────────────────────
+# theos 的 `SWIFT_DEBUGFLAG ?= -g` 对 release 同样生效。CI 只产 IPA、从不保留 dSYM，
+# 这些调试信息只是让编译更慢、产物更大；本地构建保持 theos 的默认值（-g）。
+ifeq ($(CI),true)
+SWIFT_DEBUGFLAG :=
+endif
+
 include $(THEOS)/makefiles/common.mk
 
 TWEAK_NAME = EeveeSpotify
@@ -38,7 +55,8 @@ EeveeSpotify_FILES = $(shell find Sources/EeveeSpotify -name '*.swift') $(shell 
 EeveeSpotify_FILES += Sources/EeveeSpotifyC/SpeedPitch/SpeedPitchClock.x
 # 当前曲目的兜底来源也是 Logos 文件（借 `SPTPlayerState` 的 `-position` 读 `-track`）。
 EeveeSpotify_FILES += Sources/EeveeSpotifyC/PlayerStateTrack.x
-EeveeSpotify_SWIFTFLAGS = -ISources/EeveeSpotifyC/include -ISources/EeveeSpotifyC/MediaDecrypt -ISources/EeveeSpotifyC/Generated -Osize
+# 优化级别（`-Osize`）与并行度在 SWIFT_OPTFLAG，见 include 上面那两段；这里不要再写一遍。
+EeveeSpotify_SWIFTFLAGS = -ISources/EeveeSpotifyC/include -ISources/EeveeSpotifyC/MediaDecrypt -ISources/EeveeSpotifyC/Generated
 EeveeSpotify_EXTRA_FRAMEWORKS = EeveeSwiftProtobuf
 # `modules/fishhook`: 音频输出探针用它重绑 `AudioUnitSetProperty` / `AudioOutputUnitStart`
 # 的符号指针（inline hook 这两个系统 framework 函数会被内核按 CODESIGNING 杀掉）。
