@@ -8,6 +8,9 @@ import UIKit
 ///
 /// 两者都不改音频样本 —— 改样本的是「音频效果」页。开关当场起停，不必重启 Spotify；
 /// 如果打开时已经有歌在播，要暂停再播一次那条 tap 才会挂上（页脚各自写清楚）。
+///
+/// 每一组的**二级选项**（节拍触感的强度与「试一下」）只在它自己的主开关打开时出现 ——
+/// 关着的功能不在设置里占一行用不到的选项。
 struct EeveeAudioReactiveSettingsView: View {
 
     /// 本页拥有的键（写属性名即可 —— 本仓库的键名与属性名同名）。
@@ -44,22 +47,27 @@ struct EeveeAudioReactiveSettingsView: View {
                         AudioReactiveEngine.shared.refresh()
                     }
 
-                Picker("music_haptics_strength".localized, selection: $musicHapticsStrength) {
-                    Text("music_haptics_strength_low".localized).tag(1)
-                    Text("music_haptics_strength_medium".localized).tag(2)
-                    Text("music_haptics_strength_high".localized).tag(3)
-                }
-                .pickerStyle(.segmented)
-                .onChange(of: musicHapticsStrength) { value in
-                    UserDefaults.musicHapticsStrength = value
-                }
+                // 强度与「试一下」只在节拍触感开着时出现：关着的功能不该留一屏用不到的选项。
+                // `musicHaptics` 是本页的 `@State`，跟着上面那个 `Toggle` 一起变，所以这一组
+                // 拨开关的当场就长出来 / 收起来（列表上挂了 `.animation`）。
+                if musicHaptics {
+                    Picker("music_haptics_strength".localized, selection: $musicHapticsStrength) {
+                        Text("music_haptics_strength_low".localized).tag(1)
+                        Text("music_haptics_strength_medium".localized).tag(2)
+                        Text("music_haptics_strength_high".localized).tag(3)
+                    }
+                    .pickerStyle(.segmented)
+                    .onChange(of: musicHapticsStrength) { value in
+                        UserDefaults.musicHapticsStrength = value
+                    }
 
-                // 「试一下」用的是同一个引擎与同一档强度 ——
-                // 能当场分辨"引擎没反应"和"设置没生效"。
-                Button {
-                    MusicHaptics.testTap()
-                } label: {
-                    Label("music_haptics_test".localized, systemImage: "hand.tap")
+                    // 「试一下」用的是同一个引擎与同一档强度 ——
+                    // 能当场分辨"引擎没反应"和"设置没生效"。
+                    Button {
+                        MusicHaptics.testTap()
+                    } label: {
+                        Label("music_haptics_test".localized, systemImage: "hand.tap")
+                    }
                 }
             }
 
@@ -73,6 +81,8 @@ struct EeveeAudioReactiveSettingsView: View {
         }
         // inset-grouped（胶囊卡片）—— 与设置里其它页一致。
         .listStyle(InsetGroupedListStyle())
+        // 主开关拨动时那组选项"长出来/收起来"要有个过渡，否则它是一次跳变。
+        .animation(.default, value: musicHaptics)
         .onAppear {
             refreshShadowFromDefaults()
             AudioReactiveEngine.shared.refresh()
