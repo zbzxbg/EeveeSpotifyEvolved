@@ -6,6 +6,7 @@
 #import "ExportObservation.h"
 #import "CacheEnvelope.h"
 #import "OggValidate.h"
+#include <errno.h>
 #include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -308,8 +309,25 @@ static BOOL assembleChunks(NSData *identifier, NSDictionary *candidate,
         struct stat info;
         int descriptor = openCacheFile(pathForCacheID(root, cacheID), &info);
         if (descriptor < 0) continue;
-        FILE *physical = fdopen(descriptor, "rb");
+        // 整份拷进一个匿名临时文件再动手：流式缓存会边播边追加，头和块表不是同一时刻
+        // 写的 —— 分别去读一次正文与一次文件尾，拿到的是两份彼此对不上的镜像。
+        // 快照之后所有读取（头、块表、负载）都来自同一时刻。
+        FILE *physical = tmpfile();
         if (!physical) { close(descriptor); continue; }
+        {
+            uint8_t copy[65536];
+            BOOL copied = YES;
+            for (;;) {
+                ssize_t n = read(descriptor, copy, sizeof(copy));
+                if (n < 0) { if (errno == EINTR) continue; copied = NO; break; }
+                if (n == 0) break;
+                if (fwrite(copy, 1, (size_t)n, physical) != (size_t)n) { copied = NO; break; }
+            }
+            close(descriptor);
+            memset(copy, 0, sizeof(copy));
+            // 后续所有读取都走 `pread`，它看见的是磁盘上的字节，不是 stdio 缓冲 ⇒ 必须先刷。
+            if (!copied || fflush(physical)) { fclose(physical); continue; }
+        }
 
         NSDictionary *head = nil;
         if (readContainerHead(physical, &head)) plaintextContainer = YES;
@@ -818,12 +836,7 @@ static BOOL tryDecrypt(FILE *input, NSData *identifier, NSDictionary *candidate,
     details[@"observation"] = SAPExportObservationReport();
     result.details = details;
 
-    if (openedCount == 0) {
-        result.stage = SAPCacheProbeStageNoFile;
-        result.summary = candidateCount
-            ? [NSString stringWithFormat:@"缓存文件打不开（%lu 个候选）", (unsigned long)candidateCount]
-            : [NSString stringWithFormat:@"没有缓存映射（%lu 个已知资源）—— 先播一首歌", (unsigned long)fileCount];
-    } else if (chunkPieces > 0) {
+    if (chunkPieces > 0) {
         // 容器解开了就是结论：密钥、描述符、容器格式三件事已经对上。还没拿到合法
         // Vorbis 流，只是因为手里这几块不含流首 —— 识别页只出现在第一块里。
         result.stage = SAPCacheProbeStageDecryptFailed;
@@ -847,6 +860,17 @@ static BOOL tryDecrypt(FILE *input, NSData *identifier, NSDictionary *candidate,
             decoded[@"kind"] ?: @"?",
             decoded[@"padding"] ?: @"?",
             containerDecodedReport[@"status"] ?: @"?"];
+    } else if (containerReport) {
+        // 候选有了、文件也读到了，但头没能解出来：描述符或钥匙还没对上。
+        result.stage = SAPCacheProbeStageDecryptFailed;
+        details[@"container_status"] = containerReport[@"status"] ?: @"?";
+        result.summary = [NSString stringWithFormat:@"容器头没能解出来（%@）—— 描述符或钥匙还没对上",
+                          containerReport[@"status"] ?: @"?"];
+    } else if (openedCount == 0) {
+        result.stage = SAPCacheProbeStageNoFile;
+        result.summary = candidateCount
+            ? [NSString stringWithFormat:@"缓存文件打不开（%lu 个候选）", (unsigned long)candidateCount]
+            : [NSString stringWithFormat:@"没有缓存映射（%lu 个已知资源）—— 先播一首歌", (unsigned long)fileCount];
     } else if (anyKey) {
         // 有密钥、有文件，但每一组都没解出 Vorbis：假设矩阵不够，或 IV 推导错。
         result.stage = SAPCacheProbeStageDecryptFailed;
