@@ -105,6 +105,7 @@ apple_self_test_description = "把 Apple Music 取词链路逐步跑一遍并显
 apple_self_test_run = "运行自检";
 karaoke_section = "卡拉OK人声分离";
 karaoke_realtime = "实时链路";
+karaoke_compute_unit_picker = "计算单元";
 karaoke_description = "对每种「模型 × 计算单元」组合各计时一个两秒窗并报出最快的那个；导入一首歌（wav / m4a / mp3 都行）后还会用最快的组合把它的前 30 秒分离成 vocals.wav 与 backing.wav。模型需要 iOS 18，完整扫一遍要几分钟。模型在后台下载，中断后从断点继续。";
 karaoke_import = "导入一首歌";
 karaoke_download = "下载";

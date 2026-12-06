@@ -653,11 +653,14 @@ final class KaraokeEngineWorker {
         do {
             loaded = try KaraokeVocalModel(
                 url: KaraokeModelStore.modelURL(for: kind),
-                computeUnits: .cpuAndNeuralEngine
+                computeUnits: KaraokeComputeUnits.current.units
             )
             try loaded.warmUp()
             model = loaded
-            writeDebugLog("[\(KaraokeEngine.logTag)] worker ready with \(kind.rawValue)")
+            writeDebugLog(
+                "[\(KaraokeEngine.logTag)] worker ready with \(kind.rawValue)"
+                    + " on \(KaraokeComputeUnits.current.rawValue)"
+            )
         } catch {
             writeDebugLog(
                 "[\(KaraokeEngine.logTag)] worker could not load the model — \(error.localizedDescription)"

@@ -36,6 +36,9 @@ struct EeveeDebugSettingsView: View {
     /// 试听文件的系统选择器。宿主 App 没开文件共享，所以只能从这里把文件拿进沙盒。
     @State private var karaokeImportShown = false
 
+    /// 计算单元选择器：初值取已存的那一档，改完写回 `UserDefaults`。
+    @State private var karaokeUnits = KaraokeComputeUnits.current
+
     var body: some View {
         List {
             // 顶部警示：这一页是排查开关，不是日常设置。
@@ -59,6 +62,9 @@ struct EeveeDebugSettingsView: View {
 
             // 「实时链路」：正在播的这一首，每个窗实际算了多久、有没有欠载。
             karaokeRealtimeSection()
+
+            // 「计算单元」：决定推理落在哪几颗芯片上 —— 一个窗必须在 hop 内算完。
+            karaokeComputeUnitsSection()
 
             // 「缓存探测」：密钥抓不抓得到、缓存文件解不解得开。
             cacheProbeSection()
@@ -220,6 +226,27 @@ struct EeveeDebugSettingsView: View {
     /// 这一节的用途是**决定要不要做实时链路**：一窗必须明显快过 hop，否则提前拉缓冲的方案不成立。
     /// 重活在 `KaraokeProbe` 里 detach 出去跑；状态在 `KaraokeProbeModel` 上，所以切走再回来
     /// 进度还在。按钮在跑动期间换成「取消」—— 一轮完整扫描几分钟，没有出口等于逼用户杀 App。
+    /// 「计算单元」：同一个模型换芯片，单窗耗时能差一到两个数量级。
+    ///
+    /// 一个窗必须在 hop 之内算完，所以这是这条链路唯一的硬开关。改完要重新加载模型才生效
+    /// —— 人声消除开着时就关开一次，让它按新设置重建。
+    @ViewBuilder private func karaokeComputeUnitsSection() -> some View {
+        Section(header: Text("karaoke_compute_unit_picker".localized)) {
+            Picker("karaoke_compute_unit_picker".localized, selection: $karaokeUnits) {
+                ForEach(KaraokeComputeUnits.allCases, id: \.self) { units in
+                    Text(units.title).tag(units)
+                }
+            }
+            .pickerStyle(.segmented)
+            .onChange(of: karaokeUnits) { _, units in
+                UserDefaults.container.set(units.rawValue, forKey: KaraokeComputeUnits.defaultsKey)
+                guard KaraokeEngine.isEnabled else { return }
+                KaraokeEngine.setEnabled(false)
+                KaraokeEngine.setEnabled(true)
+            }
+        }
+    }
+
     /// 「实时链路」：自检回答的是"这个模型能不能用"，这一行回答的是"现在这首是否跟得上"。
     ///
     /// 数据来自 `KaraokeEngine` 的每窗计时：一个窗必须明显快过 hop，否则欠载次数会涨、
