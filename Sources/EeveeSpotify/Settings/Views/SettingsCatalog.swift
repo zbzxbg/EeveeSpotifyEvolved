@@ -267,7 +267,9 @@ enum SettingsCatalog {
             iconName: "sparkle",
             color: .purple,
             aliases: ["experiment", "实验", "ttml", "spicy"],
-            destination: { _ in AnyView(EeveeExperimentsSettingsView()) }
+            destination: { navigationController in
+                AnyView(EeveeExperimentsSettingsView(navigationController: navigationController))
+            }
         ),
         SettingsEntry(
             id: "spotify_features",

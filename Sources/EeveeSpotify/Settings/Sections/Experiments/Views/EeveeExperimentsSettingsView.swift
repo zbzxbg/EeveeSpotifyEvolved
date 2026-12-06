@@ -18,11 +18,11 @@ import UIKit
 /// 这一页现在只剩四件：卡拉OK人声分离、Instagram 分享位、SpicyLyrics 交叉验证、
 /// Apple Music 官方 TTML，四件都默认关、且都占准入的 ① 与 ②。
 struct EeveeExperimentsSettingsView: View {
-    @State var experimentsOptions = UserDefaults.experimentsOptions
+    /// 二级页要从这里推 —— 这一页是 `UIHostingController` 挂在导航控制器里的，
+    /// 没有 SwiftUI `NavigationStack`，`NavigationLink` 不工作（与根页同一条纪律）。
+    let navigationController: UINavigationController
 
-    /// 卡拉OK模型的下载状态。与调试页共用一个单例：在哪一页下载，另一页都看得到，
-    /// 切走再回来也不会丢进度（理由见 `KaraokeProbeModel` 的文件头）。
-    @StateObject private var karaoke = KaraokeProbeModel.shared
+    @State var experimentsOptions = UserDefaults.experimentsOptions
 
     /// 「启用Apple Music官方TTML歌词」那一栏的令牌输入框（见 `appleMusicTokenField`）。
     ///
@@ -50,9 +50,8 @@ struct EeveeExperimentsSettingsView: View {
             // （单击开合、长按调人声量）。默认关，理由见
             // `ExperimentsOptions.karaokeVocalRemoval`。
             //
-            // 打开后才展开模型管理：光给一个开关、模型只能去调试页下，等于这个功能
-            // 对普通用户不存在；反过来，装好模型就自动出现也不对 —— 老机型上它只是
-            // "原声照旧、一直准备中"，所以要先在这里表态（`KaraokeEngine.canActivate`）。
+            // 打开后才出现二级页入口：模型、导入、自检、实时耗时、计算单元、缓存探测
+            // 都在那一页 —— 它们是验证工具，不该散在这一页里，也不该在开关关着时能跑。
             Section(footer: Text(karaokeFooter)) {
                 Toggle(
                     "karaoke_vocal_removal".localized,
@@ -60,7 +59,7 @@ struct EeveeExperimentsSettingsView: View {
                 )
 
                 if experimentsOptions.karaokeVocalRemoval {
-                    karaokeModelRows()
+                    karaokeLabRow()
                 }
             }
 
@@ -220,75 +219,24 @@ struct EeveeExperimentsSettingsView: View {
         return text
     }
 
-    /// 两种模型各一行：名字 + 装没装 + 下载 / 删除。
+    /// 二级页入口：模型、导入、自检、实时耗时、计算单元、缓存探测都在那一页。
     ///
-    /// 状态全部读 `KaraokeProbeModel`（`@Published`），不在这里当场问磁盘 ——
-    /// 删完模型那一行不重算的话，看起来就像删除键没生效。
-    @ViewBuilder private func karaokeModelRows() -> some View {
-        ForEach(KaraokeModelStore.Kind.allCases, id: \.rawValue) { kind in
-            HStack {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(verbatim: kind.displayName)
-                    Text(verbatim: karaoke.installed[kind] == true
-                        ? "karaoke_model_downloaded".localized
-                        : "karaoke_model_missing".localized)
-                        .font(.caption)
-                        .foregroundColor(.secondary)
-                }
-
-                Spacer()
-
-                // 两颗键按状态**只出现一颗**：并排放的时候它们只差一个字，
-                // 想删模型却点中"下载"会把整份重下一遍。
-                if karaoke.installed[kind] == true {
-                    Button("karaoke_remove".localized, role: .destructive) {
-                        karaoke.remove(kind)
-                    }
-                    .disabled(karaoke.activity.isBusy)
-                } else {
-                    Button("karaoke_download".localized) {
-                        karaoke.startDownload(kind)
-                    }
-                    .disabled(karaoke.activity.isBusy)
-                }
-            }
-        }
-
-        // 跑动期间给出口：209 MB 的模型在慢网络上要很久，没有取消等于逼用户杀 App。
-        if karaoke.activity.isBusy {
-            Button("karaoke_cancel".localized, role: .destructive) {
-                karaoke.cancel()
-            }
-
-            if let fraction = karaoke.fraction {
-                ProgressView(value: fraction) {
-                    Text(verbatim: karaoke.status)
-                        .font(.caption)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                } currentValueLabel: {
-                    Text(verbatim: "\(Int((fraction * 100).rounded()))%")
-                        .font(.caption)
-                        .monospacedDigit()
-                }
-            } else {
-                // `fraction` 为 nil 时画不定态：这一段真的测不出比例，
-                // 画一条假的确定进度只会骗人。
-                ProgressView {
-                    Text(verbatim: karaoke.status)
-                        .font(.caption)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                }
-            }
-        }
-
-        // 失败原因只留一行（见 `KaraokeProbeModel.failureLine`）。
-        if let failure = karaoke.failureLine {
-            Text(verbatim: failure)
-                .font(.caption)
-                .foregroundColor(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+    /// 用 `SettingsPagePresenter.push` 而不是 `NavigationLink`：这一页是
+    /// `UIHostingController` 挂在导航控制器里的，没有 SwiftUI `NavigationStack`。
+    @ViewBuilder private func karaokeLabRow() -> some View {
+        Button {
+            SettingsPagePresenter.push(
+                AnyView(KaraokeLabSettingsView()),
+                title: "karaoke_lab_title".localized,
+                from: navigationController
+            )
+        } label: {
+            NavigationSectionView(
+                color: .gray,
+                title: "karaoke_lab_title".localized,
+                imageSystemName: "wrench.and.screwdriver.fill",
+                subtitle: "karaoke_lab_subtitle".localized
+            )
         }
     }
 }

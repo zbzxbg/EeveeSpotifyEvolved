@@ -188,15 +188,6 @@ final class KaraokeProbeModel: ObservableObject {
         lines = [KaraokeProbe.importMix(from: url)]
     }
 
-    /// 最近一次下载失败的那一行（`KaraokeProbe.download` 把它写成 `failed: …`）。
-    ///
-    /// 「实验」页没有调试页那种整段输出，失败原因只留这一行 —— 否则一颗"下载"
-    /// 点完没反应、也没有任何解释，用户只能以为按键坏了。
-    var failureLine: String? {
-        guard !activity.isBusy else { return nil }
-        return lines.first { $0.hasPrefix("failed:") }
-    }
-
     /// 从系统选择器失败回来的那条。
     func reportImportFailure(_ error: Error) {
         lines = ["import failed: \(error.localizedDescription)"]
