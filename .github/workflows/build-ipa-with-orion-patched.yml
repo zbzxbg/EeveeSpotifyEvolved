@@ -311,6 +311,55 @@ jobs:
           path: ${{ github.workspace }}/spotify.ipa
           key: spotify-ipa-${{ steps.ipa-key.outputs.hash }}-v1
 
+      # ── 2.5 观察点：把 trampoline 写进宿主的可执行文件 ────────────────────
+      #
+      # 必须在 cyan 之前、且必须在重签之前：这一步直接改
+      # `Payload/Spotify.app/Spotify` 的字节，改完原签名就失效了。
+      #
+      # 为什么不能放进 dylib：观察点要在 Spotify 自己的函数入口上取寄存器现场，
+      # 那是宿主二进制的代码段，dylib 只能 hook 它调进来的符号，改不了它的指令。
+      #
+      # 观察点的地址、指令指纹、UUID 与 cave 空位都是按 profile 那一份二进制定位的。
+      # IPA 版本对不上就整步跳过、原样放行：没有观察点只意味着缓存导出探测 0 命中，
+      # 而硬打会在 UUID 核对那一关直接 exit 1，把整条打包流程拦死。
+      - name: Install the observation points into the host binary
+        run: |
+          set -euo pipefail
+          PROFILE=Tools/karaoke/targets/spotify-9.2.2.json
+          [ -f "$PROFILE" ] || { echo "::error::missing target profile $PROFILE"; exit 1; }
+
+          PROFILE_VERSION=$(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['spotify_version'])" "$PROFILE")
+          IPA_VERSION=$(unzip -p "${{ github.workspace }}/spotify.ipa" 'Payload/Spotify.app/Info.plist' \
+              | plutil -extract CFBundleShortVersionString raw - 2>/dev/null || echo "unknown")
+
+          if [ "$IPA_VERSION" != "$PROFILE_VERSION" ]; then
+            echo "::warning::Spotify $IPA_VERSION — observation points are located for $PROFILE_VERSION; leaving the IPA untouched"
+            echo "SPOTIFY_IPA=${{ github.workspace }}/spotify.ipa" >> "$GITHUB_ENV"
+            exit 0
+          fi
+
+          mkdir -p "$RUNNER_TEMP/patch"
+          unzip -q "${{ github.workspace }}/spotify.ipa" 'Payload/Spotify.app/Spotify' -d "$RUNNER_TEMP/patch"
+
+          # 头文件必须与 profile 一致：C 侧的偏移与机器码都来自它。不一致说明
+          # 有人改了 profile 却没重新生成，那种状态打出来的包会读错内存。
+          python3 Tools/karaoke/patch_export.py \
+              "$RUNNER_TEMP/patch/Payload/Spotify.app/Spotify" \
+              --profile "$PROFILE" \
+              --headers Sources/EeveeSpotifyC/Generated \
+              --check-headers
+
+          PATCHED="$RUNNER_TEMP/spotify-patched.ipa"
+          python3 Tools/karaoke/patch_ipa.py \
+              "${{ github.workspace }}/spotify.ipa" -o "$PATCHED" \
+              --profile "$PROFILE" \
+              --report "$RUNNER_TEMP/patch-report.json"
+
+          # 后续步骤都读这个变量：换歌后不会再碰原包。
+          echo "SPOTIFY_IPA=$PATCHED" >> "$GITHUB_ENV"
+
+          python3 -c "import json,sys; r=json.load(open(sys.argv[1])); print(f\"installed {len(r['boundaries'])} observation points into {r['spotify_version']}\"); [print(f\"  {e['boundary']:18s} {e['entry']} -> {e['cave']}\") for e in r['boundaries']]" "$RUNNER_TEMP/patch-report.json"
+
       # ── 3. cyan 注入（Orion 显式参与）────────────────────────────────────
       - name: Inject deb + Orion.framework into IPA (cyan)
         run: |
@@ -324,7 +373,7 @@ jobs:
           FRAMEWORK_SRC=$(find "$DEB_EXTRACT" -type d -name 'EeveeSwiftProtobuf.framework' | head -1)
           [ -n "$DYLIB_SRC" ] || { echo "::error::no EeveeSpotify.dylib inside the deb"; exit 1; }
 
-          SPOT_VERSION=$(unzip -p ${{ github.workspace }}/spotify.ipa 'Payload/Spotify.app/Info.plist' \
+          SPOT_VERSION=$(unzip -p "${SPOTIFY_IPA:-${{ github.workspace }}/spotify.ipa}" 'Payload/Spotify.app/Info.plist' \
               | plutil -extract CFBundleShortVersionString raw - 2>/dev/null || echo "unknown")
           EEVEE_VERSION=$(grep -E '^Version:' control | awk '{print $2}')
           OUT="Outputs/IPAS/EeveeSpotify-${EEVEE_VERSION}-${SPOT_VERSION}-orion.ipa"
@@ -341,7 +390,7 @@ jobs:
 
           # -m 与工程的 iOS 底线保持一致（根目录 Makefile 的 `TARGET`），理由同未打补丁的那个工作流：
           # dylib 按 `TARGET` 编译，这里写低了就会出现"装得上、加载不了"的静默失效。
-          cyan -i ${{ github.workspace }}/spotify.ipa -o "$OUT" \
+          cyan -i "${SPOTIFY_IPA:-${{ github.workspace }}/spotify.ipa}" -o "$OUT" \
                -f "${INJECT[@]}" -c 9 -m 17.4 -du
           echo "OUT_IPA=$OUT" >> $GITHUB_ENV
 
