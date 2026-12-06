@@ -11,6 +11,9 @@ import UniformTypeIdentifiers
 ///
 /// 与「律动与节拍触感」的分工：那一页只**读**解码后的 PCM，不改样本；这一页改样本。
 /// 两页分开是因为它们管的东西不同，合并成一页会让"找 EQ"变成在长页里滚。
+///
+/// 分工的第二层放在同一页里：总开关关着时整页只剩「总开关 + 安装状态」，其余每一节都是它的
+/// 二级选项；图形 EQ 关着时，只有它自己的开关，曲线与「摊平」收起来。
 struct EeveeAudioEffectsSettingsView: View {
 
     /// 本页拥有的键（写属性名即可 —— 本仓库的键名与属性名同名）。
@@ -70,192 +73,201 @@ struct EeveeAudioEffectsSettingsView: View {
                 audioInsertStatusRow
             }
 
-            Section(header: Text("audio_effects_preamp".localized)) {
-                HStack(spacing: 10) {
-                    Slider(value: $preamp, in: -12...6, step: 0.5)
-                        .onChange(of: preamp) { value in
-                            UserDefaults.dspPreampDb = value
-                            AudioDSP.reloadParameters()
-                        }
-                    Text(verbatim: String(format: "%+.1f dB", preamp))
-                        .font(.caption)
-                        .monospacedDigit()
-                        .foregroundColor(.secondary)
-                        .frame(width: 58, alignment: .trailing)
-                }
-            }
-
-            // 架式放在十段之前：它是"整体往哪边偏"，十段是"具体哪个频点"，先粗后细。
-            Section(
-                header: Text("audio_effects_shelves".localized),
-                footer: Text("audio_effects_shelves_description".localized)
-            ) {
-                shelfRow(titleKey: "audio_effects_low_shelf", value: $lowShelf) { value in
-                    UserDefaults.dspLowShelfDb = value
-                    AudioDSP.reloadParameters()
-                }
-                shelfRow(titleKey: "audio_effects_high_shelf", value: $highShelf) { value in
-                    UserDefaults.dspHighShelfDb = value
-                    AudioDSP.reloadParameters()
-                }
-            }
-
-            Section(header: Text("audio_effects_equalizer".localized)) {
-                ForEach(Array(AudioDSPBands.frequencies.enumerated()), id: \.offset) { index, frequency in
-                    bandRow(index: index, frequency: frequency)
-                }
-            }
-
-            Section(
-                header: Text("audio_effects_compander".localized),
-                footer: Text("audio_effects_compander_description".localized)
-            ) {
-                HStack(spacing: 10) {
-                    Slider(value: $compander, in: 0...1, step: 0.05)
-                        .onChange(of: compander) { value in
-                            UserDefaults.dspCompanderAmount = value
-                            AudioDSP.reloadParameters()
-                        }
-                    Text(verbatim: "\(Int((compander * 100).rounded()))%")
-                        .font(.caption)
-                        .monospacedDigit()
-                        .foregroundColor(.secondary)
-                        .frame(width: 46, alignment: .trailing)
-                }
-
-                HStack(spacing: 10) {
-                    Text("audio_effects_compander_speed".localized)
-                        .font(.caption)
-                        .foregroundColor(.secondary)
-                        .frame(width: 56, alignment: .leading)
-                    Slider(value: $companderSpeed, in: 0...1, step: 0.05)
-                        .onChange(of: companderSpeed) { value in
-                            UserDefaults.dspCompanderSpeed = value
-                            AudioDSP.reloadParameters()
-                        }
-                    Text(verbatim: speedLabel(companderSpeed))
-                        .font(.caption)
-                        .monospacedDigit()
-                        .foregroundColor(.secondary)
-                        .frame(width: 64, alignment: .trailing)
-                }
-            }
-
-            Section(
-                header: Text("audio_effects_crossfeed".localized),
-                footer: Text("audio_effects_crossfeed_description".localized)
-            ) {
-                Picker("audio_effects_crossfeed".localized, selection: $crossfeed) {
-                    ForEach(0..<AudioDSPCrossfeed.levelCount, id: \.self) { level in
-                        Text(AudioDSPCrossfeed.titleKey(for: level).localized).tag(level)
-                    }
-                }
-                .onChange(of: crossfeed) { value in
-                    UserDefaults.dspCrossfeedLevel = value
-                    AudioDSP.reloadParameters()
-                }
-            }
-
-            Section(
-                header: Text("audio_effects_presets".localized),
-                footer: Text("audio_effects_presets_description".localized)
-            ) {
-                Picker("audio_effects_presets".localized, selection: $preset) {
-                    ForEach(AudioDSPPreset.allCases, id: \.self) { value in
-                        Text(value.titleKey.localized).tag(value.rawValue)
-                    }
-                    if preset == Self.customPreset {
-                        Text("audio_effects_preset_custom".localized).tag(Self.customPreset)
-                    }
-                }
-                .onChange(of: preset) { value in
-                    applyPreset(named: value)
-                }
-            }
-
-            Section(
-                header: Text("audio_effects_autoeq".localized),
-                footer: Text("audio_effects_autoeq_footer".localized)
-            ) {
-                if let autoEqName {
-                    Text(verbatim: autoEqName)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                    Button("audio_effects_autoeq_remove".localized, role: .destructive) {
-                        AudioDSPAutoEq.removeProfile()
-                        self.autoEqName = nil
-                        autoEqFailed = false
-                    }
-                } else {
-                    Button("audio_effects_autoeq_import".localized) {
-                        isImportingAutoEq = true
+            // 主开关关着时，本页只剩总开关与安装状态：下面的滑杆、EQ、预设都是它的二级选项 ——
+            // 关着的功能不在设置里占一屏用不到的控件。`enabled` 是本页的 `@State`，
+            // 拨开关当场长出来 / 收起来（列表上挂了 `.animation`）。
+            if enabled {
+                Section(header: Text("audio_effects_preamp".localized)) {
+                    HStack(spacing: 10) {
+                        Slider(value: $preamp, in: -12...6, step: 0.5)
+                            .onChange(of: preamp) { value in
+                                UserDefaults.dspPreampDb = value
+                                AudioDSP.reloadParameters()
+                            }
+                        Text(verbatim: String(format: "%+.1f dB", preamp))
+                            .font(.caption)
+                            .monospacedDigit()
+                            .foregroundColor(.secondary)
+                            .frame(width: 58, alignment: .trailing)
                     }
                 }
 
-                if autoEqFailed {
-                    Text("audio_effects_autoeq_error".localized)
-                        .font(.footnote)
-                        .foregroundColor(.secondary)
-                }
-            }
-
-            Section(
-                header: Text("audio_effects_balance".localized),
-                footer: Text("audio_effects_balance_description".localized)
-            ) {
-                HStack(spacing: 10) {
-                    Text(verbatim: "L")
-                        .font(.caption)
-                        .foregroundColor(.secondary)
-                    Slider(value: $balance, in: -1...1, step: 0.05)
-                        .onChange(of: balance) { value in
-                            UserDefaults.dspBalance = value
-                            AudioDSP.reloadParameters()
-                        }
-                    Text(verbatim: "R")
-                        .font(.caption)
-                        .foregroundColor(.secondary)
-                    Text(verbatim: balanceLabel(balance))
-                        .font(.caption)
-                        .monospacedDigit()
-                        .foregroundColor(.secondary)
-                        .frame(width: 44, alignment: .trailing)
-                }
-            }
-
-            Section(
-                header: Text("audio_effects_graphic_eq".localized),
-                footer: Text("audio_effects_graphic_eq_description".localized)
-            ) {
-                Toggle("audio_effects_graphic_eq_enabled".localized, isOn: $graphicEQEnabled)
-                    .onChange(of: graphicEQEnabled) { value in
-                        UserDefaults.dspGraphicEQEnabled = value
-                        AudioDSPAutoEq.applyStoredChain()
+                // 架式放在十段之前：它是"整体往哪边偏"，十段是"具体哪个频点"，先粗后细。
+                Section(
+                    header: Text("audio_effects_shelves".localized),
+                    footer: Text("audio_effects_shelves_description".localized)
+                ) {
+                    shelfRow(titleKey: "audio_effects_low_shelf", value: $lowShelf) { value in
+                        UserDefaults.dspLowShelfDb = value
+                        AudioDSP.reloadParameters()
                     }
-
-                EeveeGraphicEQCurveView(gains: $graphicEQGains)
-                    .opacity(graphicEQEnabled ? 1 : 0.4)
-                    .onChange(of: graphicEQGains) { value in
-                        UserDefaults.dspGraphicEQGains = value
-                        if graphicEQEnabled { AudioDSPAutoEq.applyStoredChain() }
-                    }
-
-                if !AudioDSPGraphicEQ.isFlat(graphicEQGains) {
-                    Button("audio_effects_graphic_eq_reset".localized) {
-                        graphicEQGains = AudioDSPGraphicEQ.flat
+                    shelfRow(titleKey: "audio_effects_high_shelf", value: $highShelf) { value in
+                        UserDefaults.dspHighShelfDb = value
+                        AudioDSP.reloadParameters()
                     }
                 }
-            }
 
-            Section(footer: Text("audio_effects_per_device_description".localized)) {
-                Toggle("audio_effects_per_device".localized, isOn: $perDevice)
-                    .onChange(of: perDevice) { value in
-                        UserDefaults.dspDeviceProfilesEnabled = value
-                        if value {
-                            // 打开的那一刻把当前这套记到当前设备桶里，否则第一次换设备会"没有旧值可存"。
-                            AudioDSPDeviceProfiles.storeCurrent(into: AudioDSPDeviceProfiles.activeBucket())
+                Section(header: Text("audio_effects_equalizer".localized)) {
+                    ForEach(Array(AudioDSPBands.frequencies.enumerated()), id: \.offset) { index, frequency in
+                        bandRow(index: index, frequency: frequency)
+                    }
+                }
+
+                Section(
+                    header: Text("audio_effects_compander".localized),
+                    footer: Text("audio_effects_compander_description".localized)
+                ) {
+                    HStack(spacing: 10) {
+                        Slider(value: $compander, in: 0...1, step: 0.05)
+                            .onChange(of: compander) { value in
+                                UserDefaults.dspCompanderAmount = value
+                                AudioDSP.reloadParameters()
+                            }
+                        Text(verbatim: "\(Int((compander * 100).rounded()))%")
+                            .font(.caption)
+                            .monospacedDigit()
+                            .foregroundColor(.secondary)
+                            .frame(width: 46, alignment: .trailing)
+                    }
+
+                    HStack(spacing: 10) {
+                        Text("audio_effects_compander_speed".localized)
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                            .frame(width: 56, alignment: .leading)
+                        Slider(value: $companderSpeed, in: 0...1, step: 0.05)
+                            .onChange(of: companderSpeed) { value in
+                                UserDefaults.dspCompanderSpeed = value
+                                AudioDSP.reloadParameters()
+                            }
+                        Text(verbatim: speedLabel(companderSpeed))
+                            .font(.caption)
+                            .monospacedDigit()
+                            .foregroundColor(.secondary)
+                            .frame(width: 64, alignment: .trailing)
+                    }
+                }
+
+                Section(
+                    header: Text("audio_effects_crossfeed".localized),
+                    footer: Text("audio_effects_crossfeed_description".localized)
+                ) {
+                    Picker("audio_effects_crossfeed".localized, selection: $crossfeed) {
+                        ForEach(0..<AudioDSPCrossfeed.levelCount, id: \.self) { level in
+                            Text(AudioDSPCrossfeed.titleKey(for: level).localized).tag(level)
                         }
                     }
+                    .onChange(of: crossfeed) { value in
+                        UserDefaults.dspCrossfeedLevel = value
+                        AudioDSP.reloadParameters()
+                    }
+                }
+
+                Section(
+                    header: Text("audio_effects_presets".localized),
+                    footer: Text("audio_effects_presets_description".localized)
+                ) {
+                    Picker("audio_effects_presets".localized, selection: $preset) {
+                        ForEach(AudioDSPPreset.allCases, id: \.self) { value in
+                            Text(value.titleKey.localized).tag(value.rawValue)
+                        }
+                        if preset == Self.customPreset {
+                            Text("audio_effects_preset_custom".localized).tag(Self.customPreset)
+                        }
+                    }
+                    .onChange(of: preset) { value in
+                        applyPreset(named: value)
+                    }
+                }
+
+                Section(
+                    header: Text("audio_effects_autoeq".localized),
+                    footer: Text("audio_effects_autoeq_footer".localized)
+                ) {
+                    if let autoEqName {
+                        Text(verbatim: autoEqName)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                        Button("audio_effects_autoeq_remove".localized, role: .destructive) {
+                            AudioDSPAutoEq.removeProfile()
+                            self.autoEqName = nil
+                            autoEqFailed = false
+                        }
+                    } else {
+                        Button("audio_effects_autoeq_import".localized) {
+                            isImportingAutoEq = true
+                        }
+                    }
+
+                    if autoEqFailed {
+                        Text("audio_effects_autoeq_error".localized)
+                            .font(.footnote)
+                            .foregroundColor(.secondary)
+                    }
+                }
+
+                Section(
+                    header: Text("audio_effects_balance".localized),
+                    footer: Text("audio_effects_balance_description".localized)
+                ) {
+                    HStack(spacing: 10) {
+                        Text(verbatim: "L")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                        Slider(value: $balance, in: -1...1, step: 0.05)
+                            .onChange(of: balance) { value in
+                                UserDefaults.dspBalance = value
+                                AudioDSP.reloadParameters()
+                            }
+                        Text(verbatim: "R")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                        Text(verbatim: balanceLabel(balance))
+                            .font(.caption)
+                            .monospacedDigit()
+                            .foregroundColor(.secondary)
+                            .frame(width: 44, alignment: .trailing)
+                    }
+                }
+
+                Section(
+                    header: Text("audio_effects_graphic_eq".localized),
+                    footer: Text("audio_effects_graphic_eq_description".localized)
+                ) {
+                    Toggle("audio_effects_graphic_eq_enabled".localized, isOn: $graphicEQEnabled)
+                        .onChange(of: graphicEQEnabled) { value in
+                            UserDefaults.dspGraphicEQEnabled = value
+                            AudioDSPAutoEq.applyStoredChain()
+                        }
+
+                    // 曲线与「摊平」只在图形 EQ 打开时出现：关着的时候拖它听不到任何变化，
+                    // 留在页上只会被当成"调了没反应"。
+                    if graphicEQEnabled {
+                        EeveeGraphicEQCurveView(gains: $graphicEQGains)
+                            .onChange(of: graphicEQGains) { value in
+                                UserDefaults.dspGraphicEQGains = value
+                                AudioDSPAutoEq.applyStoredChain()
+                            }
+
+                        if !AudioDSPGraphicEQ.isFlat(graphicEQGains) {
+                            Button("audio_effects_graphic_eq_reset".localized) {
+                                graphicEQGains = AudioDSPGraphicEQ.flat
+                            }
+                        }
+                    }
+                }
+
+                Section(footer: Text("audio_effects_per_device_description".localized)) {
+                    Toggle("audio_effects_per_device".localized, isOn: $perDevice)
+                        .onChange(of: perDevice) { value in
+                            UserDefaults.dspDeviceProfilesEnabled = value
+                            if value {
+                                // 打开的那一刻把当前这套记到当前设备桶里，否则第一次换设备会"没有旧值可存"。
+                                AudioDSPDeviceProfiles.storeCurrent(into: AudioDSPDeviceProfiles.activeBucket())
+                            }
+                        }
+                }
+
             }
 
             SettingsResetSection(
@@ -269,6 +281,9 @@ struct EeveeAudioEffectsSettingsView: View {
         }
         // inset-grouped（胶囊卡片）—— 与设置里其它页一致。
         .listStyle(InsetGroupedListStyle())
+        // 主开关 / 图形 EQ 各自的二级选项出现与收起都要有过渡，否则是一次跳变。
+        .animation(.default, value: enabled)
+        .animation(.default, value: graphicEQEnabled)
         .fileImporter(
             isPresented: $isImportingAutoEq,
             allowedContentTypes: [.plainText, .text],
