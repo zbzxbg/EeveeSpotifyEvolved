@@ -643,6 +643,11 @@ final class EntityPageHeaderView: UIView {
     private let aboutLabel = EntityPageHeaderView.makeLabel(
         style: .footnote, size: 13, weight: .regular, color: .secondaryLabel, lines: 2, alignment: .natural
     )
+    /// 「歌手标识」：Apple Music 给这位艺人做过的设计字标。
+    ///
+    /// 有它时盖在标题那行上、标题文字只留 alpha 0（**不 `isHidden`**：那一行的位置由标题的
+    /// 排版高度撑着，藏了整列会跟着塌，下面三颗按钮就跳位）。没有 / 开关关着时它自己藏起来。
+    private let titleLogo = UIImageView()
 
     private let shuffleButton = EntityPageHeaderButton()
     private let playButton = EntityPageHeaderPlay()
@@ -696,6 +701,11 @@ final class EntityPageHeaderView: UIView {
         for label in [titleLabel, creatorLabel, lengthLabel, aboutLabel] { addSubview(label) }
         titleLabel.accessibilityTraits = .header
 
+        titleLogo.contentMode = .scaleAspectFit
+        titleLogo.isUserInteractionEnabled = false
+        titleLogo.isHidden = true
+        addSubview(titleLogo)
+
         shuffleButton.fallbackGlyph = UIImage(systemName: "shuffle")
         // 关态用主色（Spotify 自己那颗关态是灰的，挨着白色 Play 像"坏了"）；开态给强调色，
         // 这样"随机播放已开"仍然看得出来。
@@ -732,6 +742,34 @@ final class EntityPageHeaderView: UIView {
         label.text = text
         label.isHidden = text.isEmpty
         return true
+    }
+
+    /// 换上 / 撤掉歌手标识（`nil` = 保持 Spotify 的名字）。
+    ///
+    /// 只动标题的 `alpha`，不动 `isHidden`：标题那行的位置是排版的高度撑出来的，
+    /// 藏掉会让整列塌下去、三颗按钮跳位。
+    func setTitleLogo(_ image: UIImage?) {
+        let show = (image != nil)
+        let wanted: CGFloat = show ? 0 : 1
+        // 页头每拍都会调到这里（同一个名字复用上一次的结果）⇒ 已经是对的就不动，
+        // 不然每一拍都 `setNeedsLayout` 一次。
+        if titleLogo.image === image, titleLogo.isHidden == !show, titleLabel.alpha == wanted {
+            return
+        }
+
+        if titleLogo.image !== image { titleLogo.image = image }
+        if titleLogo.isHidden != !show { titleLogo.isHidden = !show }
+        if titleLabel.alpha != wanted { titleLabel.alpha = wanted }
+
+        if show {
+            // 文字透明了 VoiceOver 就跳不到它 ⇒ 名字挂在这张图上。
+            titleLogo.isAccessibilityElement = true
+            titleLogo.accessibilityLabel = titleLabel.text
+        } else {
+            titleLogo.isAccessibilityElement = false
+            titleLogo.accessibilityLabel = nil
+        }
+        setNeedsLayout()
     }
 
     /// 行里那颗 Play 是否真的镜像到了源控件。
@@ -951,6 +989,11 @@ final class EntityPageHeaderView: UIView {
             previous = label
         }
         if previous != nil { y += EntityPageHeaderMetrics.rowAbove }
+
+        // 歌手标识占标题那一格：不改变排版高度（标题的 alpha 让位），只在它上面缩放。
+        if !titleLogo.isHidden, !titleLabel.frame.isEmpty {
+            titleLogo.frame = titleLabel.frame
+        }
 
         // Play 始终在页面正中，另两颗挂在它两侧 —— 少一颗也不动位置。
         //

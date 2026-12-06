@@ -108,6 +108,8 @@ extension UserDefaults {
     /// 艺人页那两格（听众数 / 标签栏）的开关，见 `EntityPageHeaderManager.applyToArtistPage`。
     private static let artistHideListenersKey = "artistHideListeners"
     private static let artistHideTabsKey = "artistHideTabs"
+    /// 歌手标识：Apple Music 有这位艺人的设计字标时替换页头那行名字（见 `ArtistLogoSource`）。
+    private static let artistLogoKey = "artistLogo"
     private static let homeTileTintKey = "homeTileTint"
     private static let miniBarRoundArtworkKey = "miniBarRoundArtwork"
 
@@ -201,6 +203,7 @@ extension UserDefaults {
         entityPageAMHeaderKey,
         artistHideListenersKey,
         artistHideTabsKey,
+        artistLogoKey,
         homeTileTintKey,
         miniBarRoundArtworkKey,
 
@@ -918,6 +921,21 @@ extension UserDefaults {
         }
         set {
             container.set(newValue, forKey: artistHideTabsKey)
+        }
+    }
+
+    /// 歌手标识：艺人页头那行名字换成 Apple Music 的设计字标。默认 **true**。
+    ///
+    /// AM 只有一部分艺人有字标（`editorialArtwork.musicContentColorLogoTrimmed`）；
+    /// 没有的那位保持 Spotify 的名字，这一页看不出任何区别。取图与缓存见 `ArtistLogoSource`。
+    static var artistLogo: Bool {
+        get {
+            container.object(forKey: artistLogoKey) == nil
+                ? true
+                : container.bool(forKey: artistLogoKey)
+        }
+        set {
+            container.set(newValue, forKey: artistLogoKey)
         }
     }
 

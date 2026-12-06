@@ -38,6 +38,7 @@ struct PagesAppearanceSettingsView: View {
         /// 艺人页那两格（见 `EntityPageHeaderManager.applyToArtistPage`）。
         var artistHideListeners = UserDefaults.artistHideListeners
         var artistHideTabs = UserDefaults.artistHideTabs
+        var artistLogo = UserDefaults.artistLogo
         var artistBioSource = UserDefaults.artistBioSource
 
         /// 首页头部三态 —— **派生值**，不落盘（真值仍是上面两个键）。
@@ -230,6 +231,16 @@ struct PagesAppearanceSettingsView: View {
                         UserDefaults.artistHideTabs = value
                         // 关掉时**当场**还原（设置页盖在艺人页上，那一页不一定会再布局一次）。
                         if !value { EntityPageHeaderManager.restoreArtistStrip() }
+                        EntityPageHeaderManager.reapplyArtistPageAppearance()
+                    }
+                )
+                Toggle(
+                    "artist_logo".localized,
+                    isOn: settingsShadowBinding($shadow.artistLogo) { value in
+                        UserDefaults.artistLogo = value
+                        // 把"这一页已经画过一张"的账清掉：打开时下一拍重新去取，
+                        // 关掉时页头当场把文字写回来（`ArtistLogoSource.apply` 里那条 guard）。
+                        ArtistLogoSource.reset()
                         EntityPageHeaderManager.reapplyArtistPageAppearance()
                     }
                 )

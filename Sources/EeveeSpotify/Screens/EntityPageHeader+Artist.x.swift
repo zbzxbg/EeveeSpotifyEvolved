@@ -394,6 +394,10 @@ extension EntityPageHeaderManager {
             about: ""
         )
 
+        // 歌手标识：Apple Music 有这位艺人的设计字标时，把那行名字换成那张图。
+        // 同一个名字只在第一次发请求（见 `ArtistLogoSource.apply`）。
+        ArtistLogoSource.apply(to: headerView, name: name)
+
         // 三颗：shuffle / play / Follow。那一行会随 `ImageHeaderView` 一起缩成 100pt 的导航栏，
         // 所以和专辑页一样：浮动控件从**页面**找，Follow 是页头那一行里的文字按钮。
         //
