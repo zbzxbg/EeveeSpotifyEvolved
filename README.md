@@ -68,6 +68,7 @@ A derivative work based on [EeveeSpotifyReincarnated](https://github.com/Sideloa
 
 ### Audio
 
+- **Karaoke vocal separation** (experimental) — a Core ML separator splits the playing track into vocals and backing on the device: the star button above the like button removes the vocal, and a long-press sets how much of it is left. The model is a one-time download (30 MB or 209 MB) under Settings → Advanced → Experiments, and the feature needs iOS 18 and a recent iPhone — one two-second window has to be separated inside a 1.5 s hop, so an older phone keeps playing the original audio while the first window is being prepared. Off by default.
 - **Cover pulse** — on the iOS 27 player the artwork breathes with the bass (low-band envelope, up to 2% scale) and the blurred backdrop follows it. Only animates while the player page is visible. Settings → Audio & gestures → Rhythm & beat haptics.
 - **Beat haptics** — kick and snare transients become light taps. Taps are throttled to one per 90 ms and step themselves down after 30 seconds of continuous triggering; strength has three steps. Settings → Audio & gestures → Rhythm & beat haptics.
 - Both read the decoded PCM through a read-only tap: the audio itself is never altered. If a track is already playing when you turn them on, pause and resume once so the tap attaches.
@@ -88,7 +89,7 @@ A derivative work based on [EeveeSpotifyReincarnated](https://github.com/Sideloa
 | SideStore / AltStore / Sideloadly / free or enterprise certificate | `.ipa` (no patch) |
 | LiveContainer | `.ipa` (no patch) |
 
-Get everything from [Releases](https://github.com/zbzxbg/EeveeSpotifyEvolved/releases). Building it yourself — from your own decrypted Spotify IPA (9.2.2 is what releases are tested with), with GitHub Actions or on a Mac — is covered in **[docs/BUILDING.md](docs/BUILDING.md)**.
+Get everything from [Releases](https://github.com/zbzxbg/EeveeSpotifyEvolved/releases). Building it yourself — from your own decrypted Spotify IPA (9.2.2 or 9.2.6; either decrypted IPA builds), with GitHub Actions or on a Mac — is covered in **[docs/BUILDING.md](docs/BUILDING.md)**.
 
 AltStore and SideStore users can skip the file juggling and add the side-load source instead: <https://zbzxbg.github.io/EeveeSpotifyEvolved-AltSource/>. It carries the same two IPAs and updates the app in place. Every release is posted to the Telegram channel as a file too: <https://t.me/zbzxbg>.
 
