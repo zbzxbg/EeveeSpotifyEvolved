@@ -1705,32 +1705,15 @@ enum NowPlayingIOS27 {
     /// **满幅**那张封面的 frame（页面坐标 → 宿主坐标）：宽 = 页宽、高 = 页高的 58%
     /// （AM 的竖长裁切，见 `artworkHeightRatio` / `artworkMaxAspect`）。
     ///
-    /// 顶边 = 顶部安全区（状态栏 / 灵动岛那一条），高度同减 ⇒ 下沿与"上沿顶到屏幕"时完全一致。
-    /// 定在 y = 0 的话，896pt 高的屏上那 59pt 安全区正好盖掉封面最上面约 11%
-    /// （画在封面最上面的那行字、人物头顶都在里面）。上面那条由 `mountField` 的模糊底补满，
-    /// 所以观感仍是"出血"，不是"卡片"。
-    ///
     /// 单独抽出来是给「化开层」（`beginLyricsDissolve`）用的：它要的永远是满幅，
     /// 而那时 `lyricsModeActive` 已是 true —— 直接调 `artworkFrame` 会拿到 64pt。
     private static func fullBleedArtworkFrame(in page: UIView, host: UIView) -> CGRect {
         let coverWidth = page.bounds.width
-        let fullHeight = max(
+        let coverHeight = max(
             coverWidth,
             min(page.bounds.height * Self.artworkHeightRatio, coverWidth * Self.artworkMaxAspect)
         )
-        let top = topSafeInset(in: page)
-        let height = max(1, fullHeight - top)
-        return host.convert(
-            CGRect(x: 0, y: top, width: coverWidth, height: height),
-            from: page
-        )
-    }
-
-    /// 顶部安全区（状态栏 / 灵动岛）。页面还没挂进窗口的那几拍读出来是 0 ⇒ 退到窗口上取。
-    private static func topSafeInset(in page: UIView) -> CGFloat {
-        let inset = page.safeAreaInsets.top
-        if inset > 0 { return inset }
-        return page.window?.safeAreaInsets.top ?? 0
+        return host.convert(CGRect(x: 0, y: 0, width: coverWidth, height: coverHeight), from: page)
     }
 
     /// 封面在**当前模式**下的 frame（宿主坐标）。返回 nil = 这一拍**先别动**。
@@ -1916,8 +1899,7 @@ enum NowPlayingIOS27 {
         return changed
     }
 
-    /// 封面的两条淡出：顶端 `AMField.topFade` 之内从透明渐入（接上模糊底），下缘「白 → 白 → 透明」
-    /// 淡进下面的模糊拷贝。两条共用同一条渐变 mask：颜色只在新建时写，位置每拍重写 —— 高度每拍都在变。
+    /// 封面自己下沿的淡出：一条"白 → 白 → 透明"的渐变 mask（淡进下面的模糊拷贝，无硬边）。
     @discardableResult
     private static func applyArtworkFadeMask(to imageView: UIImageView) -> Bool {
         let mask: CAGradientLayer
@@ -1926,29 +1908,17 @@ enum NowPlayingIOS27 {
         } else {
             let fresh = CAGradientLayer()
             fresh.colors = [
-                UIColor.clear.cgColor,
                 UIColor.white.cgColor,
                 UIColor.white.cgColor,
                 UIColor.clear.cgColor,
             ]
+            fresh.locations = [0, NSNumber(value: Double(artworkFadeStart)), 1]
             fresh.startPoint = CGPoint(x: 0.5, y: 0)
             fresh.endPoint = CGPoint(x: 0.5, y: 1)
             artworkMask = fresh
             mask = fresh
         }
         var changed = false
-        let height = max(1, imageView.bounds.height)
-        let top = min(0.15, AMField.topFade / height)
-        let solidUntil = max(top, Self.artworkFadeStart)
-        let wanted: [Double] = [0, Double(top), Double(solidUntil), 1]
-        let current: [Double] = mask.locations?.map { $0.doubleValue } ?? []
-        if current != wanted {
-            CATransaction.begin()
-            CATransaction.setDisableActions(true)
-            mask.locations = wanted.map { NSNumber(value: $0) }
-            CATransaction.commit()
-            changed = true
-        }
         // mask 可能**已经被摘掉**（歌词模式的缩略图那一向 `imageView.layer.mask = nil`），
         // 而 `artworkMask` 还是旧的。只在"新建"那一支挂 mask 的话，收起歌词后永远不重新挂、
         // 封面下沿硬切。每次都比一下身份。

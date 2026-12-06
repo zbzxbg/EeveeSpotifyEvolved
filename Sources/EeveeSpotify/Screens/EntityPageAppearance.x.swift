@@ -1,6 +1,5 @@
 import Foundation
 import UIKit
-import CoreImage
 
 /// 专辑页 / 歌单页的 **AM 化**：① 取色底 field　② 封面下缘溶解。
 ///
@@ -152,16 +151,6 @@ enum EntityPageAppearance {
     private static var field: GradientView?
     /// 铺在最上面的那张**清晰满幅**封面（见 `ensureHero`）。
     private static var sharpHero: UIImageView?
-    /// 安全区上方那一条的填充：同一张封面的模糊放大版，**永远垫在 `sharpHero` 下面**。
-    ///
-    /// 清晰那张的顶边落在顶部安全区之下（状态栏 / 灵动岛不再盖住封面最上面那一成），
-    /// 上面那条不留成裸色，而是这张图自己的延续 —— 仍是出血页头，不是卡片。
-    private static var softHero: UIImageView?
-    /// `softHero` 手上那张模糊图对应哪张原图（同一张封面只糊一次）。
-    private static var softHeroSource: UIImage?
-    private static var softHeroBlurred: UIImage?
-    /// 糊封面用；建一次就够（每次新建 `CIContext` 要几十毫秒）。
-    private static let blurContext = CIContext(options: [.useSoftwareRenderer: false])
     /// 我们自己那张满幅照片**已经在画图**了吗。
     ///
     /// 页头那边据此决定要不要把 Spotify 自己那张满幅图让出来：那张图是 `_backgroundViewContainer`
@@ -1123,21 +1112,27 @@ enum EntityPageAppearance {
         let layout: UIView
         /// 高度按**宿主**算、且**不要求封面已经量好**（专辑页与艺人页：封面可能这一拍还没布局）。
         let fillsHost: Bool
+        /// 顶部留出状态栏那一条（= 把图**往下挪**，上面露出取色底）。**恒 false** ——
+        /// 缓冲没和封面接上、而且太大；AM 与歌单页都是铺到顶的。变量留着只作记录。
+        let wantsTopInset: Bool
 
         if let plane, plane.bounds.width > 1 {
             host = plane
             layout = headerLayout(of: cover) ?? cover.superview ?? page
             fillsHost = false
+            wantsTopInset = false
             concealWash(on: plane)
         } else if let albumHeader, albumHeader.bounds.height > 40 {
             host = albumHeader
             layout = albumHeader
             fillsHost = true
+            wantsTopInset = false
             concealAlbumWash(in: page)
         } else if let artistContainer, artistContainer.bounds.height > 40 {
             host = artistContainer
             layout = artistContainer
             fillsHost = true
+            wantsTopInset = false
         } else if let fullbleed = fullbleedContainer(for: cover, in: page) {
             // **第四个宿主：满幅家族**（官方编辑歌单 / This Is 那种）。
             //
@@ -1147,6 +1142,7 @@ enum EntityPageAppearance {
             host = fullbleed
             layout = headerLayout(of: cover) ?? fullbleed
             fillsHost = true
+            wantsTopInset = false
         } else {
             return
         }
@@ -1176,14 +1172,16 @@ enum EntityPageAppearance {
         if height != previous {
             objc_setAssociatedObject(host, &heroHeightKey, NSNumber(value: height), .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
         }
-        // **顶边 = 顶部安全区**（状态栏 / 灵动岛那一条），高度同减 ⇒ 下沿不动，标题与页头内容的位置
-        // 不用跟着改。图仍然铺满整页宽，上面那条由 `softHero`（同一张图的模糊放大版）补满，
-        // 所以它还是出血页头，不是卡片。
+        // 缓冲（只有专辑页要，见 `wantsTopInset`）：把图从状态栏下面开始画。
+        // 这条**恒 false**（图照旧铺到顶）。算式留着，将来真要翻回"把图往下挪"时不用重推。
+        let topInset = wantsTopInset ? page.safeAreaInsets.top : 0
+        // **顶边落在 y = 0，不做"整幅上移"**。
         //
-        // ⚠️ 别改成"整幅上移"（y 取负）：上移哪怕只有图高的 6%（414pt 宽时 ≈ 25pt），
-        // 也会把画面顶部那一截推出屏幕 —— 专辑封面左上角那行字、艺人的头顶都在那截里。
-        // 顶上那条只能靠"往下让 + 模糊延展"，不能靠把整幅图推出屏幕。
-        let topInset = topSafeInset(of: page)
+        // 上移哪怕只有图高的 6%（414pt 宽时 ≈ 25pt），也会把画面顶部那一截永远推出屏幕：
+        // 专辑封面左上角那一行字、艺人的头顶都在那截里，而状态栏 / 灵动岛本来就压着顶部
+        // ⇒ 两头一起把最上面的内容吃掉。AM 自己的出血封面顶边就落在 0：状态栏压在图上，
+        // 图本身不再上移。要让"主体落在上半部分"只能靠构图与裁切（`meltStartRatio` 那类），
+        // 不能靠把整幅图推出屏幕。
         let frame = CGRect(
             x: 0,
             y: topInset,
@@ -1201,12 +1199,7 @@ enum EntityPageAppearance {
             fresh.clipsToBounds = true
             fresh.isUserInteractionEnabled = false
             fresh.accessibilityIdentifier = "eevee-page-hero-sharp"
-            // 必须压在 `softHero` 上面：它是清晰的那张，模糊那张只是补顶上那条。
-            if let soft = softHero, soft.superview === host {
-                host.insertSubview(fresh, aboveSubview: soft)
-            } else {
-                host.insertSubview(fresh, at: 0)
-            }
+            host.insertSubview(fresh, at: 0)
             sharpHero = fresh
             view = fresh
             writeDebugLog(
@@ -1214,7 +1207,6 @@ enum EntityPageAppearance {
                     + " at \(frameText(frame))"
                     + " — the cover \(frameText(coverFrame)) measured in \(type(of: layout));"
                     + " the host carries it, so it moves with Spotify's own layout"
-                    + " (safe top \(Int(topInset))pt)"
             )
         }
 
@@ -1230,36 +1222,6 @@ enum EntityPageAppearance {
                 )
             }
         }
-
-        // 顶上那一条：同一张封面的模糊放大版，垫在清晰那张下面，只接住安全区那一条。
-        // 高度停在"安全区 + 两倍淡入长度"：再往下就被清晰图盖住，而清晰图**下缘是化开的** ——
-        // 让模糊层伸进那一段，化开处会糊出一层，不再是 `paintField` 的底色。
-        let soft: UIImageView
-        if let existing = softHero, existing.superview === host {
-            soft = existing
-        } else {
-            softHero?.removeFromSuperview()
-            let fresh = UIImageView()
-            fresh.contentMode = .scaleAspectFill
-            fresh.clipsToBounds = true
-            fresh.isUserInteractionEnabled = false
-            fresh.accessibilityIdentifier = "eevee-page-hero-blur"
-            if view.superview === host {
-                host.insertSubview(fresh, belowSubview: view)
-            } else {
-                host.insertSubview(fresh, at: 0)
-            }
-            softHero = fresh
-            soft = fresh
-        }
-        let softHeight = min(frame.maxY, topInset + AMField.topFade * 2)
-        let softFrame = CGRect(x: 0, y: 0, width: frame.width, height: max(1, softHeight))
-        if !soft.frame.equalTo(softFrame) { soft.frame = softFrame }
-        if softHeroSource !== source {
-            softHeroSource = source
-            softHeroBlurred = blurredCover(source)
-        }
-        if let blurred = softHeroBlurred, soft.image !== blurred { soft.image = blurred }
 
         // **起点绑图高（66%），终点绑名字上沿** —— 见 `meltStartRatio` 那段。
         // mask 作用在 `view` 自己的坐标里，而照片上移了 `rise` ⇒ 名字的本地 y 要把 `rise` 加回来
@@ -1627,33 +1589,6 @@ enum EntityPageAppearance {
     // 参数名一个 color 一个 colour 也算重复声明，编译器直接报 `invalid redeclaration`。
 
 
-    /// 顶部安全区（状态栏 / 灵动岛那一条）。页面还没挂进窗口的那几拍读出来是 0 ⇒ 退到窗口上取。
-    private static func topSafeInset(of page: UIView) -> CGFloat {
-        let inset = page.safeAreaInsets.top
-        if inset > 0 { return inset }
-        return page.window?.safeAreaInsets.top ?? 0
-    }
-
-    /// 把封面糊成很小的一张，给 `softHero` 用。
-    ///
-    /// 顶上天花板那一条只要"同一种颜色 / 亮度的延续"，任何可辨认的细节都会被读成"糊了"；
-    /// 所以先缩到 40pt 宽再 `CIGaussianBlur`，半径按缩过的小图给 —— 大图上直接糊会变成一块灰。
-    private static func blurredCover(_ source: UIImage) -> UIImage? {
-        guard let cgImage = source.cgImage else { return nil }
-        let input = CIImage(cgImage: cgImage)
-        let extent = input.extent
-        guard extent.width > 1, extent.height > 1 else { return nil }
-
-        let scale = min(1, 40 / extent.width)
-        let small = input.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
-        guard let filter = CIFilter(name: "CIGaussianBlur") else { return nil }
-        filter.setValue(small.clampedToExtent(), forKey: kCIInputImageKey)
-        filter.setValue(8, forKey: kCIInputRadiusKey)
-        guard let blurred = filter.outputImage?.cropped(to: small.extent) else { return nil }
-        guard let cg = blurContext.createCGImage(blurred, from: small.extent) else { return nil }
-        return UIImage(cgImage: cg)
-    }
-
     /// 向下**淡出**：`solidUntil` 之上完全不透明，`goneAt` 之下完全透明，中间走 `meltEasing` 的多档缓动。
     ///
     /// ⚠️ 这是**给图片本身加透明度蒙版**（`view.layer.mask`），不是在图上叠一层深色 ——
@@ -1662,13 +1597,10 @@ enum EntityPageAppearance {
         let height = max(1, view.bounds.height)
         let solid = max(0, min(1, solidUntil / height))
         let gone = max(solid, min(1, goneAt / height))
-        // 顶端这一条从透明渐入：图顶边落在安全区下方，只有一条淡入才能和上面的模糊延展接上；
-        // 直接切一刀在页头最上面就是一条横贯整屏的硬边。
-        let top = min(solid, min(0.25, AMField.topFade / height))
 
         let steps = meltEasing.count
         let mask: CAGradientLayer
-        if let existing = view.layer.mask as? CAGradientLayer, existing.colors?.count == steps + 2 {
+        if let existing = view.layer.mask as? CAGradientLayer, existing.colors?.count == steps {
             mask = existing
         } else {
             view.layer.mask = nil
@@ -1679,14 +1611,8 @@ enum EntityPageAppearance {
             mask = layer
         }
 
-        var locations: [NSNumber] = [
-            0,
-            NSNumber(value: Double(top)),
-        ]
-        var colours: [CGColor] = [
-            UIColor.clear.cgColor,
-            UIColor.white.cgColor,
-        ]
+        var locations: [NSNumber] = []
+        var colours: [CGColor] = []
         for (index, alpha) in meltEasing.enumerated() {
             let progress = CGFloat(index) / CGFloat(steps - 1)
             locations.append(NSNumber(value: Double(solid + (gone - solid) * progress)))
@@ -1793,11 +1719,6 @@ enum EntityPageAppearance {
         }
         sharpHero?.removeFromSuperview()
         sharpHero = nil
-        // 顶上那条模糊延展跟着一起撤：它是同一张封面的放大版，留着就是一张没有主的糊图。
-        softHero?.removeFromSuperview()
-        softHero = nil
-        softHeroSource = nil
-        softHeroBlurred = nil
         // 实体页那层动图跟着一起撤：它的 frame / mask 都是照这张照片算的。
         EntityMotionArtwork.detach()
     }
