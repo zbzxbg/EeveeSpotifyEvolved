@@ -47,15 +47,32 @@ def spotify_version(archive: zipfile.ZipFile) -> str | None:
     return info.get("CFBundleShortVersionString")
 
 
-def patch_ipa(source: Path, output: Path, profile: dict) -> dict:
+def patch_ipa(source: Path, output: Path, profile: dict, skip_when_mismatch: bool = False) -> dict:
     with zipfile.ZipFile(source) as archive:
         version = spotify_version(archive)
         expected = profile.get("spotify_version")
         if expected and version and version != expected:
-            raise P.ProfileError(
-                f"这份 IPA 是 Spotify {version}，而 profile 针对 {expected}；"
-                "观察点的地址与指令指纹只对得上后者"
-            )
+            if not skip_when_mismatch:
+                raise P.ProfileError(
+                    f"这份 IPA 是 Spotify {version}，而 profile 针对 {expected}；"
+                    "观察点的地址与指令指纹只对得上后者"
+                )
+            # 版本对不上、调用方又允许跳过：把原始 IPA 原样抄一份出去。
+            #
+            # 这不是"补一半"：观察点只是缓存导出的诊断入口，宿主里没有它们的 trampoline
+            # 时一份**完整**的 App 照样启动、卡拉OK的实时链路也照样工作 —— 那个符号是
+            # dylib 自己定义的，宿主不提供它。所以跳过是安全且可解释的。
+            archive.close()
+            shutil.copyfile(source, output)
+            return {
+                "input": str(source),
+                "output": str(output),
+                "spotify_version": version,
+                "profile_spotify_version": expected,
+                "patched_entry": None,
+                "boundaries": [],
+                "skipped": f"IPA is Spotify {version}, the profile targets {expected}",
+            }
         try:
             binary = archive.read(EXECUTABLE)
         except KeyError:
@@ -83,19 +100,29 @@ def main(argv: list[str]) -> int:
     parser.add_argument("-o", "--output", type=Path, required=True)
     parser.add_argument("--profile", type=Path, required=True)
     parser.add_argument("--report", type=Path, help="把结果写进这个 JSON 文件")
+    parser.add_argument(
+        "--skip-when-mismatch",
+        action="store_true",
+        help="IPA 版本与 profile 不一致时原样输出、只报一行说明（用于跟新版 Spotify 发版）",
+    )
     args = parser.parse_args(argv)
 
     profile = json.loads(args.profile.read_text(encoding="utf-8"))
     try:
-        report = patch_ipa(args.ipa, args.output, profile)
+        report = patch_ipa(args.ipa, args.output, profile, args.skip_when_mismatch)
     except P.ProfileError as error:
         print(f"拒绝打补丁：{error}", file=sys.stderr)
         return 1
 
-    for change in report["boundaries"]:
-        print(f"  {change['boundary']:18s} kind={change['kind']:2d} "
-              f"{change['entry']} → {change['cave']}")
-    print(f"\n{len(report['boundaries'])} 个观察点已装进 {args.output}")
+    if report.get("skipped"):
+        # 这一行要显眼：产出的包没有观察点，缓存导出探测在新版本上不会有命中。
+        print(f"跳过观察点：{report['skipped']} —— 输出的是未改字节的原始 IPA")
+        print(f"\n0 个观察点写入 {args.output}（{report['spotify_version']}）")
+    else:
+        for change in report["boundaries"]:
+            print(f"  {change['boundary']:18s} kind={change['kind']:2d} "
+                  f"{change['entry']} → {change['cave']}")
+        print(f"\n{len(report['boundaries'])} 个观察点已装进 {args.output}")
 
     if args.report:
         args.report.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")

@@ -660,6 +660,11 @@ jobs:
       - name: Karaoke — patch export
         run: python3 Tests/KaraokeTrampoline/test_patch_export.py
 
+      # 版本闸门：跟新版 Spotify 发版时 profile 只对得上 9.2.2，这一步必须能原样放行，
+      # 而不是让整条打包流程死在那里；同时钉住「不匹配就拒绝」的默认行为。
+      - name: Karaoke — patch ipa version gate
+        run: python3 Tests/KaraokeTrampoline/test_patch_ipa.py
+
       # 解密链路的两个纯 Python 对照测试。
       #
       # `OggValidate.c` 是这套代码里少数**无法在本地编译验证**的部分，而它一旦

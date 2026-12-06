@@ -300,6 +300,11 @@ jobs:
       # 脚本会先核对 UUID、dlsym stub 的字节与实际绑定、十个窗口、九个入口的
       # 原指令、以及每个 cave 是否为空 —— 任何一处不符就整体拒绝，产出的是一份
       # 没被改过的原样 IPA（不是半套补丁）。
+      #
+      # 只有 9.2.2 的 IPA 能装：观察点的地址与指令指纹是按那一份二进制定位的。
+      # `--skip-when-mismatch` 让其它版本的 IPA 原样通过（观察点不是 App 的必需品，
+      # 没有它们只意味着缓存导出探测拿不到数据），这样跟新版本 Spotify 发版时
+      # 不必先重新定位观察点。
       - name: Install the observation points into the host binary
         run: |
           set -euo pipefail
@@ -321,7 +326,8 @@ jobs:
           python3 Tools/karaoke/patch_ipa.py \
               "${{ github.workspace }}/spotify.ipa" -o "$PATCHED" \
               --profile "$PROFILE" \
-              --report "$RUNNER_TEMP/patch-report.json"
+              --report "$RUNNER_TEMP/patch-report.json" \
+              --skip-when-mismatch
 
           # 后续步骤都读这个变量：换歌后不会再碰原包。
           echo "SPOTIFY_IPA=$PATCHED" >> "$GITHUB_ENV"
