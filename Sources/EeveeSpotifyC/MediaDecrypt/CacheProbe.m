@@ -299,6 +299,7 @@ static BOOL assembleChunks(NSData *identifier, NSDictionary *candidate,
     size_t count = 0;
     NSDictionary *headInfo = nil;
     NSDictionary *decodedInfo = nil;
+    NSDictionary *envelopeInfo = nil;
     BOOL plaintextContainer = NO;
     const char *lastStatus = NULL;
     NSUInteger winningKey = 0;
@@ -402,6 +403,15 @@ static BOOL assembleChunks(NSData *identifier, NSDictionary *candidate,
                         const char *next = details.status ? details.status : "unknown";
                         if (containerStatusRank(next) >= containerStatusRank(lastStatus)) lastStatus = next;
                         if (envelopeFailure) *envelopeFailure = lastStatus;
+                        // 提取器自己看到的数字：它读到的文件有多大、块表几项、头是不是解密的。
+                        // 状态名字之间的差别（头没验证 / 头对但大小不合）全靠这几个数分开。
+                        if (!envelopeInfo) {
+                            envelopeInfo = @{@"status": @(next),
+                                             @"physical_bytes": @(details.physical_bytes),
+                                             @"payload_bytes": @(details.payload_bytes),
+                                             @"blocks": @(details.blocks),
+                                             @"encrypted": @(details.encrypted)};
+                        }
                         fclose(scratch);
                         continue;
                     }
@@ -508,6 +518,7 @@ static BOOL assembleChunks(NSData *identifier, NSDictionary *candidate,
                                          @"pieces": @(count),
                                          @"status": status} mutableCopy];
         if (firstChunk) report[@"first_chunk"] = firstChunk;
+        if (envelopeInfo) report[@"envelope"] = envelopeInfo;
         *containerReport = report;
     }
 

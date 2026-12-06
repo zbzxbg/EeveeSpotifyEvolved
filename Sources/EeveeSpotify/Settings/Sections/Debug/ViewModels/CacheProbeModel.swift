@@ -156,6 +156,14 @@ final class CacheProbeModel: ObservableObject {
             if let status = container["status"] as? String {
                 lines.append("　└ 容器状态：\(status)")
             }
+            if let envelope = container["envelope"] as? [String: Any] {
+                let physical = envelope["physical_bytes"].map { "\($0)" } ?? "?"
+                let blocks = envelope["blocks"].map { "\($0)" } ?? "?"
+                let encrypted = (envelope["encrypted"] as? NSNumber)?.boolValue == true
+                let status = envelope["status"] as? String ?? "?"
+                lines.append("　└ 提取器：读到 \(physical)B · 块 \(blocks) · 头解密 \(encrypted ? "是" : "否")"
+                             + " · \(status)")
+            }
         }
 
         if let map = details["cache_map"] as? [String: Any] {
