@@ -24,8 +24,11 @@ Spotify, arranged like Apple Music.
   <sub>Animated lock screen · Apple Music–style player · word-by-word lyrics with romanization and translation</sub>
 </p>
 <p align="center">
-  <img src="docs/screenshots/album.webp" width="24%" alt="Apple Music–style album page with a blurred backdrop">
-  <img src="docs/screenshots/artist.webp" width="24%" alt="Apple Music–style artist page">
+  <img src="docs/screenshots/album.webp" width="24%" alt="Apple Music–style album page, the cover bleeding into a blurred backdrop">
+  <img src="docs/screenshots/artist.webp" width="24%" alt="Apple Music–style artist page, with Apple Music's artist wordmark in place of the name">
+</p>
+<p align="center">
+  <sub>Album page with the cover bleeding into the backdrop · artist page, with the artist's wordmark in place of the name</sub>
 </p>
 
 A derivative work based on [EeveeSpotifyReincarnated](https://github.com/SideloadLabs/EeveeSpotifyReincarnated) and [EeveeSpotify-ng](https://github.com/zbzxbg/EeveeSpotify-ng).
@@ -41,7 +44,7 @@ A derivative work based on [EeveeSpotifyReincarnated](https://github.com/Sideloa
 
 ### Look and feel
 
-- Apple Music–style album, playlist and artist pages.
+- Apple Music–style album, playlist and artist pages. The artist page swaps the plain name for Apple Music's designed wordmark when the catalogue carries one, and keeps the name for every other artist; Settings → Interface → Pages & library → Artist page (Artist logo).
 - A single cover for playlists instead of the four-up mosaic.
 - Liquid-glass tab bar and mini player.
 - **Animated lock screen** (iOS 26+) — a short looping video in place of the still cover: Spotify's Canvas when the track has one, Apple Music's editorial video otherwise. A third source, rendering a loop from the cover itself, is a separate switch and off by default. Settings → Interface → Lock screen artwork.
