@@ -396,7 +396,12 @@ enum TabBarSystemGlass {
     /// 所以它只能留在 `forwardTap` 的兜底里，不能当接管触摸的判据。
     private static func probeForwardRoute(in bar: UIView) -> ForwardRoute? {
         let stack = TabBarGlassPlate.findTabsStack(in: bar)
-        let itemCount = stack.map { TabBarGlassPlate.visibleItems(in: $0).count } ?? 0
+        let items = stack.map { TabBarGlassPlate.visibleItems(in: $0) } ?? []
+        // ⚠️ 对齐颗数时**只数没被藏掉的**：被 mute 的「创建」`isHidden == false`、只是 `alpha = 0`，
+        // 仍然占 `visibleItems` 一位 —— 拿它去和容器的 VC 数对齐会永远差一个（4 对 3），
+        // 于是第 ② 条（最稳的那条）被整条判掉，系统玻璃永远不接管触摸，
+        // 表现出来就是"标签栏画得对、点得动，但按住横向拖不换页"。
+        let activeCount = items.filter { !TabBarGlassPlate.isMutedTabItem($0) }.count
         if let container = container(of: bar), let tabs = container as? UITabBarController,
            let controllers = tabs.viewControllers, controllers.count >= 2 {
             return .container(controllers: controllers.count)
@@ -405,13 +410,12 @@ enum TabBarSystemGlass {
         // 所以排在 `-handleTap` 前面。
         // ⚠️ 个数必须与"看得见的标签数"一致才敢按下标取（否则可能是别的 VC 数组）。
         if let container = container(of: bar), let controllers = containerControllers(of: container),
-           itemCount == 0 || controllers.count == itemCount {
+           activeCount == 0 || controllers.count == activeCount {
             return .containerControllers(count: controllers.count)
         }
-        guard let stack else { return nil }
+        guard stack != nil else { return nil }
         // ⚠️ 只探**转得出去的**那几颗：被我们藏掉的「创建」即使读得出转发路也不算数
         // （它在系统栏那边是 `isEnabled = false`，永远选不到 ⇒ 拿它当判据等于白丢一下）。
-        let items = TabBarGlassPlate.visibleItems(in: stack)
         for (index, item) in items.enumerated() where !TabBarGlassPlate.isMutedTabItem(item) {
             if let holder = handleTapHolder(in: item) {
                 return .handleTap(index: index, holder: holder.via)
@@ -944,6 +948,15 @@ enum TabBarSystemGlass {
         // `nil`-target 的动作就是走这条链的，所以实现者最可能在这儿。
         for view in subtree(of: item, maxDepth: 6) {
             for recognizer in view.gestureRecognizers ?? [] where recognizer is UITapGestureRecognizer {
+                // ①′ 识别器**自己的** `_target`：Element 把 `-handleTap` 绑成 target-action，
+                // 而那个 target 不一定在视图响应链上 —— 只靠往上的链会整条测不到它。
+                // 这里只**读** target、随后只调它的 `-handleTap`；不回放识别器的 target/action
+                // （回放会跑进真手指到不了的状态）。
+                for pair in pairs(of: recognizer) {
+                    if let object = target(of: pair) as? NSObject, object.responds(to: selector) {
+                        return (object, "the tap recogniser's own target")
+                    }
+                }
                 var responder: UIResponder? = view
                 var hops = 0
                 while let current = responder, hops < 12 {
