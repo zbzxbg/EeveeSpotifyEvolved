@@ -38,11 +38,24 @@ enum TabBarMinimize {
 
     /// A new page or tab was selected: show the full bar again.
     static func reset(reason: String) {
+        ScrollEdgeMeter.releaseHold()
+        update(false, reason: reason)
+    }
+
+    /// The collapsed pill was tapped: show the full bar again, whatever the scroll position says.
+    ///
+    /// The page is still scrolled down, so the plain "below the band ⇒ collapsed" rule would put
+    /// the bar straight back and the tap would look ignored. `ScrollEdgeMeter.holdExpanded` keeps
+    /// it open until the page scrolls on — resting a finger or scrolling up keeps the full bar,
+    /// scrolling further down folds it away again.
+    static func expand(reason: String) {
+        ScrollEdgeMeter.holdExpanded()
         update(false, reason: reason)
     }
 
     private static func reconcile(reason: String) {
         guard isEnabled else {
+            ScrollEdgeMeter.releaseHold()
             if minimized { update(false, reason: "switch off") }
             return
         }

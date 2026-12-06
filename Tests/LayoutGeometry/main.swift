@@ -94,6 +94,42 @@ require(near(LayoutGeometry.tabBarRoom(containerHeight: 96.4, stockRowHeight: 49
 require(near(LayoutGeometry.tabBarRoom(containerHeight: 96, stockRowHeight: 49, bottomInset: 34, compact: false), 0), "regular width should not make room")
 require(near(LayoutGeometry.tabBarRoom(containerHeight: 20, stockRowHeight: 49, bottomInset: 34, compact: true), 0), "room should not go negative")
 
+// ── 标签栏收起：一颗圆钮（不是"把整条压矮"）
+//
+// 真机那条栏是 414×83，展开态胶囊 27…387 × 60。收起之后：
+//   · 宽高同值（圆），边长不超过栏高；
+//   · 左沿贴住展开态胶囊的左沿（那一沿就是第 1 格，用户刚才按的位置）；
+//   · 纵向与展开态同一条中线；
+//   · 整颗留在栏里 —— 越界只会让命中区域跑到栏外。
+let stockBar = CGRect(x: 0, y: 0, width: 414, height: 83)
+let expandedPill = CGRect(x: 27, y: 0, width: 360, height: 60)
+let collapsed = LayoutGeometry.collapsedPillRect(expanded: expandedPill, in: stockBar, side: 44)
+require(near(collapsed.width, collapsed.height), "the collapsed pill is not round")
+require(near(collapsed.width, 44), "the collapsed pill is not the configured side")
+require(near(collapsed.minX, expandedPill.minX), "the collapsed pill does not sit on the row's first slot")
+require(near(collapsed.midY, expandedPill.midY), "the collapsed pill is not on the row's centre line")
+require(collapsed.minY >= stockBar.minY - tolerance, "the collapsed pill starts above the bar")
+require(collapsed.maxY <= stockBar.maxY + tolerance, "the collapsed pill runs past the bar")
+
+// 屏宽再窄、栏再矮也不越界；边长夹在栏高里。
+for width in [320, 375, 393, 414, 430] {
+    for barHeight in [49, 60, 83] {
+        let bar = CGRect(x: 0, y: 0, width: CGFloat(width), height: CGFloat(barHeight))
+        let pill = LayoutGeometry.collapsedPillRect(
+            expanded: CGRect(x: 24, y: 0, width: CGFloat(width) - 48, height: 60),
+            in: bar,
+            side: 44
+        )
+        require(pill.minX >= bar.minX - tolerance, "\(width)x\(barHeight): pill before the bar")
+        require(pill.maxX <= bar.maxX + tolerance, "\(width)x\(barHeight): pill past the bar")
+        require(pill.minY >= bar.minY - tolerance, "\(width)x\(barHeight): pill above the bar")
+        require(pill.maxY <= bar.maxY + tolerance, "\(width)x\(barHeight): pill below the bar")
+        require(near(pill.width, pill.height), "\(width)x\(barHeight): pill is not round")
+        require(pill.width <= min(44, CGFloat(barHeight)) + tolerance, "\(width)x\(barHeight): pill grew")
+    }
+}
+print("OK: the collapsed tab bar is one round pill on the row's first slot")
+
 // ── 底排三颗在横屏左栏里（位置相对左栏，再整体挪过去）
 for size in sizes {
     let columnX: CGFloat = 28

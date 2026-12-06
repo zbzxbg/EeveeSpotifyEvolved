@@ -37,6 +37,14 @@ enum ScrollEdgeMeter {
     /// Only this file writes it; `TabBarMinimize` reads it.
     static var isAtTop = true
 
+    /// Where the page stood when the collapsed bar was tapped open (nil = not re-armed).
+    ///
+    /// Tapping the pill expands the bar while the page is still scrolled down, so the plain
+    /// "below the band ⇒ collapsed" rule would put it straight back. This makes the next
+    /// collapse need another `leaveTop` points of scrolling: the bar stays open while the finger
+    /// rests or scrolls up, and folds away again as soon as the page moves on down.
+    private static var rearmDistance: CGFloat?
+
     static func start() {
         guard !started else { return }
         started = true
@@ -94,10 +102,29 @@ enum ScrollEdgeMeter {
 
     private static func note(_ scrollView: UIScrollView) {
         let distance = scrollView.contentOffset.y + scrollView.adjustedContentInset.top
-        let next = isAtTop ? distance <= leaveTop : distance <= reachTop
+        let leave = rearmDistance.map { armed in armed + leaveTop } ?? leaveTop
+        let next = isAtTop ? distance <= leave : distance <= reachTop
         guard next != isAtTop else { return }
         isAtTop = next
+        rearmDistance = nil
         NotificationCenter.default.post(name: didChange, object: nil)
+    }
+
+    /// The collapsed bar was tapped open: hold it open until the page scrolls `leaveTop` more.
+    ///
+    /// This also flips `isAtTop` back to true — that is what makes the meter **post nothing**
+    /// until the page really moves on, and it is the same answer the collapsed bar is derived
+    /// from, so the two cannot disagree.
+    static func holdExpanded() {
+        rearmDistance = observed.map { scroll in
+            scroll.contentOffset.y + scroll.adjustedContentInset.top
+        }
+        isAtTop = true
+    }
+
+    /// Forget the hold (page switch, switch off): the band applies again from the next event.
+    static func releaseHold() {
+        rearmDistance = nil
     }
 
     private static func keyWindow() -> UIWindow? {

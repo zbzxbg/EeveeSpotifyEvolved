@@ -96,18 +96,30 @@ enum TabBarGlassPlate {
             max(16, bar.bounds.width - sideInset * 2),
             max(16, band.width + horizontalPadding * 2)
         )
-        capsuleWidth = width
-        capsuleWidthRatio = bar.bounds.width > 1 ? width / bar.bounds.width : 0
+        // 收起态**不写**这两个量：它们报给迷你播放条（两条等宽），而收起只发生在标签栏这一层，
+        // 迷你条那边照旧是展开时的那条宽胶囊 —— 不然滚一下就把下面的播放条也带窄了。
+        if !compact {
+            capsuleWidth = width
+            capsuleWidthRatio = bar.bounds.width > 1 ? width / bar.bounds.width : 0
+        }
 
-        // The minimized state keeps the width (the tabs stay where they are, so a tap still lands
-        // on the same slot) and only lowers the capsule: a shorter pill reads as "out of the way"
-        // without moving any hit target. The expanded height stays the one the mini bar shares.
-        let height: CGFloat = compact
-            ? min(AMControl.side, bar.bounds.height)
-            : min(bar.bounds.height + maxOverhang, max(16, GlassCapsule.height))
+        let height = min(bar.bounds.height + maxOverhang, max(16, GlassCapsule.height))
         let centeredY = band.midY - height / 2
         let y = min(max(-maxOverhang, centeredY), max(0, bar.bounds.height - height))
-        return CGRect(x: band.midX - width / 2, y: y, width: width, height: height)
+        let expanded = CGRect(x: band.midX - width / 2, y: y, width: width, height: height)
+        guard compact else { return expanded }
+
+        // 收起态 = **贴左边的一颗圆钮**，不是"把整条压矮"（几何在 `LayoutGeometry`，可单测）。
+        //
+        // 为什么这样就能让 UIKit 画出圆钮：这条玻璃的宽度**等于它那几颗 item 的宽度之和**
+        // （真机日志：三颗 × 120 = 360；四颗 × 90 = 360）——"21/21 内边距"只是宿主比 item 宽
+        // 出来之后的居中差，不是 UIKit 的内置留白。所以宿主框给成一颗圆钮那么大、系统栏上
+        // 只留一颗那么宽的 item，它画出来就是圆的。
+        return LayoutGeometry.collapsedPillRect(
+            expanded: expanded,
+            in: bar.bounds,
+            side: AMGlass.collapsedPillSide
+        )
     }
 
     /// 给**系统玻璃**那条路用：跑一遍同一套量算，返回"我们要对齐到的那个矩形"（**不画任何东西**）。

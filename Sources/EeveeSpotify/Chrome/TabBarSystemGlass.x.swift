@@ -34,8 +34,9 @@ enum TabBarSystemGlass {
     static var isEnabled: Bool { GlassLayout.tabBarSystemGlassEnabled }
 
     /// The bar is in its minimized state (driven by `TabBarMinimize` from the page's scroll
-    /// position). Only the capsule height changes; the width and the tap targets stay put.
-    /// Written only through `setMinimized`; read by `syncItems` and `place`.
+    /// position). The system bar then carries **one** item — the selected one — so UIKit draws a
+    /// single round pill instead of the full row; `place` puts that pill where the row's first
+    /// slot was. Written only through `setMinimized`; read by `syncItems` and `place`.
     static var minimized = false
 
     /// Called by `TabBarMinimize` when the page leaves / returns to the top.
@@ -67,6 +68,8 @@ enum TabBarSystemGlass {
     private static var measuredGlassWidth: CGFloat = 0
     /// 上一次 `place` 时那条栏的尺寸：变了就把量到的内边距一并作废。
     private static var lastGlassSize: CGSize = .zero
+    /// 上一次 `place` 时是不是收起态：形状一变，量到的内边距同样作废（见 `place`）。
+    private static var lastPlacedShape = false
 
     /// UIKit 自己留的那圈内边距（**玻璃 = 宿主 − 它**）：**量一次就冻结**，见 `place`。
     private static var glassInsets: UIEdgeInsets?
@@ -101,6 +104,20 @@ enum TabBarSystemGlass {
     private static var lastGeometryLine = ""
     /// 转发成功的次数：**只报前几次**（证明这条路通就够了，别把日志刷满）。
     private static var forwardedTaps = 0
+
+    /// 收起态那颗圆钮被点开之后，**紧接着的那一次"选中"**是不是同一次触摸的另一条路。
+    ///
+    /// 收起那一下会**同时**落到我们装的手势与系统栏的 delegate 上，谁先到不一定。
+    /// 危险的是后者：手势先展开、item 从一颗变回三颗之后，delegate 带来的
+    /// `tag` 已经是**手指下新的那一格**（圆钮摆在左沿 ⇒ 多半是第 0 格），
+    /// 转发出去就是一次用户没要的换页。所以这里按**时间**吞掉下一次选中，不看 tag。
+    ///
+    /// 代价只是"刚点开圆钮的 0.4 秒内再点一次标签会被忽略"，比误换页轻得多。
+    private static var swallowNextSelection = false
+    private static var swallowExpiresAt: TimeInterval = 0
+
+    /// 收起态判"点在圆钮上"时四周放宽多少（手指没那么准）。
+    private static let tapSlop: CGFloat = AMGlass.pillTapSlop
 
     // MARK: - 对外入口
     //
@@ -140,7 +157,13 @@ enum TabBarSystemGlass {
         let mirrored = syncItems(on: systemBar, from: items)
 
         // ① 藏内容（**不是整颗 item**）：只藏那些已经镜像过去的图标，以及文字。
-        hideStockContent(items: items, mirroredIcons: mirrored.icons)
+        // 收起态是例外：系统栏只画一颗，其余几颗**没有被镜像**，但它们仍然站在 Spotify
+        // 那条栏上 ⇒ 不藏的话三颗图标会从玻璃旁边露出来。所以收起时整行都按掉。
+        hideStockContent(items: items, mirroredIcons: mirrored.icons, hideAllIcons: minimized)
+
+        // 收起态那一行**看不见了，就不许再被点到**：玻璃只剩一颗圆钮，
+        // 手指落在旁边原本那几格上会"看不见地换页"。
+        applyMinimizedInteraction(items: items)
 
         // ③ 选中态：气泡跟着 Spotify 走。
         syncSelection(on: systemBar, items: items)
@@ -202,9 +225,15 @@ enum TabBarSystemGlass {
                 objc_setAssociatedObject(target, &stockTapKey, nil, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
             }
             restoreRoom(in: target)
+            // 收起态关掉的那几格交互要还原（否则关开关之后那条栏点不动）。
+            if minimized, let stack = TabBarGlassPlate.findTabsStack(in: target) {
+                minimized = false
+                applyMinimizedInteraction(items: TabBarGlassPlate.visibleItems(in: stack))
+            }
         }
         restoreStockContent()
         minimized = false
+        lastPlacedShape = false
         measuredGlassHeight = 0
         measuredGlassWidth = 0
         lastGlassSize = .zero
@@ -232,20 +261,37 @@ enum TabBarSystemGlass {
     // ⚠️ 图标视图**不只是** `UIImageView`：这一版的图标是 `SPTEncoreIconView`，
     // 只藏 `glyphViews` 会一颗都藏不住，镜像出来的图标和原图标**叠在一起**。
     // ⇒ **镜像到了什么就藏什么**：`findIconView`（我们取快照的那颗）与 `glyphViews` 一起藏。
-    private static func hideStockContent(items: [UIView], mirroredIcons: [Bool]) {
+    //
+    /// - Parameter hideAllIcons: 收起态传 true —— 系统栏只画一颗，其余几颗没被镜像，
+    ///   但它们还站在 Spotify 那条栏上，不藏就会从圆钮旁边露出来。
+    private static func hideStockContent(
+        items: [UIView],
+        mirroredIcons: [Bool],
+        hideAllIcons: Bool = false
+    ) {
         for (index, item) in items.enumerated() {
-            if index < mirroredIcons.count, mirroredIcons[index] {
-                var glyphs: [UIView] = glyphViews(in: item)
-                if let iconView = findIconView(in: item) { glyphs.append(iconView) }
-                // 「创建」是白圆 + 加号，全部拿层画出来，没有 `IconView` 可认；
-                // 系统栏已经画了一颗加号 ⇒ 把这圈白底一起按掉，否则它会从玻璃后面露出来。
-                if TabBarGlassPlate.isCreateTab(item), let background = createTabBackground(in: item) {
-                    glyphs.append(background)
-                }
+            let shouldHideIcon = hideAllIcons || (index < mirroredIcons.count && mirroredIcons[index])
+            var glyphs: [UIView] = glyphViews(in: item)
+            if let iconView = findIconView(in: item) { glyphs.append(iconView) }
+            // 「创建」是白圆 + 加号，全部拿层画出来，没有 `IconView` 可认；
+            // 系统栏已经画了一颗加号 ⇒ 把这圈白底一起按掉，否则它会从玻璃后面露出来。
+            if TabBarGlassPlate.isCreateTab(item), let background = createTabBackground(in: item) {
+                glyphs.append(background)
+            }
+            if shouldHideIcon {
                 for glyph in glyphs { hide(glyph) }
+            } else {
+                for glyph in glyphs { restoreHiddenContent(glyph) }
             }
             for label in labelViews(in: item) { hide(label) }
         }
+    }
+
+    private static func restoreHiddenContent(_ view: UIView) {
+        let identifier = ObjectIdentifier(view)
+        guard let original = hiddenContentAlphas.removeValue(forKey: identifier) else { return }
+        view.alpha = original
+        hiddenContent.remove(view)
     }
 
     /// 「创建」那颗的白圆底（拿层画的，`findIconView` 认不到）。
@@ -267,6 +313,39 @@ enum TabBarSystemGlass {
             hiddenContent.add(view)
         }
         view.alpha = 0
+    }
+
+    /// 收起态下，Spotify 那条栏上**那几格全都不许再被点到**。
+    ///
+    /// 为什么必须显式关：我们只把图标和文字按成透明，item 视图本身还在、还能收触摸
+    /// （`hideStockContent` 的纪律）。收起之后屏幕上只剩左边一颗圆钮，而 Spotify 那条栏
+    /// 的**版式没变**——手指落在圆钮上，命中的却是原来第一格（主页）。
+    /// 两条触摸路都会因此出错：
+    /// · 触摸归系统玻璃时，那一格是"当前那一颗"，转发出去等于原地重进；
+    /// · 触摸交还给 Spotify 时，圆钮在左边、第一格在左边 ⇒ **点一下就把页面切走了**。
+    ///
+    /// 全关掉之后：触摸归系统玻璃那条路照旧（`forwardSelection` 看到 `minimized` 就展开），
+    /// 触摸交还那条路落到**栏本身**上 —— 装在那里的 `stockTapped` 一样会展开。
+    ///
+    /// 记**每个视图自己的原值**，展开时逐个写回。「创建」那一颗由 `applyCreateTabVisibility`
+    /// 自己管，这里跳过，免得两边互相还原。
+    private static var minimizedInteractionOriginals: [ObjectIdentifier: Bool] = [:]
+
+    private static func applyMinimizedInteraction(items: [UIView]) {
+        if minimized {
+            for item in items where !TabBarGlassPlate.isMutedTabItem(item) {
+                guard item.isUserInteractionEnabled else { continue }
+                minimizedInteractionOriginals[ObjectIdentifier(item)] = true
+                item.isUserInteractionEnabled = false
+            }
+            return
+        }
+        guard !minimizedInteractionOriginals.isEmpty else { return }
+        for item in items {
+            guard minimizedInteractionOriginals.removeValue(forKey: ObjectIdentifier(item)) != nil else { continue }
+            item.isUserInteractionEnabled = true
+        }
+        minimizedInteractionOriginals.removeAll()
     }
 
     /// 还原成**每一个自己的**原 alpha（没记过的不碰）。
@@ -484,18 +563,30 @@ enum TabBarSystemGlass {
         // 每颗宽 = 目标胶囊宽 / 颗数
         // ⇒ 三颗时正好把 360 三等分（item 中心 60 / 180 / 300），
         // 而且 platter 的宽度回到 360（与"创建还在"时一致）。
+        //
+        // 收起态是**另一回事**：系统栏只有一颗 item，它的宽度直接就是那颗圆钮的边长
+        // （`AMGlass.collapsedPillSide`），玻璃于是被撑成一颗圆钮。
         // ⚠️ 幂等：只在真的变了才写（写 `itemWidth` 会触发一次布局 ⇒ 否则每拍互相打）。
-        if let count = systemBar.items?.count, count > 1, target.width > 1 {
-            let wanted = (target.width / CGFloat(count)).rounded()
+        let itemCount = systemBar.items?.count ?? 0
+        if itemCount >= 1 {
+            let wanted = minimized
+                ? AMGlass.collapsedPillSide
+                : (target.width / CGFloat(itemCount)).rounded()
             if abs(systemBar.itemWidth - wanted) > 0.5 {
                 systemBar.itemWidth = wanted
                 writeDebugLog(
                     "[\(logTag)] item width pinned to \(Int(wanted))pt"
-                        + " (\(Int(target.width))pt capsule / \(count) item(s))"
+                        + " (\(itemCount) item(s) over a \(Int(target.width))pt capsule)"
                         + " — UIKit sizes the glass after the items, so this is what makes"
-                        + " the remaining tabs split it evenly"
+                        + " the tabs split it evenly"
                 )
             }
+        }
+        // 收起态那颗圆钮的"贴左"不是靠 item 定位做的（`UITabBar.ItemPositioning` 只有
+        // `.automatic / .fill / .centered`，没有 `.left`）：宿主框本身就只有一颗圆钮那么大、
+        // 又被摆在展开态胶囊的左沿上，里面再居中一颗就是它该在的位置。
+        if systemBar.itemPositioning != .centered {
+            systemBar.itemPositioning = .centered
         }
 
         // 量内边距时**必须按"看得见的颗数"分家**：
@@ -504,15 +595,28 @@ enum TabBarSystemGlass {
         // 冻结本身没错（防漂），错的是"换形状了还沿用旧常量" ⇒ 这里按颗数重量一次。
         // ② 宿主**不许越出栏**：曾量到 `-29,-3,472,81`（栏只有 414），越界那 29pt 两边
         // 没有任何用途，只会让命中区域跑到栏外。
-        let visibleCount = TabBarGlassPlate.findTabsStack(in: bar)
-            .map { TabBarGlassPlate.visibleItems(in: $0).count } ?? 0
-        if measuredInsetsBar !== bar || glassInsetsCount != visibleCount {
+        //
+        // ⚠️ 展开 ↔ 收起是**换了一种形状**（一整条 ↔ 一颗圆钮），内边距常量完全不同。
+        // 而且**切换的那一拍量不了**：`drawnGlassFrame` 量的是 UIKit 按**旧宿主框**画出来的
+        // 那块玻璃，拿它去推新形状的内边距只会把宿主撑成旧形状。所以这一拍先按目标框
+        // 直接摆（内边距按 0），排一次下一拍再量真值 —— 多一跳，但不会摆错。
+        let shapeChanged = lastPlacedShape != minimized
+        lastPlacedShape = minimized
+        let visibleCount = systemBar.items?.count ?? 0
+        if shapeChanged || measuredInsetsBar !== bar || glassInsetsCount != visibleCount {
             measuredInsetsBar = bar
             glassInsets = nil
             glassInsetsCount = visibleCount
         }
-        let drawn = drawnGlassFrame(in: systemBar, in: bar)
-        if glassInsets == nil, let drawn {
+        let drawn = shapeChanged ? nil : drawnGlassFrame(in: systemBar, in: bar)
+        // 只认**已经长成目标形状**的那块玻璃：切换收起/展开的那几拍里 UIKit 还在画旧形状，
+        // 拿它推出来的内边距会把宿主撑成旧尺寸（一整条 360 的内边距套到一颗 44 的圆钮上）。
+        // 宽度落在 [目标×半, 目标÷容差] 之外就说明它还不是目标形状 —— 这一拍不量，下一拍再来。
+        let looksLikeTarget = drawn.map { candidate in
+            candidate.width >= target.width * AMGlass.platterMinMatch
+                && candidate.width <= target.width / AMGlass.platterMatchTolerance
+        } ?? false
+        if glassInsets == nil, let drawn, looksLikeTarget {
             let insets = UIEdgeInsets(
                 top: drawn.minY - host.frame.minY,
                 left: drawn.minX - host.frame.minX,
@@ -539,6 +643,10 @@ enum TabBarSystemGlass {
         let frame = clamped.isNull ? bar.bounds : clamped
         if !host.frame.equalTo(frame) { host.frame = frame }
         if !systemBar.frame.equalTo(host.bounds) { systemBar.frame = host.bounds }
+        // 换了形状、这一拍又没量到内边距 ⇒ 排一次下一拍，让它量新形状的真值。
+        if shapeChanged {
+            DispatchQueue.main.async { reapply() }
+        }
 
         // ⛔ **迷你播放条与标签栏玻璃解绑**：这里**不按"UIKit 真画的那块"刷新**
         // `capsuleWidth` / `capsuleWidthRatio`。那两个量保持**几何算出来的**那一份
@@ -567,13 +675,18 @@ enum TabBarSystemGlass {
     //
     // ⚠️ 不能按"面积最大"挑：同一族里还有 `_UITabBarItemPlatterView`（**选中那颗的气泡**）
     // 与 `_UILiquidLensView`（选中透镜）—— 它们的尺寸**随选中态变**，按面积挑会在点标签时
-    // 挑到它们 ⇒ 宿主跟着变 ⇒ 玻璃忽大忽小。另外要求宽度至少是栏宽的四成。
+    // 挑到它们 ⇒ 宿主跟着变 ⇒ 玻璃忽大忽小。
+    //
+    // 宽度下限按**形状**分家：展开态那条玻璃至少占栏宽的四成；收起态它本来就只有一颗圆钮那么宽
+    // （44pt），拿"四成栏宽"去卡会把唯一那块 platter 也筛掉 ⇒ 内边距永远量不到。
     private static func drawnGlassFrame(in systemBar: UITabBar, in bar: UIView) -> CGRect? {
-        let widest = max(bar.bounds.width, 1)
+        let minimumWidth = minimized
+            ? AMGlass.collapsedPillSide * AMGlass.collapsedPlatterWidthFloor
+            : max(bar.bounds.width, 1) * AMGlass.platterWidthFloor
         return platterViews(in: systemBar)
             .filter { shortName(NSStringFromClass(type(of: $0.1))).contains("UITabBarPlatterView") }
             .map { $0.1.convert($0.1.bounds, to: bar) }
-            .filter { $0.width > widest * 0.4 && $0.height > 1 }
+            .filter { $0.width > minimumWidth && $0.height > 1 }
             .max { $0.width * $0.height < $1.width * $1.height }
     }
 
@@ -585,6 +698,10 @@ enum TabBarSystemGlass {
     /// · `tag` = 索引：转发要用它（`didSelectItem` 只给 item，不给序号）。
     private static func syncItems(on systemBar: UITabBar, from items: [UIView]) -> Mirror {
         let hidesLabels = UserDefaults.tabBarHideLabels || minimized
+
+        // 收起态只放**当前那一颗**：UIKit 按 item 宽度撑玻璃，一颗 item ⇒ 一颗圆钮。
+        // 下标仍然是"占位列表"里的下标（`tag`），转发与选中态两边照旧对得上。
+        let selected = selectedIndex(items: items)?.index ?? max(0, lastSelectionIndex)
 
         var wanted: [UITabBarItem] = []
         var icons: [Bool] = []
@@ -608,6 +725,7 @@ enum TabBarSystemGlass {
             icons.append(image != nil)
             titles.append(title)
             guard !muted else { continue }
+            if minimized, index != selected { continue }
             wanted.append(UITabBarItem(title: title, image: image, tag: index))
         }
 
@@ -619,7 +737,12 @@ enum TabBarSystemGlass {
         guard !sameShape else { return mirror }
 
         systemBar.items = wanted
-        lastSelectionIndex = -1
+        // 换了 item 列表之后 UIKit 会把选中态清掉 ⇒ 当场按"当前那一颗"补回来，
+        // 并且**记成已经对上**：`syncSelection` 就不会把这次重建当成"用户换了标签"。
+        // 它会顺带调 `TabBarMinimize.reset`，而 reset 会清掉"点开圆钮"的那次保持 ——
+        // 于是刚展开的栏会在下一个滚动事件里立刻又收回去。
+        lastSelectionIndex = selected
+        systemBar.selectedItem = item(at: selected, on: systemBar)
         writeDebugLog(
             "[\(logTag)] items synced — \(wanted.count) item(s) over \(items.count) slot(s)"
                 + (wanted.count < items.count
@@ -650,6 +773,17 @@ enum TabBarSystemGlass {
     // 为什么必须转发：系统栏**接管了触摸** ⇒ 手指再也落不到 Spotify 那几颗上。
     // 不转发就是那条红线（"看得见、点不动"）。
     static func forwardSelection(from systemBar: UITabBar, item: UITabBarItem) {
+        // 这一下就是刚才把圆钮点开的那一次触摸（另一条路先收到了它）⇒ 它不是一次选标签。
+        if shouldSwallowSelection() {
+            writeDebugLog("[\(logTag)] dropped a selection that is the tap which just opened the pill")
+            return
+        }
+        // 收起态那颗圆钮**只负责展开**：它底下本来就只有当前那一颗，转发过去等于把用户
+        // 送回同一个页面，而屏幕上看不到任何变化。原生也是"点一下标签就退出收起"。
+        if minimized {
+            expandNow(reason: "tapped the collapsed pill")
+            return
+        }
         guard let bar = lastBar, let stack = TabBarGlassPlate.findTabsStack(in: bar) else {
             writeDebugLog("[\(logTag)] ⚠️ a tab was picked but the stock row is gone — nothing to forward to")
             return
@@ -848,6 +982,44 @@ enum TabBarSystemGlass {
         mirroredSelections += 1
         guard mirroredSelections <= 3 else { return }
         writeDebugLog("[\(logTag)] bubble mirrored straight away — #\(index) (\(reason); no waiting for the 0.5s tick)")
+    }
+
+    /// 收起态收到了一次点击 ⇒ **这次点击归我们处理**（返回 true，调用方不再转发）。
+    ///
+    /// 收起时系统栏只有当前那一颗、Spotify 那条栏上那几格也全都关掉了交互（见
+    /// `applyMinimizedInteraction`），所以那一下**只会**是冲着这颗圆钮来的。
+    /// 展开之后**不替用户换页** —— 他刚才就在那一页上。
+    ///
+    /// 只有点在**圆钮那一块**才展开：那条栏本身仍然占着整幅宽度，点栏尾的空白处
+    /// 不该把栏拉回来（收起时那片区域看起来什么都没有）。
+    static func expandIfMinimized(tappedIn bar: UIView, at point: CGPoint) -> Bool {
+        // 同一次触摸的另一条路已经把它处理过了 ⇒ 这次什么都不做，但仍然归我们（不转发）。
+        if shouldSwallowSelection() { return true }
+        guard isEnabled, minimized else { return false }
+        if let pill = TabBarGlassPlate.targetCapsuleRect(in: bar, compact: true) {
+            let hit = pill.insetBy(dx: -tapSlop, dy: -tapSlop)
+            guard hit.contains(point) else { return true }
+        }
+        expandNow(reason: "tapped the collapsed pill")
+        return true
+    }
+
+    /// 展开一次，并把"同一次触摸的另一条路"标记成要丢掉。
+    ///
+    /// 收起态的那一下会**同时**落到两条路上（我们装的手势 + 系统栏的 delegate），
+    /// 谁先到不一定。先到的那条展开并立这个标记，后到的那条看到它就当自己没被叫过 ——
+    /// 否则它会把这颗"当前标签"再点一次，Spotify 那边就变成"原地重进当前页"。
+    private static func expandNow(reason: String) {
+        swallowNextSelection = true
+        swallowExpiresAt = ProcessInfo.processInfo.systemUptime + AMGlass.pillTapSettle
+        TabBarMinimize.expand(reason: reason)
+    }
+
+    /// 这一次"选中"是不是"刚刚点开圆钮"的同一次触摸（见 `expandNow`）。
+    private static func shouldSwallowSelection() -> Bool {
+        guard swallowNextSelection else { return false }
+        swallowNextSelection = false
+        return ProcessInfo.processInfo.systemUptime < swallowExpiresAt
     }
 
     /// 手势**收到了触摸**，但算不出第几颗（= 手势没问题，是"哪一个"的判据不成立）—— 只报一次。
@@ -1329,6 +1501,10 @@ enum TabBarSystemGlass {
     // ⚠️ 宿主已经把底部安全区报成 0 ⇒ 这里量出来的高度只会更小（差额仍为 0），
     // 也就是说"让高度"这条在 Face ID 机型上依旧不生效。
     private static func makeRoom(for bar: UIView, systemBar: UITabBar) {
+        // 收起态**不动**页面的安全区：收起只是把标签栏那一条画成一颗圆钮，
+        // 页面不该因为滚了一下就多让出 30pt（内容会整体跳一下）。
+        // 让出来的那份高度是**展开态**算的，收起期间原样留着。
+        guard !minimized else { return }
         guard let container = container(of: bar), container.isViewLoaded,
               let view = container.view else {
             noteSkipOnce("no TabBarContainerImpl above the bar - not making room")

@@ -52,6 +52,36 @@ enum AMGlass {
     /// 迷你条玻璃胶囊的高度。
     static let capsuleHeight: CGFloat = 60
 
+    /// 标签栏收起时那颗圆钮的边长。
+    ///
+    /// 收起态是**一颗圆**而不是一条压矮的胶囊：用户唯一能按的就是它，所以取页面圆形控件
+    /// 同一个尺寸（`AMControl.side`）—— 再小就点不准了。
+    static let collapsedPillSide: CGFloat = AMControl.side
+
+    /// 认"栏自己那块玻璃"时的宽度下限（相对栏宽）：展开态那条至少占栏宽的四成。
+    static let platterWidthFloor: CGFloat = 0.4
+
+    /// 收起态那条玻璃的宽度下限（相对圆钮边长）：它本来就只有一颗圆钮那么宽。
+    static let collapsedPlatterWidthFloor: CGFloat = 0.5
+
+    /// 收起态那颗圆钮被点开之后，多久内的"选中"算同一次触摸。
+    ///
+    /// 一次点击会同时落到我们装的手势与系统栏的 delegate 上，两条路前后差不到一帧；
+    /// 后到的那条必须丢掉，否则"当前标签"会被再点一次（Spotify 那边就是原地重进）。
+    static let pillTapSettle: TimeInterval = 0.5
+
+    /// 收起态判"点在圆钮上"时四周放宽多少（手指没那么准）。
+    static let pillTapSlop: CGFloat = 8
+
+    /// 量内边距时，"UIKit 画出来的那块玻璃"要多接近目标宽才算**长成了目标形状**。
+    ///
+    /// 切换收起/展开的那几拍里 UIKit 还在画旧形状：一整条 360 的内边距套到一颗 44 的
+    /// 圆钮上，宿主就会被撑成旧尺寸。宁可这一拍不量，下一拍再来。
+    static let platterMatchTolerance: CGFloat = 0.85
+
+    /// 上面那条判据的下限（相对目标宽）：比"目标 ÷ 容差"再窄一点就算没长成。
+    static let platterMinMatch: CGFloat = 0.5
+
     /// 玻璃描边的宽度与不透明度（浅色玻璃的"边缘高光"）。
     static let edgeWidth: CGFloat = 0.75
     static let edgeAlpha: CGFloat = 0.22
