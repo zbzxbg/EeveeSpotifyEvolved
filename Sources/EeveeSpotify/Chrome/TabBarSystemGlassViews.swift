@@ -57,11 +57,6 @@ final class TabBarSystemGlassGestureRelay: NSObject {
     @objc func stockTapped(_ recognizer: UITapGestureRecognizer) {
         onMainThreadSync {
             guard let bar = recognizer.view else { return }
-            // 收起态：这一下只负责**展开**（下面那几格在收起时已经关掉了交互，
-            // 唯一还收得到触摸的就是当前那一颗 —— 它底下还是同一个页面，不转发）。
-            if TabBarSystemGlass.expandIfMinimized(
-                tappedIn: bar, at: recognizer.location(in: bar)
-            ) { return }
             guard let index = TabBarSystemGlass.itemIndex(at: recognizer.location(in: bar), in: bar) else {
                 TabBarSystemGlass.reportTapWithoutIndex()
                 return

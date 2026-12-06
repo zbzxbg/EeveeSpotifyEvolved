@@ -68,7 +68,6 @@ it does not change the look.
 | `AMRadius` | `tile` / `thumb` / `cover` / `artwork` | 4 / 6 / 8 / 12 | Home tiles, list thumbnails, album and queue covers, full-size player artwork |
 | `AMControl` | `side` / `hitTarget` / `rowHeight` | 44 / 44 / 56 | header overflow, lyrics toggle, queue buttons; 44pt tap target; speed panel, lyrics offset row |
 | `AMGlass` | `capsuleHeight` / `edgeWidth` / `edgeAlpha` / `sideInset` | 60 / 0.75 / 0.22 / 8 | mini bar and tab bar glass capsule |
-| `AMGlass` (collapsed tab bar) | `collapsedPillSide` / `collapsedPlatterWidthFloor` / `platterWidthFloor` / `platterMinMatch` / `platterMatchTolerance` / `pillTapSettle` / `pillTapSlop` / `noPillTag` | 44 / 0.5 / 0.4 / 0.5 / 0.85 / 0.5 s / 8 / −1 | the minimized tab bar: one round pill, the glass it draws, and the tap that opens it |
 | `AMMotion` | `crossfade` / `move` / `layout` / `dismiss` / `fadeIn` / `fadeOut` / `backdrop` / `damping` | 0.35 / 0.45 / 0.38 / 0.28 / 0.24 / 0.18 / 0.8 / 0.85 | track crossfade, lyrics plate move, control-row show/hide, field recolour, lyrics follow spring |
 | `AMField` | `blackFromPage` / `blackFromPlayer` / `blackTo` / `saturationCap` / `backdropTint` / `scrim` | 0.55 / 0.50 / 1 / 0.55 / 0.45 / 0.92 | artwork field and the player's readability layers |
 | `AMInk` | `bright` / `played` / `rest` / `hairlineAlpha` / `disabledAlpha` | white 92% / 95% / 30% / 0.12 / 0.35 | icons and secondary text, progress bar, hairlines, disabled state |
@@ -98,7 +97,6 @@ That is what "a difference becomes a declaration" looks like.
 | `Design/GlassCapsule.swift` | `height` `edgeHighlightWidth` `edgeHighlightAlpha` |
 | `Player/MiniBarGlass.swift` / `Chrome/TabBarGlass.x.swift` | `sideInset` (two copies that a comment used to keep in sync) |
 | `Player/NowPlayingKaraokeButton.swift` | `side` |
-| `Chrome/TabBarGlass.x.swift` / `Chrome/TabBarSystemGlass.x.swift` | the collapsed pill's side, the platter width floors and match band, the tap slop and the same-touch window |
 
 Only the right-hand side of each declaration changed; call sites are untouched and
 switching a feature off behaves exactly as before. **No device pass yet**: this

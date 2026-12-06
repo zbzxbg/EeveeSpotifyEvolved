@@ -76,19 +76,6 @@ enum LayoutGeometry {
         return max(0, (containerHeight - stockRowHeight - bottomInset).rounded(.up))
     }
 
-    /// 标签栏收起时那颗圆钮的框（栏坐标系）。
-    ///
-    /// 收起态**不是**把整条胶囊压矮，而是一颗圆钮：宽高同值（`side`），
-    /// 横向贴住**展开态胶囊的左沿**（那一沿就是第 1 格的位置，用户刚才按的就是这一侧），
-    /// 纵向与展开态同一条中线。整颗必须留在栏里 —— 越界的部分没有任何用途，只会让
-    /// 命中区域跑到栏外。
-    static func collapsedPillRect(expanded: CGRect, in bar: CGRect, side: CGFloat) -> CGRect {
-        let length = min(side, bar.height)
-        let x = min(max(bar.minX, expanded.minX), bar.maxX - length)
-        let y = min(max(bar.minY, expanded.midY - length / 2), bar.maxY - length)
-        return CGRect(x: x, y: y, width: length, height: length)
-    }
-
     // MARK: - 横屏两栏（听歌页）
     //
     // 横屏听歌页按两栏排：左栏 = 封面 + 歌名/艺人 + 进度；右栏 = 歌词（整页高）。
