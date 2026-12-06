@@ -14,8 +14,8 @@ import UIKit
 /// 自建页大多带「重置本页」（`SettingsResetSection`）；备份 / 导入 / 重置覆盖的键
 /// 与拆分前一致（`UserDefaults.ownedKeys` 没有删键）。
 ///
-/// ⚠️ 刻意**没有**跟上游那样加 logo 大标题：我们 bundle 里只有 `github.png`。
-/// 顶部只有一行名字与署名（`brandSection`），不放 banner。
+/// ⚠️ 刻意**没有**跟上游那样加 logo 大标题：bundle 里没有自己的标识（只有 `github.png`
+/// 与 `telegram.png`）。顶部只有名字与介绍两行（`brandSection`），不放 banner。
 struct EeveeSettingsView: View {
     let navigationController: UINavigationController
     static let spotifyAccentColor = Color(hex: "#1ed760")
@@ -149,16 +149,16 @@ struct EeveeSettingsView: View {
         }
     }
 
-    /// 顶部：这一版叫什么、谁维护。
+    /// 顶部：这一版叫什么、一句话介绍。
     ///
-    /// 只放一行字，不做大 banner：bundle 里没有自己的标识（见文件头），拿 GitHub 图标当脸
-    /// 只会显得没做过设计。署名本身有意义 —— 这是 GPL-3.0 的 fork，要写清基于什么。
+    /// 只放两行字，不做大 banner：bundle 里没有自己的标识（见文件头），拿 GitHub 图标当脸
+    /// 只会显得没做过设计。介绍**硬编码英文**，不走 l10n —— 它是品牌口径，不随设备语言变。
     private var brandSection: some View {
         Section {
             VStack(spacing: 6) {
                 Text(Self.brandName)
                     .font(.title3.weight(.bold))
-                Text("settings_brand_credit".localized)
+                Text(Self.brandIntro)
                     .font(.footnote)
                     .foregroundColor(.secondary)
                     .multilineTextAlignment(.center)
@@ -169,26 +169,20 @@ struct EeveeSettingsView: View {
         }
     }
 
-    /// 「加入 Telegram」：发布通知、问题反馈、预览都在那一个群。
+    /// 「Join Telegram」：发布通知、问题反馈、预览都在那一个群。
     ///
-    /// 图标 + 主标题 + 一句副标题，与设置里其它入口同一档信息量；链接是仓库公开的那个群。
+    /// 图标 + 主标题 + 一句副标题，与设置里其它入口同一档信息量；文案同样是硬编码英文。
     private var telegramSection: some View {
         Section {
             Link(destination: Self.telegramURL) {
                 HStack(spacing: 14) {
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .fill(Self.telegramBlue)
+                    telegramBadge
                         .frame(width: 44, height: 44)
-                        .overlay(
-                            Image(systemName: "paperplane.fill")
-                                .font(.system(size: 20, weight: .semibold))
-                                .foregroundColor(.white)
-                        )
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("join_telegram".localized)
+                        Text(Self.telegramTitle)
                             .font(.body.weight(.semibold))
                             .foregroundColor(Self.telegramBlue)
-                        Text("join_telegram_subtitle".localized)
+                        Text(Self.telegramSubtitle)
                             .font(.footnote)
                             .foregroundColor(Self.telegramBlue.opacity(0.85))
                     }
@@ -198,9 +192,34 @@ struct EeveeSettingsView: View {
         }
     }
 
+    /// 群图标：真 logo 是一张透明底的蓝圆 PNG（bundle 里的 `telegram.png`）；
+    /// 取不到就退回"蓝底 + 纸飞机"，不留空位。
+    @ViewBuilder
+    private var telegramBadge: some View {
+        if let logo = Self.telegramLogo {
+            Image(uiImage: logo)
+                .resizable()
+                .interpolation(.high)
+                .scaledToFit()
+        } else {
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(Self.telegramBlue)
+                .overlay(
+                    Image(systemName: "paperplane.fill")
+                        .font(.system(size: 20, weight: .semibold))
+                        .foregroundColor(.white)
+                )
+        }
+    }
+
     private static let brandName = "EeveeSpotify Evolved"
+    /// 名字下面那行介绍（英文，硬编码）。
+    private static let brandIntro = "Make EeveeSpotify great again!"
+    private static let telegramTitle = "Join Telegram"
+    private static let telegramSubtitle = "Release notes, support and previews"
     private static let telegramBlue = Color(hex: "#229ED9")
     private static let telegramURL = URL(string: "https://t.me/zbzxbg")!
+    private static let telegramLogo = BundleHelper.shared.uiImage("telegram")
 
     /// 搜索入口：单独一行，点开是一个带输入框的过滤页。
     ///

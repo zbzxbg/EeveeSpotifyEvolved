@@ -172,9 +172,6 @@ let_the_music_play = "♪";
 liked_songs = "Liked songs";
 
 contributors = "Contributors";
-settings_brand_credit = "Maintained by zbzxbg · built on EeveeSpotifyReincarnated";
-join_telegram = "Join Telegram";
-join_telegram_subtitle = "Release notes, support and previews";
 
 lrclib_api = "Server Address";
 
