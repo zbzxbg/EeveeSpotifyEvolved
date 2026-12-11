@@ -112,6 +112,8 @@ extension UserDefaults {
     private static let artistLogoKey = "artistLogo"
     /// 艺人页的「巡演」卡片（数据来自 Songkick，见 `ArtistConcertsSource`）。
     private static let artistConcertsKey = "artistConcerts"
+    /// 歌词逐行释义（Genius 标注，见 `LyricsMeaningsSource`）。
+    private static let lyricsMeaningsKey = "lyricsMeanings"
     private static let homeTileTintKey = "homeTileTint"
     private static let miniBarRoundArtworkKey = "miniBarRoundArtwork"
 
@@ -207,6 +209,7 @@ extension UserDefaults {
         artistHideTabsKey,
         artistLogoKey,
         artistConcertsKey,
+        lyricsMeaningsKey,
         homeTileTintKey,
         miniBarRoundArtworkKey,
 
@@ -955,6 +958,21 @@ extension UserDefaults {
         }
         set {
             container.set(newValue, forKey: artistConcertsKey)
+        }
+    }
+
+    /// 歌词逐行释义（Genius 标注）。默认 **true**。
+    ///
+    /// 关掉时**一次网络都不发**（`LyricsMeaningsSource.load` 先看这一颗）；
+    /// 只在歌词页真的打开、且这一首有歌词时才会去取。
+    static var lyricsMeanings: Bool {
+        get {
+            container.object(forKey: lyricsMeaningsKey) == nil
+                ? true
+                : container.bool(forKey: lyricsMeaningsKey)
+        }
+        set {
+            container.set(newValue, forKey: lyricsMeaningsKey)
         }
     }
 

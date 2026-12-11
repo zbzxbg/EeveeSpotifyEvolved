@@ -116,4 +116,27 @@ let stacked = LyricsMeanings.associate(
 )
 require(stacked[0]?.map(\.identifier) == ["x", "y"], "two annotations on one line both stay, in order")
 
+
+// MARK: - 搜歌 → id
+
+let searchJSON = """
+{"response":{"sections":[{"hits":[
+  {"result":{"id":11,"title":"Pompeii (Live)"}},
+  {"result":{"id":12,"title":"Pompeii"}}
+]}]}}
+"""
+
+require(
+    LyricsMeanings.songID(fromSearch: Data(searchJSON.utf8), title: "Pompeii") == 12,
+    "the exact title wins over an earlier live version"
+)
+require(
+    LyricsMeanings.songID(fromSearch: Data(searchJSON.utf8), title: "Another Song") == nil,
+    "a title that appears in no hit yields no id"
+)
+require(
+    LyricsMeanings.songID(fromSearch: Data("{}".utf8), title: "Pompeii") == nil,
+    "a body without sections yields no id"
+)
+
 print("lyrics meanings: all checks passed")

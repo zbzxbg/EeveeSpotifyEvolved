@@ -67,6 +67,34 @@ enum LyricsMeanings {
         return text.isEmpty ? nil : text
     }
 
+    // MARK: - 搜歌
+
+    /// 搜到了就核对歌名：Genius 的第一条常常是现场版 / 翻唱 / 同名的另一首。
+    static func songID(fromSearch response: Data, title: String) -> Int? {
+        guard let root = try? JSONSerialization.jsonObject(with: response) as? [String: Any],
+              let body = root["response"] as? [String: Any],
+              let sections = body["sections"] as? [[String: Any]] else { return nil }
+
+        let wanted = LyricsMeanings.normalized(title)
+        guard !wanted.isEmpty else { return nil }
+
+        var fallback: Int?
+        for section in sections {
+            for hit in (section["hits"] as? [[String: Any]] ?? []) {
+                guard let result = hit["result"] as? [String: Any],
+                      let identifier = result["id"] as? Int else { continue }
+                let hitTitle = result["title"] as? String ?? ""
+                if LyricsMeanings.normalized(hitTitle) == wanted { return identifier }
+                if fallback == nil,
+                   LyricsMeanings.normalized(hitTitle).contains(wanted) || wanted.contains(LyricsMeanings.normalized(hitTitle)) {
+                    fallback = identifier
+                }
+            }
+        }
+        return fallback
+    }
+
+
     // MARK: - 把标注对到行
 
     /// 行号 → 这一行的标注（一条行可以挂多条）。
