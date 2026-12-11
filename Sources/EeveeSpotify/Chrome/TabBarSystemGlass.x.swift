@@ -347,7 +347,10 @@ enum TabBarSystemGlass {
     private enum ForwardRoute {
         /// ① 公开 API：容器是 `UITabBarController`，`selectedIndex` 就能换页。
         case container(controllers: Int)
-        /// ② 容器**自己带着的那几个 view controller**（这台机器上容器不是 `UITabBarController`，
+        /// ② item 子树里那颗 tap 识别器的 `_targets` 里有一对**目标真的响应**的 target/action
+        /// （`TabBarItemElementUI` 的 `-handleTap` 就是它）。
+        case tapRecognizer(index: Int, target: String, action: String)
+        /// ①′ 容器**自己带着的那几个 view controller**（这台机器上容器不是 `UITabBarController`，
         /// 但它答 `setSelectedViewController:`）⇒ 直接用它的 setter 换页 ——
         /// **完全不依赖 Element 的私有手势**，所以这是最稳的一条路。
         case containerControllers(count: Int)
@@ -364,8 +367,10 @@ enum TabBarSystemGlass {
         case .container(let controllers):
             return "route ① (public) the container is a UITabBarController with \(controllers) view controllers"
         case .containerControllers(let count):
-            return "route ② the container carries \(count) view controllers of its own"
+            return "route ①′ the container carries \(count) view controllers of its own"
                 + " (it answers setSelectedViewController:)"
+        case .tapRecognizer(let index, let target, let action):
+            return "route ② (pw's) the tap recogniser on #\(index) fires \(target):\(action)"
         case .handleTap(let index, let holder):
             return "route ③ handleTap answers on #\(index) (found on \(holder))"
         case .control(let index, let name):
@@ -396,26 +401,25 @@ enum TabBarSystemGlass {
     /// 所以它只能留在 `forwardTap` 的兜底里，不能当接管触摸的判据。
     private static func probeForwardRoute(in bar: UIView) -> ForwardRoute? {
         let stack = TabBarGlassPlate.findTabsStack(in: bar)
-        let items = stack.map { TabBarGlassPlate.visibleItems(in: $0) } ?? []
-        // ⚠️ 对齐颗数时**只数没被藏掉的**：被 mute 的「创建」`isHidden == false`、只是 `alpha = 0`，
-        // 仍然占 `visibleItems` 一位 —— 拿它去和容器的 VC 数对齐会永远差一个（4 对 3），
-        // 于是第 ② 条（最稳的那条）被整条判掉，系统玻璃永远不接管触摸，
-        // 表现出来就是"标签栏画得对、点得动，但按住横向拖不换页"。
-        let activeCount = items.filter { !TabBarGlassPlate.isMutedTabItem($0) }.count
+        let itemCount = stack.map { TabBarGlassPlate.visibleItems(in: $0).count } ?? 0
         if let container = container(of: bar), let tabs = container as? UITabBarController,
            let controllers = tabs.viewControllers, controllers.count >= 2 {
             return .container(controllers: controllers.count)
         }
-        // 容器**自己带着**那几个 VC 那一条：它比 ③ 更稳（不碰 Element 的私有手势），
-        // 所以排在 `-handleTap` 前面。
+        // 容器**自己带着**那几个 VC 那一条：它比 route ② 更稳（不碰 Element 的私有手势），
+        // 所以排在识别器前面。
         // ⚠️ 个数必须与"看得见的标签数"一致才敢按下标取（否则可能是别的 VC 数组）。
         if let container = container(of: bar), let controllers = containerControllers(of: container),
-           activeCount == 0 || controllers.count == activeCount {
+           itemCount == 0 || controllers.count == itemCount {
             return .containerControllers(count: controllers.count)
         }
-        guard stack != nil else { return nil }
+        guard let stack else { return nil }
         // ⚠️ 只探**转得出去的**那几颗：被我们藏掉的「创建」即使读得出转发路也不算数
         // （它在系统栏那边是 `isEnabled = false`，永远选不到 ⇒ 拿它当判据等于白丢一下）。
+        let items = TabBarGlassPlate.visibleItems(in: stack)
+        for (index, item) in items.enumerated() where !TabBarGlassPlate.isMutedTabItem(item) {
+            if let recognizer = firstFireableTapRecognizer(in: item, index: index) { return recognizer }
+        }
         for (index, item) in items.enumerated() where !TabBarGlassPlate.isMutedTabItem(item) {
             if let holder = handleTapHolder(in: item) {
                 return .handleTap(index: index, holder: holder.via)
@@ -424,6 +428,40 @@ enum TabBarSystemGlass {
         for (index, item) in items.enumerated() where !TabBarGlassPlate.isMutedTabItem(item) {
             if let control = subtree(of: item, maxDepth: 6).first(where: { $0 is UIControl }) {
                 return .control(index: index, name: shortName(NSStringFromClass(type(of: control))))
+            }
+        }
+        return nil
+    }
+
+    /// 子树里第一颗"**真的点得动**"的 tap 识别器：`_targets` 里至少有一对 target/action 能解出来，
+    /// 且那个 target 能接住那个 action。读不出来就返回 nil（= 这条路不能算数）。
+    ///
+    /// ⚠️ **target 是 `nil` 也算数**：这台机器上那颗识别器逐字是
+    /// `UITapGestureRecognizer[nil-target:handleTap]` —— `_action` 读得出来、`_target` 是 `nil`
+    /// （Element 那边大概是"稍后再绑 target"或"走响应链"）。所以判据是**只要 action 读得出来**
+    /// 就算有路；`nil` target 那一对在**点击那一刻**再读一次（也许那时已经绑上了），
+    /// 仍然 `nil` 就走 `sendAction(to: nil)` 与响应链（见 `fire`）。
+    private static func firstFireableTapRecognizer(in item: UIView, index: Int) -> ForwardRoute? {
+        for view in subtree(of: item, maxDepth: 6) {
+            for recognizer in view.gestureRecognizers ?? [] {
+                guard recognizer is UITapGestureRecognizer, recognizer.isEnabled else { continue }
+                for pair in pairs(of: recognizer) {
+                    guard let action = action(of: pair) else { continue }
+                    // target 是 `nil` **也算数**：见上面那段说明。
+                    // ⚠️ 门与 `fire` 保持一致：**runtime 里找得到那个方法**就算数，
+                    // 不用 `responds(to:)`（Element 的 Swift target 过不了那道门）。
+                    let target = target(of: pair)
+                    if let target,
+                       class_getInstanceMethod(type(of: target), action) == nil,
+                       !((target as? NSObject)?.responds(to: action) ?? false) {
+                        continue
+                    }
+                    return .tapRecognizer(
+                        index: index,
+                        target: target.map { shortName(NSStringFromClass(type(of: $0))) } ?? "nil (responder chain)",
+                        action: NSStringFromSelector(action)
+                    )
+                }
             }
         }
         return nil
@@ -669,29 +707,27 @@ enum TabBarSystemGlass {
     /// ① **`UITabBarController.selectedIndex`** —— Spotify 那条栏的容器
     /// （`NavigationUI_TabBarImpl.TabBarContainerImpl`）**是 `UITabBarController` 的子类**
     /// ⇒ `selectedIndex` 就是"用户点了那一颗"的等价物，**一行签名都不用猜**。
-    /// ② 容器的 `setSelectedViewController:`（容器不是 `UITabBarController` 时走这条，
+    /// ①′ 容器的 `setSelectedViewController:`（容器不是 `UITabBarController` 时走这条，
     /// 不碰 Element 的私有手势）。
+    /// ② 读 item 子树里 tap 识别器的 target/action 并触发它；
     /// ③ `-handleTap`：不猜签名、只找"响应它的对象"；
     /// ④ `accessibilityActivate` → ⑤ `UIControl.sendActions`。
     /// 全不通就**把触摸还给 Spotify 那条栏**（见 `handTouchesBack`）——
     /// 宁可不要"按下回弹"，也绝不能留下"看得见、点不动"。
-    ///
-    /// ⚠️ **不回放手势识别器的 target/action**。没有手势状态周期就直接调它的 target，
-    /// 等于让那台机器跑进真手指永远到不了的状态：Spotify 标签那颗 item 的 tap 识别器
-    /// 被这样回放时会触发标签容器的交互事件扇出，把 SwiftUI 页面的裸 hosting controller
-    /// 塞进 `SPNavigationController`，撞它的 page-controller 断言
-    /// （`SPNavigationController.swift:488`）。③ 那条是**直接叫元素自己**，
-    /// 不经过识别器的状态机，所以留着。
     private static func forwardTap(to item: UIView, index: Int, systemBar: UITabBar) {
         if selectThroughContainer(index: index) {
             reportForward(index: index, route: "UITabBarController.selectedIndex on Spotify's own container")
             return
         }
-        // ②：容器**自己带着**那几个 VC 时，直接叫它的 `setSelectedViewController:` ——
+        // ①′：容器**自己带着**那几个 VC 时，直接叫它的 `setSelectedViewController:` ——
         // Spotify 内部就是这一步，而且**不依赖 Element 的私有手势**。
-        // 排在 ③ 前面是有意的：它能用就先用它。
+        // 排在 ② 前面是有意的：它能用就先用它。
         if selectThroughContainerControllers(index: index) {
             reportForward(index: index, route: "setSelectedViewController: on Spotify's own container")
+            return
+        }
+        if fireTapRecognizers(in: item) {
+            reportForward(index: index, route: "the item's own tap recognizer")
             return
         }
         if callHandleTap(in: item) {
@@ -726,7 +762,7 @@ enum TabBarSystemGlass {
         return true
     }
 
-    /// ② 容器**自己带着**的那几个 VC（`TabBarContainerImpl` 在这台机器上不是 `UITabBarController`，
+    /// ①′ 容器**自己带着**的那几个 VC（`TabBarContainerImpl` 在这台机器上不是 `UITabBarController`，
     /// 但它答 `setSelectedViewController:`；数组顺序 = 标签顺序）。
     ///
     /// 读法**有界且保守**：只看容器自己（含 3 层父类）的**对象型** ivar（编码 `@`），
@@ -872,10 +908,69 @@ enum TabBarSystemGlass {
         )
     }
 
+    /// **读那颗 item 子树里 tap 识别器自己的 target/action 并触发它**
+    /// （`NavigationUI_TabBarImpl.TabBarItemElementUI` 就是用 `-handleTap` 答这个识别器的）。
+    ///
+    /// ⚠️ `_targets` / `_target` / `_action` 都是私有 ivar —— 这一颗 item 没有公开的点击入口，
+    /// 只能走这条路。
+    private static func fireTapRecognizers(in item: UIView) -> Bool {
+        for view in subtree(of: item, maxDepth: 6) {
+            for recognizer in view.gestureRecognizers ?? [] {
+                guard recognizer is UITapGestureRecognizer, recognizer.isEnabled else { continue }
+                if fire(recognizer) { return true }
+            }
+        }
+        return false
+    }
+
+    private static func fire(_ recognizer: UIGestureRecognizer) -> Bool {
+        var fired = false
+        for pair in pairs(of: recognizer) {
+            guard let action = action(of: pair) else { continue }
+            if let target = target(of: pair) {
+                // ⚠️ 这里**不能**用 `responds(to:)` 当门：target 是 Element 的 Swift 对象
+                // （`…19TabBarItemElementUI`），`responds` 会把它误判成"不会响应"，
+                // 于是整条路被跳过。改法：**直接用 runtime 找到方法、取 IMP 调** ——
+                // 与 UIKit 自己派发这条 action 是同一件事（`handleTap` 无参 ⇒ 只要 self/_cmd）。
+                if let method = class_getInstanceMethod(type(of: target), action) {
+                    typealias ObjectiveCMessage = @convention(c) (AnyObject, Selector) -> Void
+                    let send = unsafeBitCast(method_getImplementation(method), to: ObjectiveCMessage.self)
+                    send(target, action)
+                    writeDebugLog(
+                        "[\(logTag)] tap → \(shortName(NSStringFromClass(type(of: target))))"
+                            + " \(NSStringFromSelector(action)) (via its IMP)"
+                    )
+                    fired = true
+                    continue
+                }
+                // 退一步：`NSObject` 那一支（`perform` 需要 NSObjectProtocol）。
+                if let performer = target as? NSObject, performer.responds(to: action) {
+                    _ = performer.perform(action, with: recognizer)
+                    writeDebugLog(
+                        "[\(logTag)] tap → \(NSStringFromClass(type(of: performer)))"
+                            + " \(NSStringFromSelector(action)) (via perform)"
+                    )
+                    fired = true
+                    continue
+                }
+            }
+            // `_target` 是 `nil` 的那一对 —— nil target 的动作按 UIKit 的规矩送到**响应者链**上
+            // ⇒ 用 `sendAction(to: nil)` 复现同一条路；返回 `false` 说明没人接，
+            // 交给下面的兜底（`handleTap` 响应链 / 无障碍 / `UIControl`）。
+            if UIApplication.shared.sendAction(action, to: nil, from: recognizer, for: nil) {
+                writeDebugLog(
+                    "[\(logTag)] tap → responder chain \(NSStringFromSelector(action)) (that pair's target is nil)"
+                )
+                fired = true
+            }
+        }
+        return fired
+    }
+
     /// 读一条手势的 `_targets`（**私有 ivar**）。读不出来就是空数组 = 这条路不能算数。
     ///
-    /// 只给诊断用（`describe` / `reportTapAnatomyOnce`）：转发**不再**读它 ——
-    /// 回放识别器的 target/action 会跑进真手指到不了的状态，见 `forwardTap` 的说明。
+    /// 两处共用：`fire`（真的触发）与 `probeForwardRoute`（**点之前**先读一遍，
+    /// 判断"点了有没有人接"）。
     private static func pairs(of recognizer: UIGestureRecognizer) -> [AnyObject] {
         guard let targetsIvar = class_getInstanceVariable(UIGestureRecognizer.self, "_targets"),
               let raw = object_getIvar(recognizer, targetsIvar) as? [AnyObject] else {
@@ -884,11 +979,13 @@ enum TabBarSystemGlass {
         return raw
     }
 
-    /// 读一对 `_targets` 里的 **target**（诊断用）。
+    /// 读一对 `_targets` 里的 **target**。
     ///
     /// ⚠️ **不能 `as? NSObject`**：Element 的 target 是 `…19TabBarItemElementUI`（Swift 对象），
-    /// `object_getIvar(pair, ivar) as? NSObject` 会把它**读成 nil**，诊断行就会写成"没有 target"。
-    /// 所以：先按名字找，再**按 ivar 列表扫**，一律以 `AnyObject` 返回。
+    /// `object_getIvar(pair, ivar) as? NSObject` 会把它**读成 nil** ⇒ route ② 永远被跳过、
+    /// `sendAction(to: nil)` 又没人接 ⇒ 五条全败 ⇒ 第一次松手就把触摸还了回去。
+    /// 所以：先按名字找，再**按 ivar 列表扫**，一律以 `AnyObject` 返回 ——
+    /// 是不是 `NSObject` 由调用方按需再判（见 `fire`）。
     private static func target(of pair: AnyObject) -> AnyObject? {
         if let ivar = class_getInstanceVariable(type(of: pair), "_target"),
            let value = object_getIvar(pair, ivar) {
@@ -929,8 +1026,8 @@ enum TabBarSystemGlass {
     /// · 先看那颗 item 子树里每个视图的 **`next`（响应链）**；
     /// · 再**有界扫它们的 ivar**（Element 的 UI 对象一般挂在某个视图的 ivar 上，不在响应链里）。
     ///
-    /// 叫的是元素自己的方法，不经过识别器的状态机 —— 与"回放 target/action"是两回事，
-    /// 后者已经不再做（见 `forwardTap`）。
+    /// ⚠️ 真正的转发主路是 ② `fireTapRecognizers`，只是那个识别器的 action 恰好叫 `-handleTap`。
+    /// 这一条是"那一步读不出来时的补网"，不是主路。
     private static func callHandleTap(in item: UIView) -> Bool {
         guard let found = handleTapHolder(in: item) else { return false }
         _ = found.holder.perform(NSSelectorFromString("handleTap"))
@@ -948,15 +1045,6 @@ enum TabBarSystemGlass {
         // `nil`-target 的动作就是走这条链的，所以实现者最可能在这儿。
         for view in subtree(of: item, maxDepth: 6) {
             for recognizer in view.gestureRecognizers ?? [] where recognizer is UITapGestureRecognizer {
-                // ①′ 识别器**自己的** `_target`：Element 把 `-handleTap` 绑成 target-action，
-                // 而那个 target 不一定在视图响应链上 —— 只靠往上的链会整条测不到它。
-                // 这里只**读** target、随后只调它的 `-handleTap`；不回放识别器的 target/action
-                // （回放会跑进真手指到不了的状态）。
-                for pair in pairs(of: recognizer) {
-                    if let object = target(of: pair) as? NSObject, object.responds(to: selector) {
-                        return (object, "the tap recogniser's own target")
-                    }
-                }
                 var responder: UIResponder? = view
                 var hops = 0
                 while let current = responder, hops < 12 {
@@ -1082,7 +1170,7 @@ enum TabBarSystemGlass {
                 pieces.append("chain from \(viewName): \(chain.joined(separator: " → "))")
             }
         }
-        // 顺带把**容器**的对象型 ivar 也摊开：如果 ② 还是读不到 VC 数组，
+        // 顺带把**容器**的对象型 ivar 也摊开：如果 ①′ 还是读不到 VC 数组，
         // 这一节就是答案（那几个 VC 到底挂在哪儿）。
         if let bar = lastBar, let container = container(of: bar) {
             var fields: [String] = []
