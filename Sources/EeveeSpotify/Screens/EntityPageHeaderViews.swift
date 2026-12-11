@@ -455,7 +455,7 @@ final class EntityPageHeaderReleaseCard: UIView {
 
     /// 高度与"卡片之间的间距"（`EntityPageHeaderView` 排版要用）。
     static let height: CGFloat = 96
-    static let spacing: CGFloat = 10
+    static let spacing: CGFloat = EntityPageHeaderMetrics.cardSpacing
 
     private let artworkView = UIImageView()
     private let dateLabel = UILabel()

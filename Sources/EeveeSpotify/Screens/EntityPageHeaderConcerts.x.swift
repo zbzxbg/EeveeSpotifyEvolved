@@ -6,6 +6,9 @@ import UIKit
 /// 两格都以 `arrangedSubview` 插进页面那个 `UIStackView`，高度各自收放（没有数据 = 0 高），
 /// stack 会把列表依次推下去。卡片不画在页头里 —— 页头改 frame 不会让列表让位（见
 /// `EntityPageHeaderManager.setReleaseCard` 的说明），压住列表前两行的事不能再犯一次。
+///
+/// 每一格的高度里带一条 `EntityPageHeaderMetrics.cardSpacing` 的**上缝**（卡片贴在缝下面）：
+/// 两格都在时两张卡片之间留出这条缝，只有巡演时它也把卡片从播放按钮下面推开。
 final class EntityPageHeaderConcertsCard: UIView {
 
     private static let rowHeight: CGFloat = 34
@@ -14,7 +17,7 @@ final class EntityPageHeaderConcertsCard: UIView {
     private static let titleHeight: CGFloat = 18
     private static let titleGap: CGFloat = 6
 
-    /// 卡片总高：标题 + 若干行 + 上下留白。
+    /// 卡片总高：标题 + 若干行 + 上下留白（**不含**上面那条缝，那条归 `host`）。
     static func height(rows: Int) -> CGFloat {
         guard rows > 0 else { return 0 }
         let count = CGFloat(min(rows, ArtistConcerts.maxRows))
@@ -162,6 +165,11 @@ enum EntityPageHeaderConcerts {
 
     private static weak var hostView: UIView?
     private static var heightConstraint: NSLayoutConstraint?
+    /// 卡片的上缝（有演出时 = `cardSpacing`，没有时 0）。
+    ///
+    /// **必须跟着高度一起收**：卡片贴着 `bottom` 排，高度为 0 的那几拍若还留着 10pt 上缝，
+    /// 卡片就被要求一个负高度 —— Auto Layout 每一拍都会报约束冲突。
+    private static var cardTopConstraint: NSLayoutConstraint?
     private static weak var card: EntityPageHeaderConcertsCard?
     private static weak var owner: EntityPageHeaderView?
     private static weak var currentHeader: EntityPageHeaderView?
@@ -203,14 +211,21 @@ enum EntityPageHeaderConcerts {
         if card.superview !== hostView { hostView.addSubview(card) }
 
         let rows = min(concerts.count, ArtistConcerts.maxRows)
-        card.isHidden = rows == 0
+        let shows = !concerts.isEmpty
+        card.isHidden = !shows
         card.update(concerts)
-        heightConstraint?.constant = rows == 0 ? 0 : EntityPageHeaderConcertsCard.height(rows: rows)
+        // 高度 = 上方的缝 + 卡片本身。两者一起收放 ⇒ 没有演出时这一格仍是 0 高。
+        let spacing: CGFloat = shows ? EntityPageHeaderMetrics.cardSpacing : .zero
+        cardTopConstraint?.constant = spacing
+        heightConstraint?.constant = shows
+            ? spacing + EntityPageHeaderConcertsCard.height(rows: rows)
+            : .zero
     }
 
     private static func hide(headerView: EntityPageHeaderView) {
         owner = headerView
         card?.isHidden = true
+        cardTopConstraint?.constant = 0
         heightConstraint?.constant = 0
     }
 
@@ -223,6 +238,7 @@ enum EntityPageHeaderConcerts {
             hostView?.removeFromSuperview()
             hostView = nil
             heightConstraint = nil
+            cardTopConstraint = nil
             card?.removeFromSuperview()
             card = nil
         }
@@ -258,11 +274,13 @@ enum EntityPageHeaderConcerts {
             UIApplication.shared.open(url)
         }
         view.addSubview(card)
+        let top = card.topAnchor.constraint(equalTo: view.topAnchor)
+        cardTopConstraint = top
         NSLayoutConstraint.activate([
             card.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: EntityPageHeaderMetrics.side),
             card.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -EntityPageHeaderMetrics.side),
-            card.topAnchor.constraint(equalTo: view.topAnchor),
-            card.heightAnchor.constraint(equalTo: view.heightAnchor),
+            top,
+            card.bottomAnchor.constraint(equalTo: view.bottomAnchor),
         ])
         self.card = card
         return view

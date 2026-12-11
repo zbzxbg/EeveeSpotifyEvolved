@@ -26,6 +26,11 @@ enum EntityPageHeaderMetrics {
     static let side: CGFloat = 20           // 文字左右内缩
     static let playMinWidth: CGFloat = 148  // Play 胶囊最小宽度（Music app 的）
     static let rowSpacing: CGFloat = 16
+    /// 页头下面那两格（「最新发布」/「巡演」）**上方的缝**。
+    ///
+    /// 每一格自己在 `host` 高度里带这条缝，所以：只有「最新发布」时卡片与三颗之间、
+    /// 两格都在时两张卡片之间、只有「巡演」时卡片与播放按钮之间，都是同一个 10pt。
+    static let cardSpacing: CGFloat = 10
     static let rowAbove: CGFloat = 16       // 文字与按钮行之间
     static let aboutAbove: CGFloat = 14     // 按钮行与描述之间
     static let bottom: CGFloat = 14         // 内容底边距视图底
