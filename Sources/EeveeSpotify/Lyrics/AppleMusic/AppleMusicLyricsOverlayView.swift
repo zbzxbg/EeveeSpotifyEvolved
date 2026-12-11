@@ -77,6 +77,11 @@ struct AppleMusicLyricsOverlayView: View {
     /// 播放状态投影（当前时间 / 总时长 / 是否在播放），自绘壳的进度条与播放键用它。
     @ObservedObject var projection: AppleMusicLyricsPlaybackProjection
 
+    /// 行号 → 这一行的 Genius 标注；由本视图取数并按行匹配（`LyricsMeaningsSource`）。
+    @State private var meanings: [Int: [LyricMeaning]] = [:]
+    /// 长按一行弹出来的那一页（sheet 挂在本视图上，不跟着歌词一起自动滚走）。
+    @State private var meaningDetail: LyricsMeaningDetail?
+
     /// **静态档**（"这一首没有时间轴"）—— 透传给 `AppleMusicLyricsPage`，
     /// 语义与理由写在那边的 `isStatic` 上（不高亮、不跟随、点行不跳）。
     ///
@@ -163,6 +168,29 @@ struct AppleMusicLyricsOverlayView: View {
     /// 用的就是它的默认值 `.white`）。背景是"模糊封面 + 黑色暗化"，白字是唯一
     /// 在各封面上都稳的选择；歌词、页脚、自绘壳全部共用它，换色时不会漏。
     private let primaryColor: Color = .white
+
+    /// 取这一首的标注并**按当前歌词行**匹配好。
+    ///
+    /// 缓存 key 用「歌名|艺人」而不是曲目 id：这一层只有歌名和艺人（`trackTitle` / `trackArtist`），
+    /// 而标注本来就按"歌"而不是按"播放"算 —— 同一首歌从不同入口进来，标注是同一份。
+    private func loadMeaningsIfNeeded() {
+        guard LyricsMeaningsSource.isEnabled else {
+            if !meanings.isEmpty { meanings = [:] }
+            return
+        }
+        let key = trackTitle + "|" + trackArtist
+        guard !trackTitle.isEmpty, !lines.isEmpty else {
+            if !meanings.isEmpty { meanings = [:] }
+            return
+        }
+        if let cached = LyricsMeaningsSource.cached(trackID: key) {
+            meanings = LyricsMeanings.associate(cached, withLines: lines.map(\.text))
+            return
+        }
+        LyricsMeaningsSource.load(trackID: key, title: trackTitle, artist: trackArtist) { list in
+            meanings = LyricsMeanings.associate(list, withLines: lines.map(\.text))
+        }
+    }
 
     var body: some View {
         ZStack {
@@ -317,9 +345,20 @@ struct AppleMusicLyricsOverlayView: View {
                     // 而留的空白**（当前行才能居中），在那片空白上淡出等于白淡，
                     // 还会顺手把最后一行也压暗。让歌词一直清晰到卡片下缘即可。
                     fadeBottomBand: showsProviderFooter ? 40 : 0,
+                    meanings: meanings,
+                    // 长按一行交给本视图弹 sheet（页面自己不起 sheet，理由见 `AppleMusicLyricsPage`）。
+                    onShowMeanings: { list in
+                        meaningDetail = LyricsMeaningDetail(meanings: list)
+                    },
                     // 把"静态档"透传下去（见 `AppleMusicLyricsPage.isStatic`）。
                     isStatic: isStatic
                 )
+                // 换歌就重取一次标注（歌词也一起换了）；这首没有歌词时不必问。
+                .onAppear(perform: loadMeaningsIfNeeded)
+                .onChange(of: trackTitle) { _, _ in loadMeaningsIfNeeded() }
+                .sheet(item: $meaningDetail) { detail in
+                    LyricsMeaningSheet(detail: detail, primaryColor: primaryColor)
+                }
             }
         }
     }

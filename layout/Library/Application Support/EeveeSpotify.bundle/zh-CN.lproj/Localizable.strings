@@ -844,3 +844,6 @@ cache_probe_cancel_hint = "探测中……";
 
 karaoke_vocal_panel_title = "人声消除";
 karaoke_vocal_panel_note = "向右拖，人声去得更干净。";
+lyrics_meanings_title = "逐行释义";
+lyrics_meanings_artist = "艺人本人";
+lyrics_meanings_genius = "Genius 用户";

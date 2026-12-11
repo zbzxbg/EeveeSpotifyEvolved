@@ -132,6 +132,13 @@ struct AppleMusicLyricsPage: View {
     /// 3. **点行不跳转** —— 合成行的时间是 0，点了会把歌拉回开头。
     let isStatic: Bool
 
+    /// 行号 → 这一行的 Genius 标注（空 = 没有标注）。宿主取数并按行匹配后传进来。
+    /// 预览那一路不传（`[:]`），行为与改动前完全一致。
+    let meanings: [Int: [LyricMeaning]]
+    /// 长按一行时把这一行的标注交给宿主。sheet 由**宿主**弹 —— 挂在行上会跟着自动滚动一起
+    /// 被收起（整页每帧都在跟随当前行）。
+    let onShowMeanings: (([LyricMeaning]) -> Void)?
+
     init(
         lines: [LyricLine],
         playbackTime: TimeInterval,
@@ -155,8 +162,12 @@ struct AppleMusicLyricsPage: View {
         fadeBottomOpaqueRatio: CGFloat = 0.86,
         footerHeight: CGFloat = 116,
         fadeBottomBand: CGFloat = 40,
+        meanings: [Int: [LyricMeaning]] = [:],
+        onShowMeanings: (([LyricMeaning]) -> Void)? = nil,
         isStatic: Bool = false
     ) {
+        self.meanings = meanings
+        self.onShowMeanings = onShowMeanings
         self.isStatic = isStatic
         self.lines = lines
         self.playbackTime = playbackTime
@@ -471,7 +482,8 @@ struct AppleMusicLyricsPage: View {
                                         },
                                         availableWidth: availableWidth,
                                         showsAgentNames: showsDuetAgentNames,
-                                        proxy: proxy
+                                        proxy: proxy,
+                                        lineMeanings: meanings[pair.offset] ?? []
                                     )
                                 }
                                 .id(line.id)
@@ -1039,7 +1051,8 @@ struct AppleMusicLyricsPage: View {
         focusDistance: Int?,
         availableWidth: CGFloat,
         showsAgentNames: Bool,
-        proxy: ScrollViewProxy
+        proxy: ScrollViewProxy,
+        lineMeanings: [LyricMeaning]
     ) -> some View {
         // 焦点行不再直接比 `position.highlightedLyricID` ——
         // 间奏尾巴那 1.8s 里它指着上一句，而点阵已经画空，焦点要交给下一句。
@@ -1142,6 +1155,21 @@ struct AppleMusicLyricsPage: View {
                 isAdjacentToFocus: isAdjacentToFocus
             )
         )
+        // 这一行有释义时画一条细线（艺人本人/认可的更亮）；长按打开释义。
+        // 不另加可点控件：点这一行本来要跳转，多一颗小按钮会和它抢手势。
+        .overlay(alignment: .bottomLeading) {
+            if !lineMeanings.isEmpty {
+                Capsule()
+                    .fill(primaryColor.opacity(lineMeanings.contains(where: \.artistVerified) ? 0.55 : 0.28))
+                    .frame(height: 2)
+                    .offset(y: 4)
+                    .allowsHitTesting(false)
+            }
+        }
+        .onLongPressGesture(minimumDuration: 0.4) {
+            guard !lineMeanings.isEmpty else { return }
+            onShowMeanings?(lineMeanings)
+        }
         .contentShape(Rectangle())
         .onTapGesture {
             // 静态档不做"点行跳转"：合成行的时间是 0，点了会把歌拉回开头。

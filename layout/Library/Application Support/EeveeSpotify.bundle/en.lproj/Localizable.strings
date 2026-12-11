@@ -861,3 +861,6 @@ cache_probe_cancel_hint = "Probing...";
 
 karaoke_vocal_panel_title = "Vocal removal";
 karaoke_vocal_panel_note = "Drag right to remove more of the vocal.";
+lyrics_meanings_title = "Line meanings";
+lyrics_meanings_artist = "Artist";
+lyrics_meanings_genius = "Genius";
