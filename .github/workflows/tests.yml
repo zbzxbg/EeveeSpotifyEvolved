@@ -220,14 +220,14 @@ jobs:
       # 投票本身是纯逻辑，能在这里真编真跑；读页面文字 / 网络那两层要 UIKit，进不来。
       - name: Artist release disambiguation (same-name artists)
         run: |
-          swiftc Sources/EeveeSpotify/Screens/ArtistReleaseDisambiguation.swift \
+          swiftc Sources/EeveeSpotify/Artists/ArtistReleaseDisambiguation.swift \
                  Tests/ArtistReleaseDisambiguation/main.swift \
                  -o artist-release-disambiguation-tests
           ./artist-release-disambiguation-tests
 
       - name: Artist concerts (Songkick parsing and artist match)
         run: |
-          swiftc Sources/EeveeSpotify/Screens/ArtistReleaseDisambiguation.swift \
+          swiftc Sources/EeveeSpotify/Artists/ArtistReleaseDisambiguation.swift \
                  Sources/EeveeSpotify/Artists/ArtistConcerts.swift \
                  Tests/ArtistConcerts/main.swift \
                  -o artist-concerts-tests
@@ -235,7 +235,7 @@ jobs:
 
       - name: Lyrics meanings (Genius referents parsing and line match)
         run: |
-          swiftc Sources/EeveeSpotify/Screens/ArtistReleaseDisambiguation.swift \
+          swiftc Sources/EeveeSpotify/Artists/ArtistReleaseDisambiguation.swift \
                  Sources/EeveeSpotify/Lyrics/Meanings/LyricsMeanings.swift \
                  Tests/LyricsMeanings/main.swift \
                  -o lyrics-meanings-tests

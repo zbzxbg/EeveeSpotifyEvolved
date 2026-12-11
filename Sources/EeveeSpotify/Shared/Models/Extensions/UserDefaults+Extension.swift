@@ -214,7 +214,7 @@ extension UserDefaults {
         miniBarRoundArtworkKey,
 
         // 不在上面那批常量里、但同样属于我们的：
-        // · 「艺人介绍从哪来」—— 常量在 `Screens/ArtistBioSourceKind.swift` 的扩展里
+        // · 「艺人介绍从哪来」—— 常量在 `Artists/ArtistBioSourceKind.swift` 的扩展里
         // （与 `LyricsSource` 一样：**键由功能自己拥有**）；
         // · 「Flag 覆盖」表（`FlagOverrideStore` 用 `flagOverrides` 存 JSON Data）。
         "artistBioSource",

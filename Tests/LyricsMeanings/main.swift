@@ -3,7 +3,7 @@ import Foundation
 // 歌词逐行释义（Genius referents）的解析与行匹配回归测试（纯 Foundation，不联网）。
 //
 // 跑法（需要 Swift 工具链；本仓库本机没有，所以由 CI 跑）：
-//   swiftc Sources/EeveeSpotify/Screens/ArtistReleaseDisambiguation.swift \
+//   swiftc Sources/EeveeSpotify/Artists/ArtistReleaseDisambiguation.swift \
 //          Sources/EeveeSpotify/Lyrics/Meanings/LyricsMeanings.swift \
 //          Tests/LyricsMeanings/main.swift \
 //          -o /tmp/lyrics-meanings-tests && /tmp/lyrics-meanings-tests

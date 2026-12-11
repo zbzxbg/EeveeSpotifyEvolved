@@ -59,11 +59,6 @@
   "Player/QueuePage.swift": 60,
   "Player/SpeedPitchPanel.swift": 39,
   "Screens/ArtistBioSheet.swift": 100,
-  "Screens/ArtistBioSource.swift": 8,
-  "Screens/ArtistBioSourceKind.swift": 0,
-  "Screens/ArtistLatestRelease.swift": 23,
-  "Screens/ArtistReleaseDisambiguation.swift": 8,
-  "Screens/ArtistReleasesFromSpotify.swift": 41,
   "Screens/EntityMotionArtwork.swift": 28,
   "Screens/EntityPageAppearance.x.swift": 341,
   "Screens/EntityPageCurationHide.swift": 38,
@@ -86,5 +81,6 @@
   "Screens/LibrarySearchAppearance.x.swift": 13,
   "Screens/PlaylistSingleCover.x.swift": 54,
   "Screens/CoverPalette.swift": 91,
-  "Screens/CoverPalette+Image.swift": 21
+  "Screens/CoverPalette+Image.swift": 21,
+  "Player/SleepTimerPanel.swift": 3
 }
