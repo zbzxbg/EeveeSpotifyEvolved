@@ -184,6 +184,15 @@ jobs:
                  -o layout-geometry-tests
           ./layout-geometry-tests
 
+      # 封面取色（`CoverPalette`）：5-bit 直方图聚簇 + OKLab 打分与定稿。
+      # 纯 Foundation，所以能在这里真编真跑；UIKit 那一半（把 `UIImage` 缩成样本）进不来。
+      - name: Cover palette (OKLab clusters)
+        run: |
+          swiftc Sources/EeveeSpotify/Screens/CoverPalette.swift \
+                 Tests/CoverPalette/main.swift \
+                 -o cover-palette-tests
+          ./cover-palette-tests
+
       # 横屏歌词页"划动收控件"的判据（`LandscapeScrollHideRule`）：
       # 逐词 / 逐行**从不收**（歌词本来就在跟唱，收掉歌名 / 进度 / 传输像"模块消失了"）；
       # 纯文本要"内容真的挪过"，否则整段词放得下时按一下也收（"没划动也消失"）。

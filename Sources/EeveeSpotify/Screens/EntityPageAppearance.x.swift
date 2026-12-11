@@ -114,19 +114,18 @@ enum EntityPageAppearance {
     private static let artistFadeFrom: CGFloat = 0.62
     /// 艺人页渐变终点相对**底色**的比例（见 `artistFadeTo(for:)`）。
     private static let artistFadeFactor: CGFloat = 0.46
-    /// pw 的 `SGRPalette.m:8-9`：底板颜色的**饱和度上限 0.55**、**线性亮度上限 0.07**。
-    /// 后一条是最要紧的：**任何封面（哪怕一片白）都被压成一块很深的颜色** ⇒ 白字在上面读得清。
-    /// 例：`#F2F7FB`（一张白猫封面）⇒ `#494B4C` 那一档；深色封面 ⇒ 一块暗棕。
-    private static let maxFieldSaturation: CGFloat = AMField.saturationCap
-    /// | | AM | 我们（0.07） | 我们（0.20） |
-    /// | 艺人页 | 淡灰 `#96999B` | `#494B4C` | ≈ `#7B7D7F` |
-    /// | 专辑页 | 很深的灰 | 深 | 深 |
-    /// | 歌单页 | 深（同 123） | `#344E5B` ✓ | 略浅 |
+    /// 底色压到多暗：**OKLab 的 L**（感知明度），不是 pw 那套"线性亮度 ≤ 0.07"。
     ///
-    /// ⇒ **艺人页用 0.20，专辑 / 歌单页留 pw 的 0.07**（129 那张用户没嫌难看，而且 AM 的专辑页
-    /// 本来就是深底）。要更亮/更暗就改这一个数。
-    private static let maxFieldLuminance: CGFloat = 0.07
-    private static let artistFieldLuminance: CGFloat = 0.32
+    /// 两档只差"压到多深"，因为两页的关系不同：
+    /// · **专辑 / 歌单页**的底压在封面卡片下面，再深一档；0.41 与旧口径（线性亮度 0.07）
+    ///   的白封面对照值几乎是同一个亮度（`#F2F7FB` → 旧 `#494B4C`，现在 `#464B4F`），
+    ///   但饱和封面不再被压成灰调。
+    /// · **艺人页**的底要接得住满幅照片（`artistFadeTo` 也按它成比例压），所以留亮：0.68 与旧口径
+    ///   的 0.32 线性亮度同档。
+    ///
+    /// 要整页更暗（越接近 AM 的深底）就同时调这两个数；两页的落点见 `fieldColourFor`。
+    private static let albumFieldLightness: Double = 0.41
+    private static let artistFieldLightness: Double = 0.68
 
     // MARK: - 状态
     //
@@ -660,11 +659,11 @@ enum EntityPageAppearance {
         didReport = true
         let raw = target.color.map { hex(of: $0) } ?? "?"
         let kind = target.kind == .artist ? "artist" : "album/playlist"
+        let ceiling = target.kind == .artist ? artistFieldLightness : albumFieldLightness
         writeDebugLog(
             "[\(logTag)] field on \(type(of: page)) \(frameText(page.bounds)) [\(kind)]"
                 + " ← cover colour #\(raw), field #\(hex(of: colour))"
-                + " (pw: saturation ≤ \(Int(maxFieldSaturation * 100))%,"
-                + " linear luminance ≤ \(maxFieldLuminance); fading to black from"
+                + " (OKLab: lightness ≤ \(ceiling), chroma capped; fading to black from"
                 + " \(Int(blackFrom * 100))% of the window down)"
                 + "; cleared \(clearedBackgrounds.count) base-surface background(s)"
                 + " (only the ones equal to #121212, inside this page, depth ≤ \(clearDepth))"
@@ -822,84 +821,25 @@ enum EntityPageAppearance {
         return fallback > 0 ? fallback : 874
     }
 
-    /// **这一页的底色**：三页**同一个** —— 一律是 **pw 压暗过的那一版**（`fieldColourFor`）。
+    /// **这一页的底色**：三页**同一个** —— 一律是压到目标明度的那一版（`fieldColourFor`）。
     ///
     /// 三页不分开的理由：浅色底让**白字看不清**，
     /// 而 **AM 自己的专辑 / 歌单页就是"深底 + 封面卡片 + 白字"**。
     private static func pageColour(for target: Target) -> UIColor? {
         guard let colour = target.color else { return nil }
-        let ceiling = target.kind == .artist ? artistFieldLuminance : maxFieldLuminance
-        return fieldColourFor(colour, ceiling: ceiling)
+        let ceiling = target.kind == .artist ? artistFieldLightness : albumFieldLightness
+        return fieldColourFor(colour, lightness: ceiling)
     }
 
-    /// **艺人页的底色** = pw 的 `SGRFieldColorFor`（`SGRPalette.m:76-97`）：保住色相，
-    /// **饱和度压到 0.55**、**线性亮度压到 0.07**。
+    /// 把封面挑出来的颜色搬到目标明度档（`CoverPalette.fieldColour`）。
     ///
-    /// （现在的模糊艺人底会有看不清字的情况，做成往下渐变变灰/黑的吧）：
-    /// 这一步就是"**白字读得清**"的全部保证 —— 不管封面是一片白还是一团花，底色都落到很深的一档
-    /// （`#F2F7FB` 那张白猫 ⇒ 约 `#494B4C`；杰克逊那张 ⇒ 一块暗棕），再叠下面那条渐到黑。
-    /// pw 那边是整套重设计的前提（它注释里逐字：*"the redesign is AMOLED throughout"*）。
-    ///
-    /// ⚠️ 亮度在**线性空间**里算（sRGB 先解 gamma）—— 直接在 sRGB 数值上乘会偏亮，
-    /// 那正是"看着还是发灰、字还是发虚"的来源。两个换算函数各自只此一份。
-    private static func fieldColourFor(_ colour: UIColor, ceiling: CGFloat) -> UIColor {
-        var red: CGFloat = 0
-        var green: CGFloat = 0
-        var blue: CGFloat = 0
-        var alpha: CGFloat = 1
-        if !colour.getRed(&red, green: &green, blue: &blue, alpha: &alpha) {
-            var white: CGFloat = 0
-            guard colour.getWhite(&white, alpha: &alpha) else {
-                return UIColor(red: 0.07, green: 0.07, blue: 0.07, alpha: 1)
-            }
-            red = white
-            green = white
-            blue = white
-        }
-        let clamped = UIColor(
-            red: min(1, max(0, red)),
-            green: min(1, max(0, green)),
-            blue: min(1, max(0, blue)),
-            alpha: 1
-        )
-        var hue: CGFloat = 0
-        var saturation: CGFloat = 0
-        var brightness: CGFloat = 0
-        clamped.getHue(&hue, saturation: &saturation, brightness: &brightness, alpha: &alpha)
-        let capped = UIColor(
-            hue: hue,
-            saturation: min(saturation, maxFieldSaturation),
-            brightness: brightness,
-            alpha: 1
-        )
-        capped.getRed(&red, green: &green, blue: &blue, alpha: &alpha)
-
-        var linearRed = linearised(red)
-        var linearGreen = linearised(green)
-        var linearBlue = linearised(blue)
-        let luminance = 0.2126 * linearRed + 0.7152 * linearGreen + 0.0722 * linearBlue
-        if luminance > ceiling {
-            let scale = ceiling / luminance
-            linearRed *= scale
-            linearGreen *= scale
-            linearBlue *= scale
-        }
-        return UIColor(
-            red: encoded(linearRed),
-            green: encoded(linearGreen),
-            blue: encoded(linearBlue),
-            alpha: 1
-        )
-    }
-
-    /// sRGB 编码值 → 线性（pw 的 `toLinear`，`SGRPalette.m:68-70`）。
-    private static func linearised(_ component: CGFloat) -> CGFloat {
-        component <= 0.04045 ? component / 12.92 : pow((component + 0.055) / 1.055, 2.4)
-    }
-
-    /// 线性 → sRGB 编码值（pw 的 `toEncoded`，`SGRPalette.m:72-74`）。
-    private static func encoded(_ component: CGFloat) -> CGFloat {
-        component <= 0.0031308 ? component * 12.92 : 1.055 * pow(component, 1 / 2.4) - 0.055
+    /// 这一步就是"**白字读得清**"的全部保证 —— 不管封面是一片白还是一团花，底色都落到同一档
+    /// 感知明度，再叠下面那条渐到黑。区别在**色相与色度留下来了**：旧的 HSB + 线性亮度夹子
+    /// 会把饱和封面压成灰调（`#E63946` ⇒ `#7B3439`），现在只压 L、色度单独封顶。
+    private static func fieldColourFor(_ colour: UIColor, lightness ceiling: Double) -> UIColor? {
+        guard let seed = CoverPalette.RGB(colour) else { return nil }
+        guard let field = CoverPalette.fieldColour(seed: seed, lightness: ceiling) else { return nil }
+        return field.uiColor
     }
 
     /// **只清那些颜色恰好是 `#121212` 的视图**（pw 的教训：list 与每个 cell 都自己画这层）。
@@ -2545,10 +2485,13 @@ enum EntityPageAppearance {
         return nil
     }
 
-    /// 封面元素里那张真图 → 平均色。
+    /// 封面元素里那张真图 → 页面底色的**种子**（`CoverPalette` 挑出来的那个簇）。
+    ///
+    /// 不是"整图平均"：平均在多色封面上会调出一块谁都不是的灰，主体色被抹掉（见 `CoverPalette`）。
     private static func coverColor(_ root: UIView) -> UIColor? {
         guard let imageView = firstImageView(in: root), let image = imageView.image else { return nil }
-        return averageColor(of: image)
+        guard let seed = CoverPalette.seed(of: image) else { return nil }
+        return seed.uiColor
     }
 
     private static func firstImageView(in root: UIView) -> UIImageView? {

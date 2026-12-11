@@ -65,7 +65,7 @@
   "Screens/ArtistReleaseDisambiguation.swift": 8,
   "Screens/ArtistReleasesFromSpotify.swift": 41,
   "Screens/EntityMotionArtwork.swift": 28,
-  "Screens/EntityPageAppearance.x.swift": 376,
+  "Screens/EntityPageAppearance.x.swift": 341,
   "Screens/EntityPageCurationHide.swift": 38,
   "Screens/EntityPageHeader+Album.x.swift": 21,
   "Screens/EntityPageHeader+Artist.x.swift": 67,
@@ -84,5 +84,7 @@
   "Screens/LibraryAppearance.x.swift": 36,
   "Screens/LibraryRowsAppearance.x.swift": 26,
   "Screens/LibrarySearchAppearance.x.swift": 13,
-  "Screens/PlaylistSingleCover.x.swift": 54
+  "Screens/PlaylistSingleCover.x.swift": 54,
+  "Screens/CoverPalette.swift": 91,
+  "Screens/CoverPalette+Image.swift": 21
 }
