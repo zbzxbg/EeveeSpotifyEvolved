@@ -7,7 +7,7 @@ Thank you for using this project. Feature requests can be submitted for free (so
 Please use the issue templates.
 
 - **Bug reports** go through the bug report template. It will ask for:
-  - installation type (jailbreak / TrollStore / sideloaded IPA, etc.)
+  - installation type (jailbreak / sideloaded IPA, etc.)
   - Spotify version
   - EeveeSpotify version
   - iOS / iPadOS version

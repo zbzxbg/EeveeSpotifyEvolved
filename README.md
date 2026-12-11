@@ -87,7 +87,6 @@ A derivative work based on [EeveeSpotifyReincarnated](https://github.com/Sideloa
 | Your setup | Download |
 | --- | --- |
 | Jailbroken | `.deb` (rootless and roothide variants) |
-| TrollStore | `-patched.ipa` |
 | Paid developer certificate (1 year) | `-patched.ipa` |
 | SideStore / AltStore / Sideloadly / free or enterprise certificate | `.ipa` (no patch) |
 | LiveContainer | `.ipa` (no patch) |
@@ -103,7 +102,7 @@ AltStore and SideStore users can skip the file juggling and add the side-load so
 <summary>Why two IPAs? (pick one, not both)</summary>
 
 - **`.ipa` (no patch)** — the plain build. Right for free and enterprise certificates, SideStore, AltStore and Sideloadly.
-- **`-patched.ipa`** — the same build plus `zxPluginsInject.dylib`, a sideload shim that rebinds the keychain access group, neuters iCloud entitlements and stubs app groups. Pick it when a re-signed app misbehaves around login or the keychain. TrollStore doesn't re-sign, so the shim isn't strictly needed there.
+- **`-patched.ipa`** — the same build plus `zxPluginsInject.dylib`, a sideload shim that rebinds the keychain access group, neuters iCloud entitlements and stubs app groups. Pick it when a re-signed app misbehaves around login or the keychain.
 - **LiveContainer** — it virtualises keychain, app groups and preferences itself, so the shim would conflict; use the unpatched `.ipa`.
 
 Free profiles usually have no wildcard, so both builds ship without the Watch app and the native appex. How each file is produced: [docs/BUILDING.md](docs/BUILDING.md).

@@ -92,7 +92,7 @@ endif
 #     make package FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=rootless NO_JBROOT=1
 #
 # 为什么需要：IPA 里注入的那份 EeveeSpotify.dylib 是从这个 deb 里掏出来的，
-# 而 TrollStore / 侧载设备上的 Spotify **不在**越狱环境里 —— 没有 /var/jb。
+# 而侧载设备上的 Spotify **不在**越狱环境里 —— 没有 /var/jb。
 # libroot 是**加载期**依赖（LC_LOAD_DYLIB /var/jb/usr/lib/libroot.dylib），
 # dyld 解析不到就 dlopen 失败：注入完 App 直接起不来，日志里往往只有一句
 # dlerror，极难定位。实测 rootless 方案打出来的 IPA 就是这个下场。

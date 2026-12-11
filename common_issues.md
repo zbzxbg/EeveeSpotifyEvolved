@@ -4,8 +4,7 @@ On this page, you'll find a detailed FAQ covering various topics related to Eeve
 
 If you are jailbroken, install the latest .deb from the [releases page](https://github.com/zbzxbg/EeveeSpotifyEvolved), along with the latest Spotify from the App Store. After installation, open the EeveeSpotify settings (accessible from your Spotify profile settings) and reset data so it will properly patch Premium features.
 
-For non-jailbroken devices, use the patched IPA files available in the releases. You can install these using:
-- **TrollStore** (recommended for iOS 14-16.6.1, 17.0)
+For non-jailbroken devices, use the IPA builds available in the releases. You can install these using:
 - **Sideloadly** (7-day signing)
 - **AltStore** (7-day signing)
 - **Signing services** with paid certificates
@@ -16,9 +15,9 @@ New versions are released when compatible Spotify updates become available. Chec
 
 ## CarPlay, Siri and Dynamic Island/Lockscreen
 
-To use CarPlay, you need to either install the tweak on a jailbroken device, use TrollStore, or have a paid certificate with a CarPlay entitlement.
+To use CarPlay, you need to either install the tweak on a jailbroken device or have a paid certificate with a CarPlay entitlement.
 
-To use Siri, you need to either install the tweak on a jailbroken device, use TrollStore, or have a paid certificate with a Siri entitlement.
+To use Siri, you need to either install the tweak on a jailbroken device or have a paid certificate with a Siri entitlement.
 
 If you're using a paid certificate, to navigate to a song from the lock screen, control center, or Dynamic Island, and to use Spatial Audio or Siri, change the app and bundle identifiers to match your provisioning profile.
 

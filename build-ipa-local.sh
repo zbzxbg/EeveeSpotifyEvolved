@@ -2,7 +2,7 @@
 # Local IPA build — the local counterpart of the two CI workflows:
 #   .github/workflows/build-ipa-with-orion.yml          (no patch)
 #   .github/workflows/build-ipa-with-orion-patched.yml  (patched)
-# Produces an IPA you can sign with Sideloadly/AltStore/TrollStore.
+# Produces an IPA you can sign with Sideloadly/AltStore.
 #
 # Pipeline:
 #   1. Build EeveeSwiftProtobuf.framework from apple/swift-protobuf source
@@ -10,13 +10,13 @@
 #   2. theos `make package FINALPACKAGE=1 NO_JBROOT=1` — produces .deb with
 #      EeveeSpotify.dylib + EeveeSpotify.bundle + framework. NO_JBROOT=1 keeps
 #      libroot (/var/jb/...) out of the dylib: this deb is only a dylib source,
-#      and a load-time libroot dependency crashes the app on TrollStore.
+#      and a load-time libroot dependency crashes a sideloaded app.
 #   3. Build zxPluginsInject.dylib — sideload compat shim (keychain redirect,
 #      group containers, CloudKit stub). LC-injected via ipapatch in step 6.
 #   4. Extract the deb to get dylib + bundle + framework.
 #   5. cyan inject those into the vanilla IPA → Outputs/IPAS/<name>.ipa (no patch)
 #   6. copy that, then ipapatch LC-inject zxPluginsInject into main exec →
-#      Outputs/IPAS/<name>-patched.ipa  ← TrollStore / sideload: this one
+#      Outputs/IPAS/<name>-patched.ipa  ← sideload: this one
 #   7. strip Watch.app, drop UIDesignRequiresCompatibility, add
 #      NSMotionUsageDescription to the host Info.plist.
 #
@@ -49,7 +49,7 @@ chmod +x Tools/SwiftProtobufBuild/build-eeveeswiftprotobuf.sh
 Tools/SwiftProtobufBuild/build-eeveeswiftprotobuf.sh
 
 color "2/7  theos make package"
-# NO_JBROOT=1：这份 deb 只当 dylib 的来源，不发布。TrollStore / 侧载设备上
+# NO_JBROOT=1：这份 deb 只当 dylib 的来源，不发布。侧载设备上
 # 没有 /var/jb，而 libroot 是加载期依赖，链上它 App 会直接起不来。
 THEOS_PACKAGE_SCHEME=rootless NO_JBROOT=1 make package FINALPACKAGE=1
 DEB_FILE=$(ls -t packages/com.eevee.spotify_*.deb 2>/dev/null | head -1)
@@ -81,7 +81,7 @@ cyan -i "$VANILLA_IPA" -o "$OUT_IPA" -f "${INJECT[@]}" -c 9 -m 17.4 -du
 
 color "6/7  ipapatch LC-inject zxPluginsInject (patched copy)"
 # 先复制再注入：$OUT_IPA 保持"无 patch"那份（tweak 本体），另一个文件才带
-# zxPluginsInject。TrollStore / 侧载装 *-patched.ipa。
+# zxPluginsInject。侧载装 *-patched.ipa。
 PATCHED_IPA="${OUT_IPA%.ipa}-patched.ipa"
 cp -f "$OUT_IPA" "$PATCHED_IPA"
 ipapatch --input "$PATCHED_IPA" --inplace --noconfirm --dylib packages/zxPluginsInject.dylib
@@ -153,6 +153,6 @@ ls -lh "$OUT_IPA" "$PATCHED_IPA"
 cat <<'EOF'
   <name>.ipa          = 无 patch（tweak 本体：Orion + dylib + bundle + framework）
   <name>-patched.ipa  = 多一个 LC 注入的 zxPluginsInject（keychain / group / CloudKit 垫片）
-                        → TrollStore / Sideloadly / AltStore 装这份
+                        → Sideloadly / AltStore 装这份
   两份都不依赖越狱路径（NO_JBROOT=1）；RootHide 越狱请装 roothide 的 .deb。
 EOF

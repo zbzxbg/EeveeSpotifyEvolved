@@ -6,9 +6,9 @@
 #import <objc/runtime.h>
 #import "Tweak.h"
 
-// NO_JBROOT（Makefile: NO_JBROOT=1）给 IPA / TrollStore 用：不导入 libroot.h，
+// NO_JBROOT（Makefile: NO_JBROOT=1）给 IPA / 侧载用：不导入 libroot.h，
 // 于是也不会链上 /var/jb/usr/lib/libroot.dylib。这很关键 —— libroot 是加载期
-// 依赖，TrollStore 设备上没有 /var/jb，dyld 一失败整个 App 就起不来。
+// 依赖，侧载设备上没有 /var/jb，dyld 一失败整个 App 就起不来。
 #if NO_JBROOT
 // 故意什么都不导入。
 #elif THEOS_PACKAGE_SCHEME_ROOTHIDE
