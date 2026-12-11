@@ -13,6 +13,7 @@ import Foundation
 // ttm:role="x-roman" → 抽走，成为行级官方罗马音
 // ttm:role="x-bg" → 抽成**独立的背景人声子树**（见下）
 // iTunesMetadata 的 <text for="L1"> → 侧挂翻译/音译，按 itunes:key 关联
+// 音译侧轨里每个 span 的 begin/end → 罗马音那一行的逐词组（不丢，见 AmllTtmlLine.romanizationSyllables）
 // body dur / 末行 end → 交给 repository 做身份复核
 //
 // ── x-bg（背景人声）的处理
@@ -67,6 +68,12 @@ struct AmllTtmlLine {
     var translationLanguage: String?
     /// 官方行级罗马音/音译。
     var romanization: String?
+    /// 官方罗马音**逐片**（侧轨 `<text for="L1"><span begin end>`），与主词时间同源。
+    ///
+    /// 侧轨的每个 span 自带 begin/end，时间与主词的 span 一一对应；用它贴逐词组是
+    /// 精确映射，不需要再拿本地读音去猜（见 `AmllRomanizationWords.timedGroups`）。
+    /// 行内 `x-roman`（整行一条、没有时间）时为空。
+    var romanizationSyllables: [AmllTtmlSyllable] = []
     var backgroundVocal: AmllTtmlBackgroundVocal?
     var agent: String?
 
@@ -280,6 +287,16 @@ enum AmllTtmlParser {
         return metadata
     }
 
+    /// `<text for="L1">` 里的一条侧轨：整行文本 + 它的逐片计时。
+    ///
+    /// 计时片只在**罗马字**侧轨上有意义（翻译侧轨用不到）；`syllables` 为空时
+    /// 调用方退回整行文本那条路。
+    struct SidecarTrack {
+        var language: String?
+        var text: String
+        var syllables: [AmllTtmlSyllable]
+    }
+
     /// 解析 <iTunesMetadata> 下的侧挂翻译/音译：`<text for="L1">…</text>`。
     /// 同一 key 可能有多语言，全部收下，取值时按语言优先级挑。
     ///
@@ -293,8 +310,8 @@ enum AmllTtmlParser {
     private static func parseSidecar(
         named containerName: String,
         in root: AmllTtmlNode
-    ) -> [String: [(language: String?, text: String)]] {
-        var result: [String: [(language: String?, text: String)]] = [:]
+    ) -> [String: [SidecarTrack]] {
+        var result: [String: [SidecarTrack]] = [:]
 
         for container in root.descendants(where: { $0.localName == containerName }) {
             let inheritedLanguage = container.attribute("lang")
@@ -310,7 +327,11 @@ enum AmllTtmlParser {
                 let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
                 guard !text.isEmpty else { continue }
                 result[key, default: []].append(
-                    (textNode.attribute("lang") ?? inheritedLanguage, text)
+                    SidecarTrack(
+                        language: textNode.attribute("lang") ?? inheritedLanguage,
+                        text: text,
+                        syllables: syllables
+                    )
                 )
                 collectedFromTextNodes = true
             }
@@ -320,7 +341,9 @@ enum AmllTtmlParser {
             let raw = container.text(excludingRoles: ["x-bg"])
                 .trimmingCharacters(in: .whitespacesAndNewlines)
             guard !raw.isEmpty else { continue }
-            result[key, default: []].append((inheritedLanguage, raw))
+            result[key, default: []].append(
+                SidecarTrack(language: inheritedLanguage, text: raw, syllables: [])
+            )
         }
 
         return result
@@ -330,8 +353,8 @@ enum AmllTtmlParser {
 
     private static func parseLine(
         _ node: AmllTtmlNode,
-        translations: [String: [(language: String?, text: String)]],
-        transliterations: [String: [(language: String?, text: String)]],
+        translations: [String: [SidecarTrack]],
+        transliterations: [String: [SidecarTrack]],
         translationLanguage: String?
     ) -> AmllTtmlLine? {
         var syllables = parseTimedSpans(in: node)
@@ -396,7 +419,7 @@ enum AmllTtmlParser {
             translationLanguage: translationLanguage
         )
         let sidecarTranslation = key.flatMap {
-            preferredTrack(in: translations[$0] ?? [], preferring: translationLanguage)
+            preferredSidecar(in: translations[$0] ?? [], preferring: translationLanguage)
         }
 
         // 罗马音/音译**不**跟着语言偏好走：那是读音，不是译文，多语言的情况也不存在。
@@ -405,7 +428,9 @@ enum AmllTtmlParser {
             in: node,
             includeNested: false
         )
-        let sidecarRomanization = key.flatMap { preferredTrack(in: transliterations[$0] ?? []) }
+        let sidecarRomanization = key.flatMap {
+            preferredSidecar(in: transliterations[$0] ?? [])
+        }
 
         let translationLanguage = inlineTranslation?.language ?? sidecarTranslation?.language
 
@@ -418,6 +443,9 @@ enum AmllTtmlParser {
             translation: normalized(inlineTranslation?.text ?? sidecarTranslation?.text),
             translationLanguage: translationLanguage,
             romanization: normalized(inlineRomanization?.text ?? sidecarRomanization?.text),
+            romanizationSyllables: inlineRomanization == nil
+                ? (sidecarRomanization?.syllables ?? [])
+                : [],
             backgroundVocal: backgroundVocal,
             agent: node.attribute("agent")
         )
@@ -647,6 +675,17 @@ enum AmllTtmlParser {
         }
 
         return tracks.min { languagePriority($0.language) < languagePriority($1.language) }
+    }
+
+    /// 侧轨（`<text for>`）的那条选择：复用同一套语言优先级，另外把**逐片计时**带出来。
+    private static func preferredSidecar(
+        in tracks: [SidecarTrack],
+        preferring preferredLanguage: String? = nil
+    ) -> SidecarTrack? {
+        preferredTrack(
+            in: tracks.map { (language: $0.language, text: $0) },
+            preferring: preferredLanguage
+        )?.text
     }
 
     /// `zh` / `zh-Hans` / `zh-Hans-CN` 视为同一门语言（下划线也归一成连字符）。

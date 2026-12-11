@@ -10,7 +10,8 @@ import Foundation
 // 钉住的是：
 //   ① 分词与官方整行字母一致时，按分词切回逐词组，文本仍用官方那份（空格/大小写不丢）；
 //   ② 一个分词覆盖多个音节时，文本挂到第一个音节，其余组留空，但拼起来仍等于官方整行；
-//   ③ 没有分词时退化成"按空格切词、词数相等才用"；对不上就返回 nil（保持静态）。
+//   ③ 没有分词时退化成"按空格切词、词数相等才用"；对不上就返回 nil（保持静态）；
+//   ④ 侧轨自带逐片计时（`<span begin end>`）时按重叠贴词，不依赖本地读音。
 
 var failures = 0
 
@@ -70,6 +71,66 @@ requireEqual(
 require(
     japaneseGroups?.joined() == "i ma mo o mo i da su n da",
     "the groups concatenate back to the official line"
+)
+
+// MARK: - ①½ 侧轨自带逐片计时：按时间贴词
+
+// TTML 的音译侧轨（`<text for="L1"><span begin end>…`）每个片段都带时间，
+// 与主词 span 同源。这条路由 `timedGroups` 走，不拿本地读音去对字母。
+let timedWords = [
+    LyricsWordDto(text: "流", startMs: 57_617, endMs: 58_107),
+    LyricsWordDto(text: "れ", startMs: 58_107, endMs: 58_277),
+    LyricsWordDto(text: "て", startMs: 58_277, endMs: 58_527),
+    LyricsWordDto(text: "く", startMs: 58_527, endMs: 58_947)
+]
+let timedSpans = [
+    AmllRomanizationWords.TimedSpan(text: "na ga ", startMs: 57_617, endMs: 58_107),
+    AmllRomanizationWords.TimedSpan(text: "re ", startMs: 58_107, endMs: 58_277),
+    AmllRomanizationWords.TimedSpan(text: "te ", startMs: 58_277, endMs: 58_527),
+    AmllRomanizationWords.TimedSpan(text: "ku", startMs: 58_527, endMs: 58_947)
+]
+requireEqual(
+    AmllRomanizationWords.timedGroups(words: timedWords, spans: timedSpans),
+    ["na ga ", "re ", "te ", "ku"],
+    "timed romanization spans land on the matching words"
+)
+require(
+    AmllRomanizationWords.timedGroups(words: timedWords, spans: timedSpans)?.joined()
+        == "na ga re te ku",
+    "the timed groups concatenate back to the romanization line"
+)
+
+// 官方读音与本地读音不同（官方 `nan`、本地会给 `nani`）不影响贴词：这条只认时间。
+requireEqual(
+    AmllRomanizationWords.timedGroups(
+        words: [LyricsWordDto(text: "何", startMs: 998, endMs: 1_184)],
+        spans: [AmllRomanizationWords.TimedSpan(text: "nan", startMs: 998, endMs: 1_184)]
+    ),
+    ["nan"],
+    "timed groups do not depend on the local reading"
+)
+
+// 标点词在音译侧轨里没有片段 ⇒ 留空组，组数仍等于词数。
+let punctWords = timedWords + [LyricsWordDto(text: "？", startMs: 58_947, endMs: 59_087)]
+requireEqual(
+    AmllRomanizationWords.timedGroups(words: punctWords, spans: timedSpans),
+    ["na ga ", "re ", "te ", "ku", ""],
+    "a punctuation word keeps its slot with no text"
+)
+
+// 片段与词完全对不上 ⇒ nil，调用方退回整行那条路。
+require(
+    AmllRomanizationWords.timedGroups(
+        words: [LyricsWordDto(text: "流", startMs: 0, endMs: 100)],
+        spans: [AmllRomanizationWords.TimedSpan(text: "na ga", startMs: 5_000, endMs: 6_000)]
+    ) == nil,
+    "spans that do not overlap any word return nil"
+)
+
+// 没有片段（行内 x-roman 那种）⇒ nil。
+require(
+    AmllRomanizationWords.timedGroups(words: timedWords, spans: []) == nil,
+    "no timed spans returns nil"
 )
 
 // 分词字母与官方对不上：退回按空格切词；词数对不上就 nil。

@@ -79,6 +79,11 @@ require(romaji("ずっと", nil, pending: &p7) == "zutto", "geminate: ずっと 
 var p8 = false
 require(romaji("私", "watakushi", pending: &p8) == "watashi", "override: 私 → watashi")
 
+// `〆`（U+3006）是「締」的略字，读 しめ；tokenizer 不给 Latin transcription，
+// 不修的话它会原样留在罗马字行里（`〆 no imi …`）。
+var p16 = false
+require(romaji("〆", nil, pending: &p16) == "shime", "override: 〆 → shime")
+
 // 官方轨把 `騙る` 写成 `damaru`，本地是 `kataru` —— **本地才对**（騙る＝かたる）。
 // 这条钉的是"别照官方轨把它写进覆盖表"。
 var p9 = false

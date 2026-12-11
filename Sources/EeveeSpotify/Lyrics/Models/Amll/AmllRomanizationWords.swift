@@ -2,8 +2,13 @@ import Foundation
 
 // MARK: - AMLL 整行罗马字 → 逐词分组
 //
-// AMLL 的 `x-roman` 是**整行**一条（不是逐词组），所以「官方罗马字」那一行以前只能静态
-// 显示；KRC 的 `[language:]` 才有逐词组。这里把整行罗马字按**原文分词**切成逐词组：
+// 两条路，优先用第一条：
+//
+// ① **侧轨自带逐片计时**（`<transliterations><text for="L1"><span begin end>…`）：
+//    每个 span 的时间与主词 span 同源，直接按重叠把片段挂到词上（`timedGroups`）。
+//    不需要拿本地读音去猜 —— 官方写 `nan`、本地读 `nani` 也照样对得上。
+// ② 旧路：AMLL 的 `x-roman` 是**整行**一条（不是逐词组），于是把整行罗马字按
+//    **原文分词**切成逐词组：
 //
 // 1. 分词用 `String.japaneseRomajiChunks()`（与本地罗马化同一条 CFStringTokenizer 路径），
 //    每个 chunk 有原文区间与自己的罗马字；
@@ -23,6 +28,48 @@ enum AmllRomanizationWords {
     struct Chunk {
         var range: NSRange
         var romaji: String
+    }
+
+    /// 官方罗马音的一个**带时间**片段（TTML 侧轨的 `<span begin end>`）。
+    struct TimedSpan {
+        var text: String
+        var startMs: Int
+        var endMs: Int
+    }
+
+    /// 官方罗马字自带逐片计时时，按时间把片段挂到词上（精确映射，优先于 `groups`）。
+    ///
+    /// 侧轨的 span 与主词 span 的时间同源，所以这里**不解文本**：官方写 `nan`、本地读
+    /// `nani` 也不影响。一个片段挂在重叠最长的那个词上；标点词没有对应片段，留空组。
+    static func timedGroups(words: [LyricsWordDto], spans: [TimedSpan]) -> [String]? {
+        guard !words.isEmpty, !spans.isEmpty else { return nil }
+
+        var groups = Array(repeating: "", count: words.count)
+        var assigned = false
+
+        for span in spans {
+            guard span.endMs > span.startMs else { continue }
+
+            var bestIndex: Int?
+            var bestOverlap = 0
+            for (index, word) in words.enumerated() {
+                // 词尾缺失时用下一个词的起点兜底（AMLL 的词一般都有 endMs）。
+                let wordEnd = word.endMs
+                    ?? (index + 1 < words.count ? words[index + 1].startMs : word.startMs)
+                let start = max(span.startMs, word.startMs)
+                let end = min(span.endMs, wordEnd)
+                guard end > start, end - start > bestOverlap else { continue }
+                bestOverlap = end - start
+                bestIndex = index
+            }
+            guard let index = bestIndex else { continue }
+
+            groups[index] += span.text
+            assigned = true
+        }
+
+        guard assigned else { return nil }
+        return groups
     }
 
     /// 返回每个词一组罗马字；`nil` = 这一行无法可靠切分，保持静态。

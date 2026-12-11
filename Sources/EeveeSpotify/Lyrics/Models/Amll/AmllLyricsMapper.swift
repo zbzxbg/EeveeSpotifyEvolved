@@ -46,6 +46,8 @@ enum AmllLyricsMapper {
         /// 官方罗马字，**与 `lines` 同序同长**（被丢弃的行不占位）—— 它是"正文上方那一行"，
         /// 不是正文。旧实现直接拿它替换 `content`，于是日文正文整个消失。
         var officialRomanizations: [String] = []
+        /// 官方罗马字的逐片计时（侧轨 `<span begin end>`），与上面那份同序同长。
+        var romanizationSyllables: [[AmllTtmlSyllable]] = []
         for line in parsed.lines {
             let tokens = wordTokens(for: line, logTag: logTag)
             // 行文本直接用 primaryText（解析层保证它**不含** x-bg），
@@ -87,6 +89,7 @@ enum AmllLyricsMapper {
             officialRomanizations.append(
                 (line.romanization ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
             )
+            romanizationSyllables.append(line.romanizationSyllables)
             wordLines.append(tokens)
             backgroundVocals.append(background)
         }
@@ -164,38 +167,58 @@ enum AmllLyricsMapper {
             )
         }
 
-        // ── 逐词罗马字（AMLL 的 x-roman 是整行，这里按原文分词切回逐词组）
+        // ── 逐词罗马字
         //
-        // 只在官方罗马字**已经收下**、并且这一行有词级时间轴时做：切出来的组文本仍用
-        // 官方那份，时间用词的起止；渲染层因此能像 KRC 那样逐词点亮，而不是整行静态。
-        // 切不准（本地分词与官方字母对不上）就留空，显示层退回静态画法 —— 不影响正文。
+        // 两条路，按顺序试：
+        // ① 侧轨自带逐片计时（`<text for="L1"><span begin end>`）⇒ 按时间贴，精确；
+        // ② 旧路：AMLL 的 x-roman 是整行，按原文分词切回逐词组（`AmllRomanizationWords`）。
+        //
+        // 只在官方罗马字**已经收下**、并且这一行有词级时间轴时做：组文本仍用官方那份，
+        // 时间用词的起止；渲染层因此能像 KRC 那样逐词点亮，而不是整行静态。
+        // 切不准就留空，显示层退回静态画法 —— 不影响正文。
         var derivedWordRomanizations: [[String]] = []
-        if !officialRomanizedLines.isEmpty, officialRomanizedLines.count == lines.count {
+        if !officialRomanizedLines.isEmpty,
+           officialRomanizedLines.count == lines.count,
+           romanizationSyllables.count == lines.count {
             var groupsByLine = Array(repeating: [String](), count: lines.count)
             var derivedCount = 0
             let isJapaneseLine = languageCode == "ja"
             for index in lines.indices {
                 guard let words = lines[index].words, !words.isEmpty,
                       !officialRomanizedLines[index].isEmpty else { continue }
-                let chunks: [AmllRomanizationWords.Chunk]
-                if isJapaneseLine {
-                    chunks = lines[index].content.japaneseRomajiChunks().map { chunk in
-                        AmllRomanizationWords.Chunk(
-                            range: NSRange(
-                                location: Int(chunk.range.location),
-                                length: Int(chunk.range.length)
-                            ),
-                            romaji: chunk.romaji
-                        )
-                    }
-                } else {
-                    chunks = []
+
+                let timedSpans = romanizationSyllables[index].map {
+                    AmllRomanizationWords.TimedSpan(
+                        text: $0.text,
+                        startMs: $0.startMs,
+                        endMs: $0.endMs
+                    )
                 }
-                guard let groups = AmllRomanizationWords.groups(
-                    officialLine: officialRomanizedLines[index],
-                    words: words,
-                    chunks: chunks
-                ) else { continue }
+                var groups = AmllRomanizationWords.timedGroups(words: words, spans: timedSpans)
+
+                if groups == nil {
+                    let chunks: [AmllRomanizationWords.Chunk]
+                    if isJapaneseLine {
+                        chunks = lines[index].content.japaneseRomajiChunks().map { chunk in
+                            AmllRomanizationWords.Chunk(
+                                range: NSRange(
+                                    location: Int(chunk.range.location),
+                                    length: Int(chunk.range.length)
+                                ),
+                                romaji: chunk.romaji
+                            )
+                        }
+                    } else {
+                        chunks = []
+                    }
+                    groups = AmllRomanizationWords.groups(
+                        officialLine: officialRomanizedLines[index],
+                        words: words,
+                        chunks: chunks
+                    )
+                }
+
+                guard let groups else { continue }
                 groupsByLine[index] = groups
                 derivedCount += 1
             }

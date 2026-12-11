@@ -41,15 +41,21 @@ let japaneseFullwidthPunctuation: [Character: Character] = [
     "｡": "。", "｢": "「", "｣": "」", "､": "、", "･": "・", "ｰ": "ー"
 ]
 
-/// 汉字词的读音修正 —— `CFStringTokenizer` 的 Latin transcription 有几处给的是**书面语读音**，
-/// 歌词里几乎不会那么念。
+/// 汉字 / 符号的读音修正 —— `CFStringTokenizer` 有两类给不出来的情形。
 ///
-/// 目前只收 `私`：tokenizer 给 `watakushi`（正式场合的自称），而歌词里一律是 `watashi`。
+/// ① **书面语读音**：`私` 的 transcription 是 `watakushi`（正式场合的自称），
+/// 而歌词里一律是 `watashi`。
 ///
-/// **刻意不收「君」**：它有两个读音（`kimi` = 你、`kun` = 称呼后缀），
+/// ② **符号没有转写**：`〆`（U+3006，綴じ目 / 「締」的略字）tokenizer 不给 Latin
+/// transcription，原样留在罗马字行里。它的读音是固定的 `shime`（`〆切` = しめきり），
+/// 所以可以直接写死。
+///
+/// **不收「君」**：它有两个读音（`kimi` = 你、`kun` = 称呼后缀），
 /// 而 tokenizer 是按 token 给的、看不到"前面是不是人名" —— 硬写成 `kimi` 会把
 /// 「田中君」读成 `tanaka kimi`，比默认更差。多音词一律不进来。
 /// `僕` / `俺` / `貴方` 也是同理：没有证据说 tokenizer 读错，就不动它。
+/// `々` 同样不进：它读"重复前一个（汉）字"，还会连浊（`日々` → `hibi`、
+/// `人々` → `hitobito`），固定成某个串必错。
 ///
 /// 判据是**整 token 精确匹配**：`私立` 那种合成词 tokenizer 给的是一个 token，打不中；
 /// `私たち` 会被切成 `私` + `たち`，于是 `watashi` + `tachi` —— 正是要的结果。
@@ -58,7 +64,8 @@ let japaneseFullwidthPunctuation: [Character: Character] = [
 /// 也别照着官方 `romalrc` 抄 —— 它自己会错：`騙る` 被写成 `damaru`，而 `騙る` 是かたる
 /// （`騙す` 才是だます），本地给 `kataru` 才是对的。
 let japaneseWordOverrides: [String: String] = [
-    "私": "watashi"
+    "私": "watashi",
+    "〆": "shime"
 ]
 
 /// 这个 token 里有没有日文字符（汉字 / 假名 / 々 之类）。
