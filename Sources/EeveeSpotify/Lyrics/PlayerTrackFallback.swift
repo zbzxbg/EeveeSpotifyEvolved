@@ -11,7 +11,7 @@ import Orion
 /// ① `StatefulPlayerInstanceHook` 从实现类自己的方法上抓到的活播放器
 ///    （`NowPlaying_PlatformImpl.StatefulPlayerImplementation`，9.2.6 上仍在，且有 `-currentTrack`）；
 /// ② 播放页自己的 `loadedTrack`（旧版本的路子）；
-/// ③ C 侧 `SPTPlayerState`（`-track` / `-position`，9.2.6 上两者都还在，已核对二进制）。
+/// ③ C 侧缓存的 `SPTPlayerState -track`（`-track` 只有一句 ivar getter，9.2.6 上仍在）。
 func eeveeCurrentTrack() -> SPTPlayerTrack? {
     if let track = statefulPlayer?.currentTrack() {
         return track
@@ -21,7 +21,7 @@ func eeveeCurrentTrack() -> SPTPlayerTrack? {
         return track
     }
 
-    guard let raw = EeveePlayerStateTrackCurrent() else { return nil }
+    guard let track = eeveeCachedPlayerStateTrack() else { return nil }
 
     // ⚠️ 这里**不能**写 `as? SPTPlayerTrack` —— 那是一个**永远失败**的转换。
     //
@@ -34,14 +34,21 @@ func eeveeCurrentTrack() -> SPTPlayerTrack? {
     // 所以按 `statefulPlayer` 那条老路走：直接搬指针（`Dynamic.convert` 就是 `unsafeBitCast`），
     // 不做一致性检查。返回的对象确实实现了 `trackTitle` / `artistName` / `metadata` / `URI`
     // （已在 9.2.6 的方法表里逐个核对过）。
-    return Dynamic.convert(raw as AnyObject, to: SPTPlayerTrack.self)
+    return Dynamic.convert(track as AnyObject, to: SPTPlayerTrack.self)
+}
+
+/// C 侧缓存的那份 track。`EeveePlayerStateTrackCopy()` 交回来的是 +1，
+/// 用 `takeRetainedValue()` 接过来交给 ARC —— 缓存随时会被别的线程换掉，只有拿住一份
+/// 持有引用，后面读 `trackTitle` 时才不会踩到已释放的对象。
+private func eeveeCachedPlayerStateTrack() -> AnyObject? {
+    guard let raw = EeveePlayerStateTrackCopy() else { return nil }
+    return Unmanaged<AnyObject>.fromOpaque(UnsafeRawPointer(raw)).takeRetainedValue()
 }
 
 /// 三条来源各自有没有值 —— 排查「取词拿不到曲目」时只打这一行。
 /// `playerState=` 后面带**类名**：nil 和「拿到了但类型不对」必须能分开。
 func eeveeTrackSourcesSummary() -> String {
-    let raw = EeveePlayerStateTrackCurrent()
-    let playerState = raw.map { String(describing: type(of: $0)) } ?? "nil"
+    let playerState = eeveeCachedPlayerStateTrack().map { String(describing: type(of: $0)) } ?? "nil"
 
     return "stateful=\(statefulPlayer != nil)"
         + " scroll=\(nowPlayingScrollViewController != nil)"
