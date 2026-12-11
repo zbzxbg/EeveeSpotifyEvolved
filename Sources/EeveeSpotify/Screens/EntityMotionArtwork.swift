@@ -125,6 +125,12 @@ enum EntityMotionArtwork {
 
     private static var playerView: EntityMotionLayerView?
     private static var player: AVPlayer?
+    /// 播放层是不是已经淡入完成（见 `revealPlayerView`）。
+    ///
+    /// 淡入那几拍**不能**按住静态照片：那是交叉淡化的底，按掉就是"视频还没出来、照片先没了"。
+    private static var playerRevealed = false
+    /// 淡入正在进行（每一拍都会走到 `revealPlayerView`，不许重复起一次动画）。
+    private static var playerRevealing = false
     private static var loopObserver: NSObjectProtocol?
 
     private struct Failure: LocalizedError {
@@ -190,12 +196,11 @@ enum EntityMotionArtwork {
         if view.frame != frame { view.frame = frame }
         view.applyMask(solidUntil: maskStart, goneAt: maskEnd)
         keepVisible(view)
-        // 已经解出第一帧就把静态照片按住。划动时页头会重排，照片可能是**新的一张**视图
-        // （不在 `hideStill` 的账上）—— 不补这一下，化开那一段又会双影。
-        // 只在播放层真的在窗口上时按：不在窗口上的那几拍没有任何东西在画（`keepVisible`
-        // 刚把照片放回来），一按就又成空底色。
+        // 第一帧解出来之后就交叉淡化（淡入完成前静态照片一直垫在下面）。
+        // 划动时页头会重排，照片可能是**新的一张**视图（不在 `hideStill` 的账上）——
+        // 这里每拍都走一次，已经淡完的那一档就是补按一下新照片。
         if view.window != nil, player?.currentItem?.status == .readyToPlay {
-            hideStill(photo)
+            revealPlayerView(photo: photo)
         }
         if let player, player.timeControlStatus != .playing, view.window != nil {
             player.play()
@@ -257,6 +262,10 @@ enum EntityMotionArtwork {
         let view = EntityMotionLayerView(frame: frame)
         view.isUserInteractionEnabled = false
         view.backgroundColor = .clear
+        // 起播时从透明淡入（见 `revealPlayerView`）：底下那张静态照片当交叉淡化的底。
+        view.alpha = .zero
+        playerRevealed = false
+        playerRevealing = false
         // **必须带 `eevee-` 前缀**。页头那一趟（`concealAlbumChrome` / `blankArtistChrome`）
         // 会把宿主里所有"不认识"的子视图当 Spotify 自己的 chrome 藏掉（`eeveeConceal` 直接
         // 写 `layer.isHidden = true`）；视频层贴着照片插在同一个宿主里、又没有 id 时就会被它
@@ -290,14 +299,15 @@ enum EntityMotionArtwork {
         }
         player.play()
 
-        // **静态照片要让位**。
+        // **静态照片要让位**，但**先交叉淡化再让位**。
         //
         // 动图这一层自己带着那条"下沿化开"的 mask，也就是说它是**半透明**的；底下那张静态
         // 照片如果还亮着，化开那一段就会看到两张不同的画面叠在一起（动图是舞蹈、照片是艺人
         // 肖像时最明显）—— 观感就是"换成动图了，原图还在"。
         //
         // 但也不能建好就藏：`AVPlayerLayer` 在解出第一帧之前是空的，那几拍藏掉照片会露底。
-        // 所以挂在 item 的 `status` 上，`readyToPlay` 之后再藏。
+        // 所以挂在 item 的 `status` 上：`readyToPlay` 后视频层淡入、照片留在下面垫着，
+        // 淡完（`revealPlayerView` 的 completion）才把照片按住。
         statusObservation?.invalidate()
         statusObservation = item.observe(\.status, options: [.new, .initial]) { item, _ in
             guard item.status == .readyToPlay else { return }
@@ -305,7 +315,7 @@ enum EntityMotionArtwork {
                 // 页面已经在退场（视频层没挂上窗口）就别再按住照片：那一拍按住以后
                 // 没有谁再把它放回来，用户看到的就是"离开页面时封面闪没了"。
                 guard playerView?.window != nil else { return }
-                hideStill(photo)
+                revealPlayerView(photo: photo)
             }
         }
 
@@ -326,6 +336,8 @@ enum EntityMotionArtwork {
         player = nil
         playerView?.removeFromSuperview()
         playerView = nil
+        playerRevealed = false
+        playerRevealing = false
         // 动图走了，静态照片必须回来（否则这一页就只剩底色）。
         showStill()
     }
@@ -348,6 +360,35 @@ enum EntityMotionArtwork {
     private static func showStill() {
         hiddenStill?.isHidden = false
         hiddenStill = nil
+    }
+
+    /// 第一帧就绪：视频层**从透明淡入**，照片在下面当交叉淡化的底，淡完再按住照片。
+    ///
+    /// 直接"就绪就按住照片"是屏幕上最硬的一刀：照片一帧之内换成视频，而且视频层自带的下沿
+    /// 化开 mask 是半透明的，那一段接缝也对不上。淡进来两边的画面才接得上。
+    private static func revealPlayerView(photo: UIView) {
+        guard let view = playerView else { return }
+        guard !playerRevealed else {
+            hideStill(photo)
+            return
+        }
+        guard !playerRevealing else { return }
+        playerRevealing = true
+        view.alpha = .zero
+        UIView.animate(
+            withDuration: AMMotion.crossfade,
+            delay: 0,
+            options: [.curveEaseOut, .beginFromCurrentState]
+        ) {
+            view.alpha = 1
+        } completion: { finished in
+            playerRevealing = false
+            // 播放层被换掉 / 换页了就不再收尾：这两个标记属于新那一层。
+            guard finished, playerView === view,
+                  player?.currentItem?.status == .readyToPlay else { return }
+            playerRevealed = true
+            hideStill(photo)
+        }
     }
 
     /// 每拍把播放层"没被谁藏掉"这件事重新申明一遍。

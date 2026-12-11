@@ -225,7 +225,13 @@ extension EntityPageHeaderManager {
         if fade.frame != frame { fade.frame = frame }
 
         if artworkFadeColour != colour {
-            fade.gradient.colors = [colour.withAlphaComponent(0).cgColor, colour.cgColor]
+            // 换色淡过去（进页先从照片平均色、动效起播后再换成视频的 `bgColor`）。
+            // **不淡整层**：这层纱是用来盖住图下沿那道硬边的，它自己淡入的那一会儿
+            // 正好让硬边露出来。
+            EntityPageAppearance.crossfadeGradient(
+                fade.gradient,
+                to: [colour.withAlphaComponent(0).cgColor, colour.cgColor]
+            )
             artworkFadeColour = colour
         }
 

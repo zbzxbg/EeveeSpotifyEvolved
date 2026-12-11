@@ -133,6 +133,12 @@ enum EntityPageAppearance {
     // 这一页现在用的底色（`tick` 每拍写）—— "艺人介绍"那张卡片拿它当卡面颜色（见 `ArtistBioSheet`）。
     static var currentFieldColour: UIColor?
 
+    /// 上一次真正画进取色底的颜色。
+    ///
+    /// 只用来判"换色了没有"：同一颜色每拍重写一次不重启动画（`tick` 0.6s 一拍）。
+    /// 换页时归零 —— 新场是从透明淡入的，不该从上一页的颜色淡过来。
+    private static var lastFieldColour: UIColor?
+
     private static var timer: Timer?
     private static var currentPage: UIView?
     private static var field: GradientView?
@@ -599,6 +605,9 @@ enum EntityPageAppearance {
             view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
             view.isUserInteractionEnabled = false
             view.accessibilityIdentifier = "eevee-page-field"
+            // 新场从透明淡入：底是"黑底 → 有颜色"，淡进来才不像一帧硬切。
+            view.alpha = .zero
+            lastFieldColour = nil
             page.insertSubview(view, at: 0)
             field = view
             clearBaseSurfaces(in: page)
@@ -614,6 +623,15 @@ enum EntityPageAppearance {
         if !view.frame.equalTo(painted) { view.frame = painted }
         // ⚠️ `paintField` 靠"上下各渗出去的那 600pt"反推页面高度与渐变落点 ⇒ **必须在这两行之后**调。
         paintField(view, colour: colour, kind: target.kind)
+        if view.alpha == .zero {
+            UIView.animate(
+                withDuration: AMMotion.crossfade,
+                delay: 0,
+                options: [.curveEaseOut, .beginFromCurrentState]
+            ) {
+                view.alpha = 1
+            }
+        }
 
         // **每一拍都要补清**。
         // cell 是**随滚动懒建**的 —— 只在建场那一拍清一次的话，往下滚出来的新 cell 会自己再画一层
@@ -733,7 +751,17 @@ enum EntityPageAppearance {
         let from = min(1, max(0, (fieldBleed + window * startRatio) / painted))
         let to = min(1, max(from, (fieldBleed + window * blackTo) / painted))
         layer.locations = [NSNumber(value: 0), NSNumber(value: from), NSNumber(value: to)]
-        layer.colors = [colour.cgColor, colour.cgColor, faded.cgColor]
+
+        // **换色要淡过去，不是啪一下换掉**：进页那一拍（照片平均色）与动效封面起播后
+        // （AM 给那条视频的 `bgColor`）是两个很不一样的色相，瞬切看起来就像页面重载了一次。
+        // 同一颜色每拍重写一遍（`tick` 0.6s 一拍）不重启动画。
+        let colours = [colour.cgColor, colour.cgColor, faded.cgColor]
+        if lastFieldColour == colour {
+            layer.colors = colours
+        } else {
+            crossfadeGradient(layer, to: colours)
+            lastFieldColour = colour
+        }
 
         let key = hex(of: colour)
         if key != lastLoggedHex {
@@ -745,6 +773,27 @@ enum EntityPageAppearance {
                         : "pw's field: a deep solid, fading to black at 55%")
             )
         }
+    }
+
+    /// 渐变层换色：从**当前显示的**颜色淡到新颜色。
+    ///
+    /// 只动 `colors`，`locations` 归调用方（页面上那两处落点算法不同）。
+    /// 第一次画（`colors` 还是 nil）不淡 —— 那一档由调用方自己从透明淡入整层。
+    static func crossfadeGradient(_ gradient: CAGradientLayer, to colours: [CGColor]) {
+        let previous = gradient.colors
+        // 隐式动画要关掉：显式那条才是要的淡入，两层叠着会一闪。
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        gradient.colors = colours
+        CATransaction.commit()
+
+        guard let previous, previous.count == colours.count else { return }
+        let fade = CABasicAnimation(keyPath: "colors")
+        fade.fromValue = previous
+        fade.toValue = colours
+        fade.duration = AMMotion.crossfade
+        fade.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+        gradient.add(fade, forKey: "eevee-colour-crossfade")
     }
 
     /// 艺人页渐变的**终点色**：底色 × `artistFadeFactor`。
@@ -1187,6 +1236,7 @@ enum EntityPageAppearance {
             fresh.clipsToBounds = true
             fresh.isUserInteractionEnabled = false
             fresh.accessibilityIdentifier = "eevee-page-hero-sharp"
+            fresh.alpha = .zero
             host.insertSubview(fresh, at: 0)
             sharpHero = fresh
             view = fresh
@@ -1208,6 +1258,23 @@ enum EntityPageAppearance {
                     "[\(logTag)] hero source \(Int(source.size.width))x\(Int(source.size.height))"
                         + " in a \(Int(host.bounds.width))pt-wide header (screen \(Int(UIScreen.main.scale))x)"
                 )
+            }
+        }
+
+        // 新建的那张从透明淡入：同一拍里 Spotify 那张封面正被让位，硬换过来就是"一张图
+        // 忽然变成另一张图"。底下已经铺好取色底时淡进来读作"照片从底色里长出来"；
+        // 底色还没到（少见）就照旧直接放上去 —— 半透明白底上淡一张图更难看。
+        if view.alpha == .zero {
+            if field != nil {
+                UIView.animate(
+                    withDuration: AMMotion.crossfade,
+                    delay: 0,
+                    options: [.curveEaseOut, .beginFromCurrentState]
+                ) {
+                    view.alpha = 1
+                }
+            } else {
+                view.alpha = 1
             }
         }
 
@@ -1807,6 +1874,7 @@ enum EntityPageAppearance {
         EntityPageCurationHide.restore()
         field?.removeFromSuperview()
         field = nil
+        lastFieldColour = nil
         if !clearedBackgrounds.isEmpty {
             for entry in clearedBackgrounds { entry.view.backgroundColor = entry.color }
             writeDebugLog(
