@@ -22,7 +22,27 @@ final class AppleMusicOfficialTtmlLyricsRepository: LyricsRepository {
     /// 只在调试页按钮上调用。每一步无论成败都返回一行（同时写 `[AMTTML] self-test` 日志），
     /// 用来把"填了令牌却拿不到词"缩小到具体一步：令牌坏了停在 1/2，storefront 不认停在 2，
     /// 搜索不出停在 3，取词那一步才轮到 4。
-    static func runTokenSelfTest() -> [String] {
+    ///
+    /// **整条链上是同步请求**（`fetchText` 同步等 20s；`perform` 每步最多两次 × 15s 超时），
+    /// 所以必须离开主线程：按钮在设置页，卡住的是用户正看着的那一页。
+    ///
+    /// - Parameters:
+    ///   - query: 搜索用词。调用方传当前曲目的「标题 歌手」；为空时退回 `hello`。
+    ///   - completion: **主线程**回调，每行一条结果。
+    static func runTokenSelfTest(
+        query: String?,
+        completion: @escaping ([String]) -> Void
+    ) {
+        let trimmed = (query ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let term = trimmed.isEmpty ? "hello" : trimmed
+        DispatchQueue.global(qos: .userInitiated).async {
+            let lines = tokenSelfTestSteps(query: term)
+            DispatchQueue.main.async { completion(lines) }
+        }
+    }
+
+    /// 自测的四步。同步 —— 只从 `runTokenSelfTest` 的后台队列调。
+    private static func tokenSelfTestSteps(query: String) -> [String] {
         var lines: [String] = []
         func note(_ line: String) {
             lines.append(line)
@@ -40,16 +60,19 @@ final class AppleMusicOfficialTtmlLyricsRepository: LyricsRepository {
             let token = try webDeveloperToken()
             note("1/4 web token ok — \(token.count) chars")
         } catch {
-            note("1/4 web token failed — \(error)")
+            note("1/4 web token failed — \(selfTestReason(error))")
             return lines
         }
 
         let context: AccountContext
         do {
             context = try repository.accountContext(mediaUserToken: mediaUserToken)
-            note("2/4 storefront=\(context.storefront) language=\(context.language)")
+            note(
+                "2/4 media-user-token accepted — storefront=\(context.storefront)"
+                    + " language=\(context.language)"
+            )
         } catch {
-            note("2/4 storefront failed — \(error)")
+            note("2/4 media-user-token rejected — \(selfTestReason(error))")
             return lines
         }
 
@@ -57,16 +80,21 @@ final class AppleMusicOfficialTtmlLyricsRepository: LyricsRepository {
         do {
             headers = try repository.apiHeaders(mediaUserToken: mediaUserToken)
         } catch {
-            note("2/4 headers failed — \(error)")
+            note("2/4 headers failed — \(selfTestReason(error))")
             return lines
         }
 
         let songId: String
         do {
-            guard let url = URL(
-                string: "\(apiBase)/v1/catalog/\(context.storefront)/search?term=hello&types=songs&limit=1"
-            ) else {
-                note("3/4 search skipped — bad URL")
+            // 搜索词来自当前曲目，所以必须走 URLComponents 编码（标题里空格/引号/日语都常见）。
+            var components = URLComponents(string: "\(apiBase)/v1/catalog/\(context.storefront)/search")
+            components?.queryItems = [
+                URLQueryItem(name: "term", value: query),
+                URLQueryItem(name: "types", value: "songs"),
+                URLQueryItem(name: "limit", value: "1"),
+            ]
+            guard let url = components?.url else {
+                note("3/4 search skipped — bad URL for \"\(query)\"")
                 return lines
             }
             let response = try repository.perform(url, headers: headers, label: "self-test search")
@@ -74,13 +102,14 @@ final class AppleMusicOfficialTtmlLyricsRepository: LyricsRepository {
             let songs = (json["results"] as? [String: Any])?["songs"] as? [String: Any]
             let items = songs?["data"] as? [[String: Any]] ?? []
             guard let first = items.first, let id = first["id"] as? String else {
-                note("3/4 search returned no song")
+                note("3/4 search returned no song for \"\(query)\"")
                 return lines
             }
             songId = id
-            note("3/4 search ok — \(items.count) song(s), first=\(id)")
+            let name = ((first["attributes"] as? [String: Any])?["name"] as? String) ?? id
+            note("3/4 search ok — \"\(query)\" → \(name)")
         } catch {
-            note("3/4 search failed — \(error)")
+            note("3/4 search failed — \(selfTestReason(error))")
             return lines
         }
 
@@ -92,10 +121,34 @@ final class AppleMusicOfficialTtmlLyricsRepository: LyricsRepository {
                 let response = try repository.perform(url, headers: headers, label: "self-test \(kind)")
                 note("4/4 \(kind) ok — HTTP \(response.statusCode), \(response.data.count) bytes")
             } catch {
-                note("4/4 \(kind) failed — \(error)")
+                note("4/4 \(kind) — \(selfTestReason(error))")
             }
         }
         return lines
+    }
+
+    /// 自测里的失败原因：用**固定英文**，不走界面本地化。
+    ///
+    /// 这一页的结果是要和调试日志对照着看的，本地化之后同一句话会随系统语言变；
+    /// 而且 404 与 401/403 必须分开说 —— 前者是"这首歌没有这个词"，后者才是令牌问题。
+    private static func selfTestReason(_ error: Error) -> String {
+        guard let lyricsError = error as? LyricsError else { return "\(error)" }
+        switch lyricsError {
+        case .invalidAppleMusicToken:
+            return "media-user-token rejected or expired (401/403)"
+        case .missingAppleMusicToken:
+            return "no media-user-token"
+        case .noSuchSong:
+            return "this song has no such resource (404) — the token itself is fine"
+        case .invalidSource:
+            return "bad request (400) or bad URL"
+        case .unknownError:
+            return "service-side problem (timeout / network / 429 / 5xx)"
+        case .decodingError:
+            return "the response did not decode"
+        default:
+            return "\(lyricsError)"
+        }
     }
 
     // MARK: - 端点与常量

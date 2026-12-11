@@ -28,6 +28,9 @@ struct EeveeDebugSettingsView: View {
     /// 「测试 Apple Music 令牌」的结果（每步一行，失败停在那一步）。
     @State private var appleSelfTestLines: [String] = []
 
+    /// 自测在跑：整条链是同步网络请求，放后台队列，按钮与进度圈跟着这个状态走。
+    @State private var isAppleSelfTestRunning = false
+
     var body: some View {
         List {
             // 顶部警示：这一页是排查开关，不是日常设置。
@@ -151,20 +154,51 @@ struct EeveeDebugSettingsView: View {
     }
 
     /// 「测试 Apple Music 令牌」：结果直接画在按钮下面，同时写调试日志。
+    ///
+    /// 试的是**当前播放那首**：苹果的词库按 song id 走，拿写死的 `hello` 去试，经常命中一首
+    /// 没有歌词的歌，于是最后一步 404 看起来像令牌坏了。
+    ///
+    /// 没填 `media-user-token` 时按钮直接禁用：这条链第一步都走不过去，让它跑一遍只会得到
+    /// 一行 "no media-user-token"。
     @ViewBuilder private func appleMusicSelfTestSection() -> some View {
+        let hasToken = !UserDefaults.appleMusicMediaUserToken.isEmpty
         Section(
             header: Text("apple_self_test_section".localized),
-            footer: Text("apple_self_test_description".localized)
+            footer: Text(
+                (hasToken ? "apple_self_test_description" : "apple_self_test_need_token").localized
+            )
         ) {
-            Button("apple_self_test_run".localized) {
-                appleSelfTestLines = AppleMusicOfficialTtmlLyricsRepository.runTokenSelfTest()
+            Button {
+                runAppleMusicSelfTest()
+            } label: {
+                HStack(spacing: 8) {
+                    Text("apple_self_test_run".localized)
+                    if isAppleSelfTestRunning {
+                        ProgressView()
+                    }
+                }
             }
+            .disabled(!hasToken || isAppleSelfTestRunning)
+
             if !appleSelfTestLines.isEmpty {
                 Text(appleSelfTestLines.joined(separator: "\n"))
                     .font(.caption)
                     .monospaced()
                     .textSelection(.enabled)
             }
+        }
+    }
+
+    /// 自测在后台跑（`runTokenSelfTest` 会离开主线程），回来时复位按钮。
+    private func runAppleMusicSelfTest() {
+        let track = eeveeCurrentTrack()
+        let title = track?.trackTitle() ?? ""
+        let artist = track?.artistName() ?? ""
+        let query = [title, artist].filter { !$0.isEmpty }.joined(separator: " ")
+        isAppleSelfTestRunning = true
+        AppleMusicOfficialTtmlLyricsRepository.runTokenSelfTest(query: query) { lines in
+            appleSelfTestLines = lines
+            isAppleSelfTestRunning = false
         }
     }
 }

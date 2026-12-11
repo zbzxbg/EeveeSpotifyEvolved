@@ -99,7 +99,8 @@ livecontainer_sharing_description = "Share to LiveContainer and copy the URL if 
 
 lyrics_source_imported = "Imported file";
 apple_self_test_section = "Apple Music token";
-apple_self_test_description = "Runs the Apple Music lookups step by step and shows where it stops: web token, storefront, search, then lyrics.";
+apple_self_test_description = "Runs the Apple Music lyrics chain with the track that is playing, one step at a time, and shows where it stops: web token, storefront, search, then lyrics. A 404 on the last step means that song has no lyrics, not that the token is wrong.";
+apple_self_test_need_token = "Needs a media-user-token first: Settings, Experiments, Enable Apple Music official TTML lyrics.";
 apple_self_test_run = "Run self-test";
 karaoke_section = "Karaoke stem separation";
 karaoke_realtime = "Realtime pipeline";

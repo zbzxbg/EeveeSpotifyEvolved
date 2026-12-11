@@ -101,7 +101,8 @@ livecontainer_sharing_description = "如果不支持所选分享目标，则分�
 
 lyrics_source_imported = "导入文件";
 apple_self_test_section = "Apple Music 令牌";
-apple_self_test_description = "把 Apple Music 取词链路逐步跑一遍并显示停在哪一步：网页令牌 → storefront → 搜索 → 取词。";
+apple_self_test_description = "用当前播放的曲目把 Apple Music 取词链路逐步跑一遍，显示停在哪一步：网页令牌 → storefront → 搜索 → 取词。最后一步报 404 只说明这首歌没有歌词，不是令牌的问题。";
+apple_self_test_need_token = "需要先填 media-user-token：「设置 → 实验 → 启用 Apple Music 官方 TTML 歌词」。";
 apple_self_test_run = "运行自检";
 karaoke_section = "卡拉OK人声分离";
 karaoke_realtime = "实时链路";
