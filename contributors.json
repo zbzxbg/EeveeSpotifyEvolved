@@ -17,7 +17,7 @@
             {
                 "usernames": ["whoeevee"],
                 "displayName": "whoeevee",
-                "roles": ["Original Creator", "Former Developer"]
+                "roles": ["Original Creator"]
             },
             {
                 "usernames": ["jaydenjcpy"],
@@ -35,16 +35,6 @@
                 "roles": ["Upstream Developer"]
             },
             {
-                "usernames": ["Meeep1"],
-                "displayName": "Meeep1",
-                "roles": ["EeveeSpotifyRevivedPublic Developer"]
-            },
-            {
-                "usernames": ["Spikerko"],
-                "displayName": "Spikerko",
-                "roles": ["Upstream SpicyLyrics Developer"]
-            },
-            {
                 "usernames": ["estrogencat"],
                 "displayName": "estrogencat",
                 "roles": ["Upstream Icon Fixes"]
@@ -53,6 +43,22 @@
                 "usernames": ["asdfzxcvbn"],
                 "displayName": "asdfzxcvbn",
                 "roles": ["Former Collaborator"]
+            }
+        ]
+    },
+    {
+        "title": "Related projects",
+        "shuffled": false,
+        "contributors": [
+            {
+                "usernames": ["Meeep1"],
+                "displayName": "Meeep1",
+                "roles": ["EeveeSpotifyRevived Developer"]
+            },
+            {
+                "usernames": ["Spikerko"],
+                "displayName": "Spikerko",
+                "roles": ["Spicy Lyrics Developer"]
             }
         ]
     }
