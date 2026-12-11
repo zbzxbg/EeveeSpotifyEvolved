@@ -1,0 +1,119 @@
+import Foundation
+
+// 歌词逐行释义（Genius referents）的解析与行匹配回归测试（纯 Foundation，不联网）。
+//
+// 跑法（需要 Swift 工具链；本仓库本机没有，所以由 CI 跑）：
+//   swiftc Sources/EeveeSpotify/Screens/ArtistReleaseDisambiguation.swift \
+//          Sources/EeveeSpotify/Lyrics/Meanings/LyricsMeanings.swift \
+//          Tests/LyricsMeanings/main.swift \
+//          -o /tmp/lyrics-meanings-tests && /tmp/lyrics-meanings-tests
+
+private func require(_ condition: @autoclosure () -> Bool, _ message: String) {
+    guard condition() else { fatalError("FAIL: \(message)") }
+}
+
+// MARK: - referents 解析
+
+let referentsJSON = """
+{
+  "meta": { "status": 200 },
+  "response": {
+    "referents": [
+      {
+        "id": 1,
+        "fragment": "and the walls kept tumbling down",
+        "annotations": [
+          {
+            "id": 9001,
+            "verified": true,
+            "authors": [{ "user": { "name": "Bastille" } }],
+            "body": { "dom": "<p>This is about the 2011 riots.<br>He wrote it in one night.</p>" }
+          }
+        ]
+      },
+      {
+        "id": 2,
+        "fragment": "romanos &amp; kings",
+        "annotations": [
+          {
+            "id": 9002,
+            "verified": false,
+            "authors": [{ "user": { "name": "someone" } }],
+            "body": { "dom": "<p>Two households, both alike in dignity.</p>" }
+          }
+        ]
+      },
+      {
+        "id": 3,
+        "fragment": "no annotation yet",
+        "annotations": []
+      },
+      {
+        "id": 4,
+        "fragment": "written later",
+        "annotations": [
+          { "id": 9003, "verified": true, "body": { "dom": "" } }
+        ]
+      }
+    ]
+  }
+}
+"""
+
+let parsed = LyricsMeanings.meanings(fromReferents: Data(referentsJSON.utf8))
+require(parsed.count == 2, "only the entries with readable text survive, got \(parsed.count)")
+require(parsed[0].identifier == "9001", "the annotation id is kept")
+require(parsed[0].artistVerified, "verified annotations are flagged")
+require(parsed[0].author == "Bastille", "the author name comes from authors[].user.name")
+require(
+    parsed[0].body == "This is about the 2011 riots. He wrote it in one night.",
+    "the DOM is flattened, <br> splits the paragraphs, and tags are dropped: \(parsed[0].body)"
+)
+
+require(parsed[1].identifier == "9002", "unverified annotations are kept too, one tier lower")
+require(parsed[1].fragment == "romanos & kings", "HTML entities in the fragment are decoded")
+require(parsed[1].artistVerified == false, "unverified annotations stay unverified")
+
+require(
+    LyricsMeanings.meanings(fromReferents: Data("not json".utf8)).isEmpty,
+    "a body that is not JSON yields nothing"
+)
+
+// MARK: - 行匹配
+
+let lines = [
+    "I had a dream",
+    "and the walls kept tumbling down",
+    "in the city that we love",
+    "and the walls kept tumbling down",
+    "romanos & kings are playing",
+    "ashes to ashes",
+]
+
+let meanings = [
+    LyricMeaning(identifier: "a", fragment: "walls kept tumbling", body: "one", author: nil, artistVerified: false),
+    LyricMeaning(identifier: "b", fragment: "romanos & kings", body: "two", author: nil, artistVerified: true),
+    LyricMeaning(identifier: "c", fragment: "a", body: "three", author: nil, artistVerified: false),
+    LyricMeaning(identifier: "d", fragment: "not in this song at all", body: "four", author: nil, artistVerified: false),
+]
+
+let byLine = LyricsMeanings.associate(meanings, withLines: lines)
+require(byLine[1]?.map(\.identifier) == ["a"], "a partial fragment lands on its line")
+require(byLine[3] == nil, "a fragment that repeats is not attached to every occurrence")
+require(byLine[4]?.map(\.identifier) == ["b"], "the entity in the lyric line does not stop the match")
+require(byLine.values.flatMap { $0 }.contains(where: { $0.identifier == "c" }) == false,
+        "a one-letter fragment is too weak to attach")
+require(byLine.values.flatMap { $0 }.contains(where: { $0.identifier == "d" }) == false,
+        "a fragment from another song attaches nowhere")
+
+// 同一行挂两条：都留着，顺序按输入顺序。
+let stacked = LyricsMeanings.associate(
+    [
+        LyricMeaning(identifier: "x", fragment: "I had a dream", body: "x", author: nil, artistVerified: false),
+        LyricMeaning(identifier: "y", fragment: "had a dream", body: "y", author: nil, artistVerified: false),
+    ],
+    withLines: lines
+)
+require(stacked[0]?.map(\.identifier) == ["x", "y"], "two annotations on one line both stay, in order")
+
+print("lyrics meanings: all checks passed")

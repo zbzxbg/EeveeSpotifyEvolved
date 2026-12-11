@@ -224,6 +224,14 @@ jobs:
                  -o artist-concerts-tests
           ./artist-concerts-tests
 
+      - name: Lyrics meanings (Genius referents parsing and line match)
+        run: |
+          swiftc Sources/EeveeSpotify/Screens/ArtistReleaseDisambiguation.swift \
+                 Sources/EeveeSpotify/Lyrics/Meanings/LyricsMeanings.swift \
+                 Tests/LyricsMeanings/main.swift \
+                 -o lyrics-meanings-tests
+          ./lyrics-meanings-tests
+
       - name: URL ad classification (existing)
         run: |
           swiftc Tests/URLAdClassification/main.swift \
