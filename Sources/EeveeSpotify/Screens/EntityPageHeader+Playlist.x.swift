@@ -311,10 +311,13 @@ extension EntityPageHeaderManager {
                 "playlist page: hid Spotify's find-in-playlist field (it lives in PL.Header, not in the header block)"
             )
             reportPlaylistMetrics(headerRoot: headerRoot, findField: findField)
+            // 搜索框的输入由我们自己提供、过滤仍交给它（见 `PlaylistSearch`）。
+            PlaylistSearch.attach(to: findField, page: layout)
         }
 
         // 右缘 A–Z 索引条：只在"内容高 ≥ 3 屏"的那个列表上出现（见 `PlaylistAlphaIndex`）。
         PlaylistAlphaIndex.schedule(for: layout)
+        PlaylistSearch.schedule(for: layout)
 
         header.update(title: texts.title, creator: texts.creator, length: texts.length, about: texts.about)
 

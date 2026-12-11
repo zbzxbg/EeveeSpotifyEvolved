@@ -82,6 +82,7 @@
   "Screens/HomeHeaderAppearance.x.swift": 28,
   "Screens/HomeShortcutTiles.x.swift": 159,
   "Screens/PlaylistAlphaIndex.x.swift": 49,
+  "Screens/PlaylistSearch.x.swift": 34,
   "Screens/LibraryAppearance.x.swift": 36,
   "Screens/LibraryRowsAppearance.x.swift": 26,
   "Screens/LibrarySearchAppearance.x.swift": 13,

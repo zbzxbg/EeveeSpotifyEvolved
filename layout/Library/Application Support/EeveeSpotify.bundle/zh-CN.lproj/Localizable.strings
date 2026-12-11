@@ -850,3 +850,6 @@ lyrics_meanings_genius = "Genius 用户";
 lyrics_meanings_toggle = "逐行释义（Genius）";
 lyrics_meanings_footer = "歌词页长按有标注的那一行，弹出 Genius 上的注解。";
 playlist_alpha_index = "歌单字母索引";
+playlist_search = "搜索歌单";
+playlist_search_placeholder = "在歌单中搜索";
+playlist_search_cancel = "取消";
