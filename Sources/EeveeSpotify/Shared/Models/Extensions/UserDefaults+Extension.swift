@@ -114,10 +114,6 @@ extension UserDefaults {
     private static let artistConcertsKey = "artistConcerts"
     /// 歌词逐行释义（Genius 标注，见 `LyricsMeaningsSource`）。
     private static let lyricsMeaningsKey = "lyricsMeanings"
-    /// 歌单页右缘的 A–Z 索引条（见 `PlaylistAlphaIndex`）。
-    private static let playlistAlphaIndexKey = "playlistAlphaIndex"
-    /// 歌单内搜索（复用 Spotify 自己的「查找」过滤，见 `PlaylistSearch`）。
-    private static let playlistSearchKey = "playlistSearch"
     private static let homeTileTintKey = "homeTileTint"
     private static let miniBarRoundArtworkKey = "miniBarRoundArtwork"
 
@@ -214,8 +210,6 @@ extension UserDefaults {
         artistLogoKey,
         artistConcertsKey,
         lyricsMeaningsKey,
-        playlistAlphaIndexKey,
-        playlistSearchKey,
         homeTileTintKey,
         miniBarRoundArtworkKey,
 
@@ -964,35 +958,6 @@ extension UserDefaults {
         }
         set {
             container.set(newValue, forKey: artistConcertsKey)
-        }
-    }
-
-    /// 歌单页右缘的 A–Z 索引条。默认 **true**。
-    ///
-    /// 只认"内容高 ≥ 3 屏"的那个滚动视图；列表不够长时整条不画。
-    /// 中日韩开头的歌名归到 `#`（拉丁字母才有 A–Z 的意义）。
-    static var playlistAlphaIndex: Bool {
-        get {
-            container.object(forKey: playlistAlphaIndexKey) == nil
-                ? true
-                : container.bool(forKey: playlistAlphaIndexKey)
-        }
-        set {
-            container.set(newValue, forKey: playlistAlphaIndexKey)
-        }
-    }
-
-    /// 歌单内搜索。默认 **true**。
-    ///
-    /// 只是把我们输入的字转给 Spotify 自己的「在此页面上查找」，过滤与还原都由它做。
-    static var playlistSearch: Bool {
-        get {
-            container.object(forKey: playlistSearchKey) == nil
-                ? true
-                : container.bool(forKey: playlistSearchKey)
-        }
-        set {
-            container.set(newValue, forKey: playlistSearchKey)
         }
     }
 

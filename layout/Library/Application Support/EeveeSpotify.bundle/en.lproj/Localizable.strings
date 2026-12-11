@@ -866,7 +866,3 @@ lyrics_meanings_artist = "Artist";
 lyrics_meanings_genius = "Genius";
 lyrics_meanings_toggle = "Line meanings (Genius)";
 lyrics_meanings_footer = "Long-press a line when it carries a note from Genius.";
-playlist_alpha_index = "Playlist A to Z index";
-playlist_search = "Search this playlist";
-playlist_search_placeholder = "Search this playlist";
-playlist_search_cancel = "Cancel";
