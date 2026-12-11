@@ -709,7 +709,7 @@ enum SpotifyResponsePatcher {
             return true
         }
 
-        // 上报 / 遥测（设置页「隐私与上报」，默认关）。判据与功能白名单都在
+        // 上报 / 遥测（设置页「隐私与上报」，默认开）。判据与功能白名单都在
         // `TelemetryEndpointRules`，这里只是唯一那处接入点 —— 两条传输层
         // （`SPTDataLoaderService` 与 `HttpClientURLSession`）都会问到它。
         //

@@ -757,8 +757,8 @@ struct EeveeSpotify: Tweak {
         // 机制与证据见 `Screens/EntityPageAppearance.x.swift` 文件头。日志 tag：`[PageField]`。
         EntityPageAppearance.start()
 
-        // 隐私 / 触感 / Flag 覆盖都是"默认关、用户自己开"的，所以启动时把**实际生效值**
-        // 打出来：排查时"没生效"和"没开"是两件完全不同的事，没有这一行只能靠猜。
+        // 隐私 / 触感 / Flag 覆盖的默认值各不相同，所以启动时把**实际生效值**打出来：
+        // 排查时"没生效"和"没开"是两件完全不同的事，没有这一行只能靠猜。
         writeDebugLog(
             "[INIT] privacy: blockTelemetry="
                 + "\(UserDefaults.blockTelemetry ? "ON" : "OFF")"

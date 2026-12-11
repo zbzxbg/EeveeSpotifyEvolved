@@ -381,13 +381,14 @@ extension UserDefaults {
 
     // MARK: - 上报拦截（Privacy）
     //
-    // 「拦截上报」总开关，**默认关**。
+    // 「拦截上报」总开关，**默认开**。
     //
-    // 默认关：它改的是网络行为，而「哪些端点算上报」没法离线证实（见 `TelemetryEndpointRules`）。
-    // 让只观察不拦截的路去确认真实端点。
+    // 默认开：开箱就不把客户端日志与上报发出去，隐私上的默认值应当是"不发"。
+    // 「哪些端点算上报」由 `TelemetryEndpointRules` 判定（功能白名单优先，命中的一律放行）；
+    // 判据要扩，改那张表，不要在这里加特例。
     static var blockTelemetry: Bool {
         get {
-            container.object(forKey: blockTelemetryKey) as? Bool ?? false
+            container.object(forKey: blockTelemetryKey) as? Bool ?? true
         }
         set {
             container.set(newValue, forKey: blockTelemetryKey)
