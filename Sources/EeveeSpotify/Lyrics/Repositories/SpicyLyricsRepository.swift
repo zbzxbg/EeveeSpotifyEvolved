@@ -282,59 +282,87 @@ class SpicyLyricsRepository: LyricsRepository {
         guard let content = root["Content"]?.arrayValue else { return emptyDto() }
 
         let preserveWords = NgzhwmSettingsViewModel.isWordByWordLyricsEnabled
+        let hasTransliterations = root["HasTransliterations"]?.boolValue ?? false
 
-        var lines        = [LyricsLineDto]()
-        var hasTransliterations = root["HasTransliterations"]?.boolValue ?? false
+        var lines = [LyricsLineDto]()
+        var lineRomanizations = [String]()
+        var romanizedWordGroups = [[String]]()
         var droppedInterludes = 0
 
         for entry in content {
             guard entry["Type"]?.stringValue == "Vocal",
                   let lead = entry["Lead"] else { continue }
 
+            let syllables = lead["Syllables"]?.arrayValue ?? []
             let lineText: String
             var words: [LyricsWordDto]? = nil
-            if let syllables = lead["Syllables"]?.arrayValue, !syllables.isEmpty {
+            if !syllables.isEmpty {
                 // 拼接规则整体住在 `SpicySyllableText` 里（含「IsPartOfWord 是前瞻的」
-                // 那条坑；文件头有数据）。这里只负责取数据，不重复一份规则 ——
-                // 两份实现分叉过一次，代价是 36% 的歌词行拼错。
+                // 那条坑）。这里只负责取数据，不重复一份规则。
                 lineText = SpicySyllableText.joined(syllables)
                 words = preserveWords ? SpicySyllableText.words(syllables) : nil
-                if syllables.contains(where: { ($0["TransliteratedText"]?.stringValue ?? "").isEmpty == false }) {
-                    hasTransliterations = true
-                }
             } else if let text = lead["Text"]?.stringValue {
                 lineText = text
             } else {
                 continue
             }
 
-            // 间奏行**整行丢掉**，不再换成 `♪` 留在行里。
-            // 判据与理由见 `SpicyLineFilter`（呼吸灯的下一行有可能是 ♪，
-            // 而不是下一行歌词）。
+            // 间奏行**整行丢掉**，判据见 `SpicyLineFilter`。
             if SpicyLineFilter.isInterludeRow(lineText) {
                 droppedInterludes += 1
                 continue
             }
 
-            if (lead["TransliteratedText"]?.stringValue ?? "").isEmpty == false { hasTransliterations = true }
-
             let offsetMs = lead["StartTime"]?.doubleValue.map { Int($0 * 1000) }
-            lines.append(LyricsLineDto(content: lineText, offsetMs: offsetMs, words: words))
+            var line = LyricsLineDto(content: lineText, offsetMs: offsetMs, words: words)
+
+            // 转写：音节级优先（逐词那一行要它）；音节级缺了才退整组那份。
+            lineRomanizations.append(
+                SpicySyllableText.romanization(syllables)
+                    ?? Self.nonEmpty(lead["TransliteratedText"]?.stringValue)
+                    ?? ""
+            )
+
+            // 逐词罗马字：组数必须与词数一致，否则那一行退回静态画法。
+            if let words,
+               let groups = SpicySyllableText.romanizationWords(syllables),
+               groups.count == words.count {
+                romanizedWordGroups.append(groups)
+            } else {
+                romanizedWordGroups.append([])
+            }
+
+            // 副唱（`Background`）：与主词同一条拼接规则，位置按"谁先开口"判。
+            line.backgroundVocal = Self.backgroundVocal(from: entry, leadStartMs: offsetMs)
+
+            // 对唱分边：`OppositeAligned` 是"另一位歌手唱的一行"。
+            if entry["OppositeAligned"]?.boolValue == true {
+                line.agent = Self.oppositeSinger
+            }
+
+            lines.append(line)
         }
 
         logDroppedInterludes(droppedInterludes, kept: lines.count, shape: "Syllable")
 
-        // 解析层只把 `TransliteratedText` 当"有没有转写"的标记，**没有**把转写文本存进
-        // `officialRomanizedLines`。以前据此标 `.romanized`，显示层会以为官方罗马字已经在
-        // dto 里、跳过本地转换 ⇒ 屏幕上反而一行罗马字都没有。如实标 `.canBeRomanized`，
-        // 交给本地管线（与网易逐字那条路一致）。
-        if hasTransliterations {
-            writeDebugLog("[SpicyLyrics] transliterations present but not stored — romanizing locally")
+        let backgroundLines = lines.filter { $0.backgroundVocal != nil }.count
+        let oppositeAlignedLines = lines.filter { $0.agent?.isFlipped == true }.count
+        if backgroundLines > 0 || oppositeAlignedLines > 0 {
+            writeDebugLog(
+                "[SpicyLyrics] structure — \(backgroundLines) background line(s),"
+                    + " \(oppositeAlignedLines) opposite-aligned line(s)"
+            )
         }
+
         let romanization: LyricsRomanizationStatus = lines.map(\.content).canBeRomanized
             ? .canBeRomanized : .original
-
-        return LyricsDto(lines: lines, timeSynced: true, romanization: romanization)
+        let dto = LyricsDto(lines: lines, timeSynced: true, romanization: romanization)
+        return Self.adoptingOfficialRomanization(
+            dto,
+            lineRomanizations: lineRomanizations,
+            wordGroups: preserveWords ? romanizedWordGroups : [],
+            hasTransliterations: hasTransliterations
+        )
     }
 
     // MARK: Line lyrics
@@ -342,34 +370,49 @@ class SpicyLyricsRepository: LyricsRepository {
     private func parseLineLyrics(_ root: SLObjPackValue) -> LyricsDto {
         guard let content = root["Content"]?.arrayValue else { return emptyDto() }
 
-        var lines        = [LyricsLineDto]()
+        var lines = [LyricsLineDto]()
+        var lineRomanizations = [String]()
         let hasTransliterations = root["HasTransliterations"]?.boolValue ?? false
         var droppedInterludes = 0
 
         for entry in content {
             guard entry["Type"]?.stringValue == "Vocal" else { continue }
-            let text      = entry["Lead"]?["Text"]?.stringValue ?? entry["Text"]?.stringValue ?? ""
-            let startTime = entry["Lead"]?["StartTime"]?.doubleValue ?? entry["StartTime"]?.doubleValue
+            let lead = entry["Lead"]
+            let text = lead?["Text"]?.stringValue ?? entry["Text"]?.stringValue ?? ""
+            let startTime = lead?["StartTime"]?.doubleValue ?? entry["StartTime"]?.doubleValue
 
-            // 间奏行整行丢掉（同 `parseSyllableLyrics`，判据见 `SpicyLineFilter`）。
+            // 间奏行整行丢掉（同 `parseSyllableLyrics`）。
             if SpicyLineFilter.isInterludeRow(text) {
                 droppedInterludes += 1
                 continue
             }
-            lines.append(LyricsLineDto(content: text, offsetMs: startTime.map { Int($0 * 1000) }))
+
+            var line = LyricsLineDto(
+                content: text,
+                offsetMs: startTime.map { Int($0 * 1000) }
+            )
+            lineRomanizations.append(
+                Self.nonEmpty(lead?["TransliteratedText"]?.stringValue)
+                    ?? Self.nonEmpty(entry["TransliteratedText"]?.stringValue)
+                    ?? ""
+            )
+            if entry["OppositeAligned"]?.boolValue == true {
+                line.agent = Self.oppositeSinger
+            }
+            lines.append(line)
         }
 
         logDroppedInterludes(droppedInterludes, kept: lines.count, shape: "Line")
 
-        // 同 `parseSyllableLyrics`：转写文本没有存进 dto，不能标 `.romanized`
-        // （标了显示层就会跳过本地转换，屏幕上反而没有罗马字）。
-        if hasTransliterations {
-            writeDebugLog("[SpicyLyrics] transliterations present but not stored — romanizing locally")
-        }
         let romanization: LyricsRomanizationStatus = lines.map(\.content).canBeRomanized
             ? .canBeRomanized : .original
-
-        return LyricsDto(lines: lines, timeSynced: true, romanization: romanization)
+        let dto = LyricsDto(lines: lines, timeSynced: true, romanization: romanization)
+        return Self.adoptingOfficialRomanization(
+            dto,
+            lineRomanizations: lineRomanizations,
+            wordGroups: [],
+            hasTransliterations: hasTransliterations
+        )
     }
 
     // MARK: Static lyrics
@@ -380,24 +423,109 @@ class SpicyLyricsRepository: LyricsRepository {
         // · 或者跟 Syllable/Line 一样走 `Content: [{ Lead: { Text } }]`。
         // ⚠️ 只认第一种的话，v1 的 Static 曲目会拿到一份**空**歌词 —— 界面上就是"这首歌
         // 没有歌词"，比显示纯文本更糟。
-        var texts = [String]()
+        var entries: [(text: String, transliteration: String?)] = []
         if let rawLines = root["Lines"]?.arrayValue {
-            texts = rawLines.compactMap { $0["Text"]?.stringValue }
+            entries = rawLines.compactMap { line -> (text: String, transliteration: String?)? in
+                guard let text = line["Text"]?.stringValue else { return nil }
+                return (text: text, transliteration: Self.nonEmpty(line["TransliteratedText"]?.stringValue))
+            }
         }
-        if texts.isEmpty, let content = root["Content"]?.arrayValue {
-            texts = content.compactMap { $0["Lead"]?["Text"]?.stringValue ?? $0["Text"]?.stringValue }
+        if entries.isEmpty, let content = root["Content"]?.arrayValue {
+            entries = content.compactMap { entry -> (text: String, transliteration: String?)? in
+                guard let text = entry["Lead"]?["Text"]?.stringValue
+                        ?? entry["Text"]?.stringValue else { return nil }
+                return (text: text, transliteration: Self.nonEmpty(entry["TransliteratedText"]?.stringValue))
+            }
         }
 
         // 间奏行整行丢掉（同上面两条路，判据见 `SpicyLineFilter`）。
-        let before = texts.count
-        texts = texts.filter { !SpicyLineFilter.isInterludeRow($0) }
-        logDroppedInterludes(before - texts.count, kept: texts.count, shape: "Static")
+        let before = entries.count
+        entries = entries.filter { !SpicyLineFilter.isInterludeRow($0.text) }
+        logDroppedInterludes(before - entries.count, kept: entries.count, shape: "Static")
 
-        let lines = texts.map { LyricsLineDto(content: $0, offsetMs: nil) }
+        let lines = entries.map { LyricsLineDto(content: $0.text, offsetMs: nil) }
         let romanization: LyricsRomanizationStatus = lines.map(\.content).canBeRomanized
             ? .canBeRomanized : .original
-        return LyricsDto(lines: lines, timeSynced: false, romanization: romanization)
+        let dto = LyricsDto(lines: lines, timeSynced: false, romanization: romanization)
+        return Self.adoptingOfficialRomanization(
+            dto,
+            lineRomanizations: entries.map { $0.transliteration ?? "" },
+            wordGroups: [],
+            hasTransliterations: root["HasTransliterations"]?.boolValue ?? false
+        )
     }
+
+    // MARK: - Official romanization
+
+    /// 转写覆盖率过半才收：个别行缺转写可以接受，整首对不上就整份丢弃，
+    /// 让显示层退回本地转换（与 `AmllLyricsMapper` 同一条判据）。
+    private static func adoptingOfficialRomanization(
+        _ dto: LyricsDto,
+        lineRomanizations: [String],
+        wordGroups: [[String]],
+        hasTransliterations: Bool
+    ) -> LyricsDto {
+        guard lineRomanizations.count == dto.lines.count else { return dto }
+
+        // 只有 CJK 歌曲才收：显示层的"官方罗马字"判据里，日语开关对**任何**语言都成立
+        // （那是最早网易 `romalrc` 的口径）。英文歌若也存一份，逐词那一行会被画成
+        // 原文的复制品。
+        guard let languageCode = dto.lines.map(\.content).romanizationLanguageCode,
+              !languageCode.isEmpty else { return dto }
+
+        let covered = lineRomanizations.filter { !$0.isEmpty }.count
+        guard covered > 0, covered * 2 >= dto.lines.count else {
+            if hasTransliterations {
+                writeDebugLog(
+                    "[SpicyLyrics] official romanization covered \(covered)/\(dto.lines.count)"
+                        + " — discarded, romanizing locally"
+                )
+            }
+            return dto
+        }
+
+        var result = dto
+        result.languageCode = languageCode
+        result.officialRomanizedLines = lineRomanizations
+        if wordGroups.count == dto.lines.count, wordGroups.contains(where: { !$0.isEmpty }) {
+            result.officialRomanizedWordGroups = wordGroups
+        }
+        writeDebugLog(
+            "[SpicyLyrics] kept official romanization for \(covered)/\(dto.lines.count) line(s)"
+                + (result.officialRomanizedWordGroups.isEmpty ? "" : ", word groups present")
+        )
+        return result
+    }
+
+    /// 对唱里"另一边"的歌手。SL 不给名字，只给 `OppositeAligned` —— 名字留空，
+    /// 渲染层就不会画署名，只按 `isFlipped` 把这一行排到另一端。
+    private static var oppositeSinger: LyricsAgentDto {
+        LyricsAgentDto(identifier: "opposite", displayName: "", isGroup: false, isFlipped: true)
+    }
+
+    /// 副唱（`Background`）：与主词集合在一起的音节（每组一个 `VocalGroup`）。
+    private static func backgroundVocal(
+        from entry: SLObjPackValue,
+        leadStartMs: Int?
+    ) -> LyricsBackgroundVocalDto? {
+        guard let groups = entry["Background"]?.arrayValue, !groups.isEmpty else { return nil }
+        let syllables = groups.flatMap { $0["Syllables"]?.arrayValue ?? [] }
+        let words = SpicySyllableText.words(syllables)
+        guard !words.isEmpty else { return nil }
+
+        let firstStart = words.map(\.startMs).min() ?? 0
+        return LyricsBackgroundVocalDto(
+            syllables: words,
+            isBeforePrimary: leadStartMs.map { firstStart < $0 } ?? false
+        )
+    }
+
+    private static func nonEmpty(_ value: String?) -> String? {
+        guard let trimmed = value?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !trimmed.isEmpty else { return nil }
+        return trimmed
+    }
+
 
     /// 三条解析路共用的日志：只有真的丢了行才写（干净的歌一个字都不多）。
     private func logDroppedInterludes(_ dropped: Int, kept: Int, shape: String) {

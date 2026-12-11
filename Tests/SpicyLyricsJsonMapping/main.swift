@@ -188,6 +188,72 @@ require(
     "空白音节不该把实词吞掉"
 )
 
+// MARK: - 官方转写（`TransliteratedText`）：同样前瞻，但跟着转写那位走
+//
+// `TransliteratedIsPartOfWord` 与 `IsPartOfWord` 是两套标志：日文原文没有空格、罗马字有，
+// 所以转写的分写不能复用原文那一位。缺这两个字段时退回 `IsPartOfWord`。
+
+let transliteratedLongEnough = syllableValues(
+    #"""
+    [{"Text":"long","IsPartOfWord":false,"TransliteratedText":"long","TransliteratedIsPartOfWord":false},
+     {"Text":"e","IsPartOfWord":true,"TransliteratedText":"e","TransliteratedIsPartOfWord":true},
+     {"Text":"nough","IsPartOfWord":false,"TransliteratedText":"nough","TransliteratedIsPartOfWord":false}]
+    """#
+)
+require(
+    SpicySyllableText.romanization(transliteratedLongEnough) == "long enough",
+    "转写：long|e|nough → long enough"
+)
+require(
+    SpicySyllableText.romanizationWords(transliteratedLongEnough) == ["long", " e", "nough"],
+    "转写的逐词组：前导空格落在新词上"
+)
+require(
+    SpicySyllableText.romanizationWords(transliteratedLongEnough)?.count
+        == SpicySyllableText.words(transliteratedLongEnough).count,
+    "转写组数必须与词数一致（显示层按这个挂逐词）"
+)
+
+// 日文一行：一个词一个音节，转写是一个整词（没有原文空格可复用）。
+let japaneseWord = syllableValues(
+    #"[{"Text":"私","IsPartOfWord":false,"TransliteratedText":"watashi","TransliteratedIsPartOfWord":false}]"#
+)
+require(SpicySyllableText.romanization(japaneseWord) == "watashi", "日文转写：ひとつの词")
+require(SpicySyllableText.romanizationWords(japaneseWord) == ["watashi"], "日文转写的逐词组")
+
+// 空白音节不进组，但仍要推进前瞻状态。
+let transliteratedBlank = syllableValues(
+    #"""
+    [{"Text":"never","IsPartOfWord":false,"TransliteratedText":"never","TransliteratedIsPartOfWord":false},
+     {"Text":" ","IsPartOfWord":false,"TransliteratedText":" ","TransliteratedIsPartOfWord":false},
+     {"Text":"gonna","IsPartOfWord":false,"TransliteratedText":"gonna","TransliteratedIsPartOfWord":false}]
+    """#
+)
+require(
+    SpicySyllableText.romanization(transliteratedBlank) == "never gonna",
+    "转写里的空白音节不产生多余空格"
+)
+require(
+    SpicySyllableText.romanizationWords(transliteratedBlank) == ["never", " gonna"],
+    "转写逐词组跳过空白音节"
+)
+
+// 缺一个音节的转写 ⇒ 整行不采用（宁可退回本地转换，也不画半行）。
+let missingTransliteration = syllableValues(
+    #"""
+    [{"Text":"全","IsPartOfWord":false},
+     {"Text":"土","IsPartOfWord":false,"TransliteratedText":"do"}]
+    """#
+)
+require(
+    SpicySyllableText.romanization(missingTransliteration) == nil,
+    "缺转写的音节让整行退回本地转换"
+)
+require(
+    SpicySyllableText.romanizationWords(missingTransliteration) == nil,
+    "缺转写的音节让逐词组一起退回"
+)
+
 // MARK: - 间奏行筛选（`SpicyLineFilter`）
 //
 // 2026-10-25 用户报的现场：「呼吸灯的下一行有可能是 ♪，而不是下一行歌词」。

@@ -66,4 +66,66 @@ enum SpicySyllableText {
         }
         return words
     }
+
+    // MARK: - 官方转写（`TransliteratedText`）
+
+    /// 整行转写。与 `joined` 同一套**前瞻**拼写规则，只是读 `TransliteratedIsPartOfWord`
+    /// —— 罗马字可以按与原文不同的位置断词（日文原文没有空格、罗马字有），
+    /// 所以分写必须跟着转写那位走，不能复用 `IsPartOfWord`。
+    ///
+    /// 任何一个非空白音节缺转写就返回 nil：宁可整行退回本地转换，也不把半行当官方那份。
+    static func romanization(_ syllables: [SLObjPackValue]) -> String? {
+        var text = ""
+        var previousContinues = false
+        for syllable in syllables {
+            guard let piece = syllable["Text"]?.stringValue else { continue }
+            let isBlank = piece.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            if !isBlank {
+                guard let transliteration = transliteration(of: syllable) else { return nil }
+                if !text.isEmpty && !previousContinues {
+                    text += " "
+                }
+                text += transliteration
+            }
+            previousContinues = transliterationContinues(after: syllable)
+        }
+        return text.isEmpty ? nil : text
+    }
+
+    /// 逐词转写：每个**非空白**音节一组，组数与 `words(_:)` 一一对应。
+    ///
+    /// 前导空格落在「新词」上（判据同上，只看前一个音节的 `TransliteratedIsPartOfWord`）。
+    /// 缺任一非空白音节的转写 ⇒ nil（组数再对也不采用半份）。
+    static func romanizationWords(_ syllables: [SLObjPackValue]) -> [String]? {
+        var groups: [String] = []
+        var previousContinues = false
+        for syllable in syllables {
+            guard let piece = syllable["Text"]?.stringValue else { continue }
+            let isBlank = piece.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            if !isBlank {
+                guard let transliteration = transliteration(of: syllable) else { return nil }
+                let needsSpace = !groups.isEmpty && !previousContinues
+                groups.append((needsSpace ? " " : "") + transliteration)
+            }
+            previousContinues = transliterationContinues(after: syllable)
+        }
+        return groups.isEmpty ? nil : groups
+    }
+
+    /// 一个音节的转写；空串与缺字段都算「没有」。
+    private static func transliteration(of syllable: SLObjPackValue) -> String? {
+        guard let value = syllable["TransliteratedText"]?.stringValue, !value.isEmpty else {
+            return nil
+        }
+        return value
+    }
+
+    /// 这一位是不是「下一个音节的转写接着同一个词」。
+    ///
+    /// `TransliteratedIsPartOfWord` 只在与 `TransliteratedText` 同时出现时才有意义；
+    /// 缺字段时退回 `IsPartOfWord`（最接近的近似，且与原文那一行的分写一致）。
+    private static func transliterationContinues(after syllable: SLObjPackValue) -> Bool {
+        if let flag = syllable["TransliteratedIsPartOfWord"]?.boolValue { return flag }
+        return syllable["IsPartOfWord"]?.boolValue ?? false
+    }
 }
