@@ -216,6 +216,14 @@ jobs:
                  -o artist-release-disambiguation-tests
           ./artist-release-disambiguation-tests
 
+      - name: Artist concerts (Songkick parsing and artist match)
+        run: |
+          swiftc Sources/EeveeSpotify/Screens/ArtistReleaseDisambiguation.swift \
+                 Sources/EeveeSpotify/Artists/ArtistConcerts.swift \
+                 Tests/ArtistConcerts/main.swift \
+                 -o artist-concerts-tests
+          ./artist-concerts-tests
+
       - name: URL ad classification (existing)
         run: |
           swiftc Tests/URLAdClassification/main.swift \

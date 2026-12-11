@@ -39,6 +39,7 @@ struct PagesAppearanceSettingsView: View {
         var artistHideListeners = UserDefaults.artistHideListeners
         var artistHideTabs = UserDefaults.artistHideTabs
         var artistLogo = UserDefaults.artistLogo
+        var artistConcerts = UserDefaults.artistConcerts
         var artistBioSource = UserDefaults.artistBioSource
 
         /// 首页头部三态 —— **派生值**，不落盘（真值仍是上面两个键）。
@@ -242,6 +243,19 @@ struct PagesAppearanceSettingsView: View {
                         // 关掉时页头当场把文字写回来（`ArtistLogoSource.apply` 里那条 guard）。
                         ArtistLogoSource.reset()
                         EntityPageHeaderManager.reapplyArtistPageAppearance()
+                    }
+                )
+                Toggle(
+                    "artist_concerts".localized,
+                    isOn: settingsShadowBinding($shadow.artistConcerts) { value in
+                        UserDefaults.artistConcerts = value
+                        // 关掉当场收掉那一格（设置页盖在艺人页上，那一页不一定会再布局一次）；
+                        // 打开则重新走一遍艺人页的布局拍 —— 有缓存当场画，没有就取一次。
+                        if value {
+                            EntityPageHeaderManager.reapplyArtistPageAppearance()
+                        } else {
+                            EntityPageHeaderConcerts.hideCurrent()
+                        }
                     }
                 )
             }

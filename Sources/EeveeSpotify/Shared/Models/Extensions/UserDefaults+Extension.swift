@@ -110,6 +110,8 @@ extension UserDefaults {
     private static let artistHideTabsKey = "artistHideTabs"
     /// 歌手标识：Apple Music 有这位艺人的设计字标时替换页头那行名字（见 `ArtistLogoSource`）。
     private static let artistLogoKey = "artistLogo"
+    /// 艺人页的「巡演」卡片（数据来自 Songkick，见 `ArtistConcertsSource`）。
+    private static let artistConcertsKey = "artistConcerts"
     private static let homeTileTintKey = "homeTileTint"
     private static let miniBarRoundArtworkKey = "miniBarRoundArtwork"
 
@@ -204,6 +206,7 @@ extension UserDefaults {
         artistHideListenersKey,
         artistHideTabsKey,
         artistLogoKey,
+        artistConcertsKey,
         homeTileTintKey,
         miniBarRoundArtworkKey,
 
@@ -937,6 +940,21 @@ extension UserDefaults {
         }
         set {
             container.set(newValue, forKey: artistLogoKey)
+        }
+    }
+
+    /// 艺人页的「巡演」卡片（页头下面第二格，数据来自 Songkick 公开页）。默认 **true**。
+    ///
+    /// 关掉时**一次网络都不发**（`EntityPageHeaderConcerts.schedule` 先看这一颗）。
+    /// 只有艺人页会读它，不影响专辑 / 歌单页。
+    static var artistConcerts: Bool {
+        get {
+            container.object(forKey: artistConcertsKey) == nil
+                ? true
+                : container.bool(forKey: artistConcertsKey)
+        }
+        set {
+            container.set(newValue, forKey: artistConcertsKey)
         }
     }
 

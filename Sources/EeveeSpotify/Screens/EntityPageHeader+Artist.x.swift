@@ -365,6 +365,9 @@ extension EntityPageHeaderManager {
         // · **艺人之选**是 Spotify 自己的板块，只能从页面里读（`captureArtistPick`）；
         // · 读不到（多半是没滚到 / 这位艺人没有那一块）⇒ 退回 `ArtistLatestReleaseSource`。
         scheduleLatestRelease(for: headerView, name: name)
+        // 巡演：页头下面**第二格**（「最新发布」下面）。两格各占一行，stack 依次把列表推下去，
+        // 不与「最新发布」抢同一格（见 `EntityPageHeaderConcerts`）。
+        EntityPageHeaderConcerts.schedule(for: headerView, name: name)
         // 「艺人之选」优先：它就在同一页上（懒加载板块），滚到那一块时读一次就换掉卡片内容。
         captureArtistPick(in: page)
         // 「热门新歌」那一块也在同一页上 ⇒ 卡片的数据**从页面读**；苹果目录只当最后兜底
