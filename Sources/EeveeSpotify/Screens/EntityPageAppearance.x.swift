@@ -1915,7 +1915,9 @@ enum EntityPageAppearance {
         // 专辑页：root 有 id，封面元素也有 id。
         if let page = frontEntityPage(in: window) {
             let cover = firstView(in: page, withAnyIdentifier: coverIdentifiers)
-            let color = cover.flatMap(coverColor)
+            // 动效头图在播时底色跟**那条视频**的 `bgColor` 走（见 `EntityMotionArtwork.fieldColour`）：
+            // 静态照片与视频往往不是一个调子，按照片取色就成了"画面在动、底色不动"。
+            let color = EntityMotionArtwork.fieldColour(in: page) ?? cover.flatMap(coverColor)
             // ⚠️ 拿不到颜色时**不许静默**：
             // 报一次，说明是"页面认出来了、图还没加载"还是"封面元素压根没找到"。
             if color == nil, !didReportMissingColour {

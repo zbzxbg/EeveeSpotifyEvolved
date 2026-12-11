@@ -24,7 +24,8 @@ import UIKit
 ///
 /// 每一档都是 `{ previewFrame, video }`，`video` 是一条 HLS 地址（**结尾没有 `.m3u8`**，
 /// 别拿扩展名判 HLS）。`previewFrame` 里还带 `bgColor` / `textColor1…4` —— 那是 Apple
-/// 按可读性算好的配色，将来做"浅底黑字"应该用它，而不是自己压饱和度再猜阈值。
+/// 按可读性算好的配色：`bgColor` 就是这条视频的页面底色（见 `fieldColour`），
+/// `textColor1…4` 留给将来的"浅底黑字"，不要自己压饱和度再猜阈值。
 ///
 /// ## 两条解析路，匹配判据不一样
 ///
@@ -117,6 +118,8 @@ enum EntityMotionArtwork {
     private static var pendingSubject: Subject?
     private static var pendingTicks = 0
     private static var readyVideo: URL?
+    /// 这一条视频的**页面底色**（AM 的 `previewFrame.bgColor`，见 `fieldColour`）。
+    private static var readyFieldColour: UIColor?
     private static var failedSubjects: Set<String> = []
     private static var resolveTask: Task<Void, Never>?
 
@@ -171,6 +174,7 @@ enum EntityMotionArtwork {
             writeDebugLog("[\(logTag)] subject → \(identity)")
             teardownPlayer()
             readyVideo = nil
+            readyFieldColour = nil
             subjectBeingResolved = subject
             guard !failedSubjects.contains(identity) else { return }
             startResolve(subject: subject)
@@ -201,6 +205,20 @@ enum EntityMotionArtwork {
     /// 页面离开（不在屏上）时调：停止解码，但**保留解析结果**，同一主体回来秒开。
     static func pause() {
         player?.pause()
+    }
+
+    /// 这一页动效头图的底色 —— AM 给那条视频算好的 `previewFrame.bgColor`。
+    ///
+    /// 页面取色底（`EntityPageAppearance`）拿它当封面颜色：静态照片与视频常常**不是一个
+    /// 调子**（同一页照片偏棕、视频偏青蓝），底色跟着视频走才对得上画面。
+    ///
+    /// 只在动效层**真的画在这一页上、而且第一帧已经解出来**时返回：其余时刻屏幕上还是静态
+    /// 照片（`attach` 在 `readyToPlay` 之前不按住照片），颜色该留在照片那一档 —— 换色的时刻
+    /// 正好落在"动图出现"的那一刻。要求播放层是这一页的后代，翻页时不会把上一位的颜色带过来。
+    static func fieldColour(in page: UIView) -> UIColor? {
+        guard let playerView, playerView.window != nil, playerView.isDescendant(of: page),
+              player?.currentItem?.status == .readyToPlay else { return nil }
+        return readyFieldColour
     }
 
     /// 真的离开实体页（`EntityPageAppearance` 收尾时调）：把播放层摘掉。
@@ -391,11 +409,14 @@ enum EntityMotionArtwork {
                     await MainActor.run {
                         guard subjectBeingResolved == subject else { return }
                         readyVideo = local
+                        readyFieldColour = match.fieldColourHex.flatMap { hex in UIColor(hexString: hex) }
                         resolveTask = nil
+                        let colourNote = match.fieldColourHex.map { ", field colour #\($0)" } ?? ""
                         writeDebugLog(
                             "[\(logTag)] ready — \(match.kind) \(match.entityID),"
                                 + " \(max(1, byteSize(local) / 1024)) KB,"
                                 + " \(match.logDescription)"
+                                + colourNote
                         )
                     }
                     return
@@ -409,6 +430,7 @@ enum EntityMotionArtwork {
                     failedSubjects.insert(identity)
                     // 只记"别再试了"，别让它无限长（一个人刷几百个页面也不涨）。
                     if failedSubjects.count > 64 { failedSubjects.removeAll() }
+                    readyFieldColour = nil
                     resolveTask = nil
                     writeDebugLog("[\(logTag)] skipped \"\(identity)\" — \(message)")
                 }
@@ -416,13 +438,22 @@ enum EntityMotionArtwork {
         }
     }
 
-    /// 一次解析的产物：视频地址 + 缓存 key 的原料 + 一行日志。
+    /// 一次解析的产物：视频地址 + 缓存 key 的原料 + 页面底色 + 一行日志。
     private struct Match {
         let video: URL
         let cacheKey: String
         let kind: String
         let entityID: String
         let logDescription: String
+        /// AM 给这条视频算好的 `previewFrame.bgColor`（见 `fieldColour`）。没有就是 nil。
+        let fieldColourHex: String?
+    }
+
+    /// `editorialVideo` 里的一档：`{ previewFrame, video }`。
+    private struct Variant {
+        let video: URL
+        /// AM 的配色字段：不带 `#` 的 6 位十六进制（`"0f6b88"`）。
+        let fieldColourHex: String?
     }
 
     private static func resolve(
@@ -434,7 +465,7 @@ enum EntityMotionArtwork {
         switch subject {
         case .artist(let name):
             guard let matchedID = await artistID(name: name, storefront: storefront, token: token),
-                  let video = await editorialVideo(
+                  let variant = await editorialVideo(
                       path: "artists/\(matchedID)",
                       storefront: storefront,
                       keys: artistKeys,
@@ -444,11 +475,12 @@ enum EntityMotionArtwork {
             // 缓存 key 与上一版逐字一致（`<storefront>-<artistID>-motion`）⇒ 已经下过的艺人
             // 不会因为这次改动再下一次。
             return Match(
-                video: video,
+                video: variant.video,
                 cacheKey: "\(storefront)-\(matchedID)-motion",
                 kind: "artist",
                 entityID: matchedID,
-                logDescription: "\"\(name)\""
+                logDescription: "\"\(name)\"",
+                fieldColourHex: variant.fieldColourHex
             )
 
         case .album(let name, let artist):
@@ -464,7 +496,8 @@ enum EntityMotionArtwork {
                 cacheKey: "\(storefront)-album-\(match.albumID)-motion",
                 kind: "album",
                 entityID: match.albumID,
-                logDescription: "\"\(match.name)\" by \"\(match.artistName)\""
+                logDescription: "\"\(match.name)\" by \"\(match.artistName)\"",
+                fieldColourHex: match.fieldColourHex
             )
         }
     }
@@ -528,7 +561,7 @@ enum EntityMotionArtwork {
         storefront: String,
         token: String,
         deadline: Date
-    ) async -> (video: URL, albumID: String, name: String, artistName: String)? {
+    ) async -> (video: URL, fieldColourHex: String?, albumID: String, name: String, artistName: String)? {
         var components = URLComponents(string: "\(apiBase)/v1/catalog/\(storefront)/search")
         // 有艺名就一起带上（检索排序会更准），但**判据**在下面那两道，不靠检索本身。
         let term = artist.isEmpty ? name : "\(artist) \(name)"
@@ -558,13 +591,19 @@ enum EntityMotionArtwork {
             guard artist.isEmpty || foundArtist.isEmpty
                 || LockArtworkMatch.sharesArtistName(foundArtist, artist) else { continue }
             guard let editorial = attributes["editorialVideo"] as? [String: Any],
-                  let video = firstVideo(in: editorial, keys: albumKeys) else { continue }
+                  let variant = firstVariant(in: editorial, keys: albumKeys) else { continue }
 
             writeDebugLog(
                 "[\(logTag)] album matched — \"\(found)\" by \"\(foundArtist)\""
                     + " (album \(id), \(storefront))"
             )
-            return (video: video, albumID: id, name: found, artistName: foundArtist)
+            return (
+                video: variant.video,
+                fieldColourHex: variant.fieldColourHex,
+                albumID: id,
+                name: found,
+                artistName: foundArtist
+            )
         }
         return nil
     }
@@ -577,7 +616,7 @@ enum EntityMotionArtwork {
         keys: [String],
         token: String,
         deadline: Date
-    ) async -> URL? {
+    ) async -> Variant? {
         guard Date() < deadline,
               let url = URL(string: "\(apiBase)/v1/catalog/\(storefront)/\(path)?extend=editorialVideo"),
               let root = await json(url, token: token),
@@ -586,15 +625,20 @@ enum EntityMotionArtwork {
               let editorial = attributes["editorialVideo"] as? [String: Any] else {
             return nil
         }
-        return firstVideo(in: editorial, keys: keys)
+        return firstVariant(in: editorial, keys: keys)
     }
 
-    private static func firstVideo(in editorial: [String: Any], keys: [String]) -> URL? {
+    /// 档位优先序里第一条**带视频**的那一档。
+    ///
+    /// `previewFrame.bgColor` 与视频同档取：视频与它的预览帧、配色是一套东西
+    /// （同一页另一档的 `bgColor` 可能完全不是一个色相）。
+    private static func firstVariant(in editorial: [String: Any], keys: [String]) -> Variant? {
         for key in keys {
             guard let variant = editorial[key] as? [String: Any],
                   let video = variant["video"] as? String,
                   let url = URL(string: video) else { continue }
-            return url
+            let preview = variant["previewFrame"] as? [String: Any]
+            return Variant(video: url, fieldColourHex: preview?["bgColor"] as? String)
         }
         return nil
     }
