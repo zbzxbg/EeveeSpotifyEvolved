@@ -11,7 +11,6 @@ import UIKit
 enum PlaylistSearch {
 
     private static weak var spotifyField: UITextField?
-    private static weak var spotifyField: UITextField?
     private static weak var bar: PlaylistSearchBar?
     private static weak var button: UIButton?
     private static weak var currentPage: UIView?
