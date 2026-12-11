@@ -115,6 +115,7 @@ extension NowPlayingLyricsPlate {
         applyNoticeLabel(notice, in: container)
 
         if let host = currentHost(for: page) {
+            host.refreshTrackMetadata()
             let version = currentLyricsVersion
             if host.isCurrent(version: version, trackId: trackId, isStatic: isStatic) {
                 // 最新 → 这一拍只驱动时间轴。
@@ -207,6 +208,7 @@ extension NowPlayingLyricsPlate {
         applyNoticeLabel(notice, in: container)
 
         guard let host = currentHost(for: page) else { return false }
+        host.refreshTrackMetadata()
         let version = currentLyricsVersion
         if host.isCurrent(version: version, trackId: trackId, isStatic: isStatic) {
             // 最新：只驱动时间轴。

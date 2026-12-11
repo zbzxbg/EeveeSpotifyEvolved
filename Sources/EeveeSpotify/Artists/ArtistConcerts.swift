@@ -54,7 +54,9 @@ enum ArtistConcerts {
 
     /// 搜索页里所有 `/artists/<id>` 链接及其锚文本。
     private static func artistLinks(in html: String) -> [(String, String)] {
-        let pattern = #"<a[^>]*href="(?:https?://[^"]*)?/artists/(\d+)"[^>]*>(.*?)</a>"#
+        // 链接带 slug（`/artists/217815-taylor-swift`）：只认 `<id>"` 那种纯数字形态
+        // 会一个链接都匹配不上，搜索页等于没解析。
+        let pattern = #"<a[^>]*href="(?:https?://[^"]*)?/artists/(\d+)(?:-[^"]*)?"[^>]*>(.*?)</a>"#
         guard let regex = try? NSRegularExpression(
             pattern: pattern,
             options: [.caseInsensitive, .dotMatchesLineSeparators]
@@ -189,9 +191,23 @@ enum ArtistConcerts {
         return formatter
     }()
 
+    /// 日历页里的 `startDate` 是**当地时间、不带时区**（既没有 `Z` 也没有 `+0800`）。
+    /// `ISO8601DateFormatter` 的 `.withInternetDateTime` 要求时区，这种串它会返回 nil；
+    /// 而 `dayFormatter` 又吃不下带 `T` 的整串 ⇒ 两条都落空，整页演出被丢光。
+    ///
+    /// 按设备时区解释：卡片只显示「几月几号」，跟页面写的那个日期保持一致比"换算到
+    /// 观众所在地"更重要（场馆时区拿不到，猜反而会差一天）。
+    private static let localDateTimeFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyy-MM-dd'T'HH:mm:ss"
+        return formatter
+    }()
+
     static func parseDate(_ raw: String) -> Date? {
         if let date = isoFormatter.date(from: raw) { return date }
         if let date = isoFractionalFormatter.date(from: raw) { return date }
+        if let date = localDateTimeFormatter.date(from: raw) { return date }
         return dayFormatter.date(from: raw)
     }
 

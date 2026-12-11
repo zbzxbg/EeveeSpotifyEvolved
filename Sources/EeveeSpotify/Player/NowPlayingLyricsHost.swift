@@ -48,6 +48,20 @@ final class NowPlayingLyricsHost {
             && renderedRomanization == Self.romanizationFingerprint()
     }
 
+    /// 当前曲目的歌名 / 歌手。
+    ///
+    /// 这一层原来把这两个字段写死成空串 ⇒ `AppleMusicLyricsOverlayView` 里的
+    /// `loadMeaningsIfNeeded`（空标题直接返回）永远取不到 Genius 释义。
+    /// 取值来源与 `AppleMusicLyricsOverlayHost.refreshShellMetadata()` 一致：播放器。
+    static func currentTrackMetadata() -> (title: String, artist: String) {
+        let track = eeveeCurrentTrack()
+        let title = track?.trackTitle() ?? ""
+        let artist = (EeveeSpotify.hookTarget == .lastAvailableiOS14
+            ? track?.artistTitle()
+            : track?.artistName()) ?? ""
+        return (title, artist)
+    }
+
     func mount(
         in container: UIView,
         lines: [LyricLine],
@@ -57,6 +71,7 @@ final class NowPlayingLyricsHost {
         sideInset: CGFloat,
         onSeek: ((TimeInterval) -> Void)?
     ) {
+        let metadata = Self.currentTrackMetadata()
         let root = AppleMusicLyricsOverlayView(
             lines: lines,
             // `.card` 与"透明档"一起用：不画任何背景（播放器这一档底下是整页取色底）。
@@ -70,8 +85,8 @@ final class NowPlayingLyricsHost {
             // ⇒ 去藏原生入口（`lyrics-share-button` 那一批）没用，屏幕上那一行纹丝不动。
             showsPreviewHeader: false,
             onSeek: onSeek,
-            trackTitle: "",
-            trackArtist: "",
+            trackTitle: metadata.title,
+            trackArtist: metadata.artist,
             // ⚠️ **参数顺序必须与结构体里的属性声明顺序完全一致** —— SwiftUI 的逐成员初始化器
             // 是位置敏感的（CI 抓到：把 `transparentBackdrop`
             // 后面，编译器报 "argument labels do not match"）。
@@ -140,8 +155,24 @@ final class NowPlayingLyricsHost {
         renderedRomanization = Self.romanizationFingerprint()
     }
 
+    /// 歌名/歌手变了就写进 rootView。
+    ///
+    /// 不只是换歌时：`mount` 那一拍播放器可能还没报出标题（为空串），
+    /// 而取释义只在 `.onChange(of: trackTitle)` 上重试 ⇒ 不补这一步，这一程就一直空着。
+    func refreshTrackMetadata() {
+        guard let hosting = hostingController else { return }
+        let metadata = Self.currentTrackMetadata()
+        if hosting.rootView.trackTitle != metadata.title {
+            hosting.rootView.trackTitle = metadata.title
+        }
+        if hosting.rootView.trackArtist != metadata.artist {
+            hosting.rootView.trackArtist = metadata.artist
+        }
+    }
+
     func updateLines(_ lines: [LyricLine], version: Int, trackId: String, isStatic: Bool) {
         guard let hosting = hostingController else { return }
+        refreshTrackMetadata()
         hosting.rootView.lines = lines
         hosting.rootView.isStatic = isStatic
         renderedVersion = version

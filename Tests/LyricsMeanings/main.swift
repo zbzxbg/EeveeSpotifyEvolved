@@ -79,6 +79,53 @@ require(
     "a body that is not JSON yields nothing"
 )
 
+// 线上 `body.dom` 是富文本树（`{tag, children}`），不是 HTML 串。
+let richTextJSON = """
+{
+  "response": {
+    "referents": [
+      {
+        "id": 5,
+        "fragment": "I used to think I was smart\\nBut you made me look so naive",
+        "annotations": [
+          {
+            "id": 9005,
+            "verified": false,
+            "body": {
+              "dom": {
+                "tag": "root",
+                "children": [
+                  {
+                    "tag": "p",
+                    "children": [
+                      "Self-deprecation runs through her music, for example in ",
+                      { "tag": "a", "children": "“brutal”" },
+                      " on the first album."
+                    ]
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      }
+    ]
+  }
+}
+"""
+
+let richParsed = LyricsMeanings.meanings(fromReferents: Data(richTextJSON.utf8))
+require(richParsed.count == 1, "a rich-text body still yields an annotation, got \(richParsed.count)")
+require(
+    richParsed[0].body
+        == "Self-deprecation runs through her music, for example in “brutal” on the first album.",
+    "the rich-text tree is flattened into one line: \(richParsed[0].body.isEmpty ? "<empty>" : richParsed[0].body)"
+)
+require(
+    richParsed[0].fragment.contains("\n"),
+    "a multi-line fragment keeps its line break for the line matcher"
+)
+
 // MARK: - 行匹配
 
 let lines = [
@@ -115,6 +162,24 @@ let stacked = LyricsMeanings.associate(
     withLines: lines
 )
 require(stacked[0]?.map(\.identifier) == ["x", "y"], "two annotations on one line both stay, in order")
+
+// 覆盖两行的 referent：整段对不上任何一行，要退到逐行去对。
+let spanning = LyricsMeanings.associate(
+    [
+        LyricMeaning(
+            identifier: "s",
+            fragment: "I had a dream\nashes to ashes",
+            body: "s",
+            author: nil,
+            artistVerified: false
+        )
+    ],
+    withLines: lines
+)
+require(
+    spanning[0]?.map(\.identifier) == ["s"],
+    "a fragment spanning two lines lands on the first line it matches"
+)
 
 
 // MARK: - 搜歌 → id

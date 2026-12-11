@@ -70,12 +70,16 @@ enum ArtistConcertsSource {
 
         searchArtistID(artist: artist) { identifier in
             guard let identifier else {
+                writeDebugLog("[ArtistConcerts] \(artist): no Songkick artist id on the search page")
                 finish(key: key, concerts: [], completion: completion)
                 return
             }
             let calendar = "https://www.songkick.com/artists/\(identifier)/calendar"
             fetchHTML(calendar) { body in
                 let concerts = body.map { ArtistConcerts.concerts(inCalendarHTML: $0) } ?? []
+                writeDebugLog(
+                    "[ArtistConcerts] \(artist): id \(identifier), \(concerts.count) upcoming show(s)"
+                )
                 finish(key: key, concerts: concerts, completion: completion)
             }
         }
@@ -120,6 +124,8 @@ enum ArtistConcertsSource {
             // 网页并不全是 200：Songkick 对没有日历的艺人会给 304/404，
             // 那也算"没有演出"，只有非 2xx/3xx 才当成失败（一样当空）。
             guard let data, let http = response as? HTTPURLResponse, (200..<400).contains(http.statusCode) else {
+                let status = (response as? HTTPURLResponse)?.statusCode ?? -1
+                writeDebugLog("[ArtistConcerts] GET \(urlString) -> \(status)")
                 completion(nil)
                 return
             }

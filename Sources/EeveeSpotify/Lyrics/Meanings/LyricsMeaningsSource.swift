@@ -60,11 +60,15 @@ enum LyricsMeaningsSource {
 
         searchSongID(title: title, artist: artist) { songID in
             guard let songID else {
+                writeDebugLog("[Meanings] \(title) — \(artist): no Genius song match")
                 finish(trackID: trackID, meanings: [], completion: completion)
                 return
             }
             getJSON("https://genius.com/api/referents?song_id=\(songID)") { data in
                 let meanings = data.map(LyricsMeanings.meanings(fromReferents:)) ?? []
+                writeDebugLog(
+                    "[Meanings] \(title) — \(artist): song \(songID), \(meanings.count) annotation(s)"
+                )
                 finish(trackID: trackID, meanings: meanings, completion: completion)
             }
         }
@@ -119,7 +123,9 @@ enum LyricsMeaningsSource {
         request.setValue("EeveeSpotify", forHTTPHeaderField: "User-Agent")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         session.dataTask(with: request) { data, response, _ in
-            guard let data, let http = response as? HTTPURLResponse, http.statusCode == 200 else {
+            let status = (response as? HTTPURLResponse)?.statusCode ?? -1
+            guard let data, status == 200 else {
+                writeDebugLog("[Meanings] HTTP \(status) \(urlString)")
                 completion(nil)
                 return
             }

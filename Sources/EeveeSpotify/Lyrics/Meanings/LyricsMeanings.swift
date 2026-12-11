@@ -22,7 +22,7 @@ enum LyricsMeanings {
     /// `GET https://genius.com/api/referents?song_id=<id>` 的响应体。
     ///
     /// 结构：`response.referents[]`，每条带 `fragment`（被高亮的原文）、`annotations[]`
-    /// （`body.dom` 是 HTML、`authors[].user.name`、`verified`）。一条 referent 没有可读正文
+    /// （`body.dom`、`authors[].user.name`、`verified`）。一条 referent 没有可读正文
     /// 就整条丢（Genius 里存在只有 fragment、annotation 还没写出来的条目）。
     static func meanings(fromReferents data: Data) -> [LyricMeaning] {
         guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
@@ -32,7 +32,7 @@ enum LyricsMeanings {
         var result: [LyricMeaning] = []
         var seen = Set<String>()
         for (index, referent) in referents.enumerated() {
-            let fragment = plainText(referent["fragment"] as? String ?? "")
+            let fragment = fragmentText(referent["fragment"] as? String ?? "")
             guard !fragment.isEmpty else { continue }
 
             guard let annotations = referent["annotations"] as? [[String: Any]] else { continue }
@@ -60,12 +60,56 @@ enum LyricsMeanings {
         return result
     }
 
+    /// 一条 referent 的正文。
+    ///
+    /// `body.dom` 有两种形态：旧版是 HTML 串（`"<p>…<br>…</p>"`），现在给的是**富文本树**
+    /// （`{"tag": "root", "children": [...]}`）。只认字符串会让每一条标注都被丢掉 ——
+    /// 线上拿到的全是后者。
     private static func annotationText(of annotation: [String: Any]) -> String? {
-        guard let body = annotation["body"] as? [String: Any],
-              let dom = body["dom"] as? String else { return nil }
-        let text = plainText(dom)
+        guard let body = annotation["body"] as? [String: Any], let dom = body["dom"] else {
+            return nil
+        }
+        let text: String
+        if let html = dom as? String {
+            text = plainText(html)
+        } else {
+            text = richTextPlainText(dom)
+        }
         return text.isEmpty ? nil : text
     }
+
+    /// 把富文本树拼成一行文字（块级标签之间留空格，免得两段的首尾粘成一个词）。
+    private static func richTextPlainText(_ node: Any) -> String {
+        var pieces: [String] = []
+        appendRichText(node, into: &pieces)
+        return pieces
+            .joined()
+            .split(whereSeparator: { $0.isWhitespace })
+            .joined(separator: " ")
+    }
+
+    private static func appendRichText(_ node: Any, into pieces: inout [String]) {
+        if let text = node as? String {
+            pieces.append(text)
+            return
+        }
+        if let array = node as? [Any] {
+            for child in array { appendRichText(child, into: &pieces) }
+            return
+        }
+        guard let object = node as? [String: Any] else { return }
+        let tag = (object["tag"] as? String)?.lowercased() ?? ""
+        let breaksLine = richTextBlockTags.contains(tag)
+        if breaksLine { pieces.append(" ") }
+        if let children = object["children"] {
+            appendRichText(children, into: &pieces)
+        }
+        if breaksLine { pieces.append(" ") }
+    }
+
+    private static let richTextBlockTags: Set<String> = [
+        "p", "br", "div", "li", "ul", "ol", "blockquote", "h1", "h2", "h3", "h4",
+    ]
 
     // MARK: - 搜歌
 
@@ -108,21 +152,39 @@ enum LyricsMeanings {
 
         var byLine: [Int: [LyricMeaning]] = [:]
         for meaning in meanings {
-            let fragment = normalized(meaning.fragment)
-            guard fragment.count >= 2 else { continue }
-
-            // 先找"整行相等"，再退到"行里包含片段"：同一片段在一首歌里常重复出现，
-            // 整行相等那一档不会把释义挂到副歌的每一遍上（只挂第一处）。
-            var target: Int?
-            if let exact = normalizedLines.firstIndex(of: fragment) {
-                target = exact
-            } else if let contains = normalizedLines.firstIndex(where: { $0.contains(fragment) }) {
-                target = contains
-            }
-            guard let target else { continue }
+            guard let target = targetLine(for: meaning.fragment, in: normalizedLines) else { continue }
             byLine[target, default: []].append(meaning)
         }
         return byLine
+    }
+
+    /// 片段挂在哪一行。
+    ///
+    /// 先拿**整段**去对（跨行的 referent 归一化后是一条长串，基本只对得上单行标注），
+    /// 对不上再**按换行拆开逐段试** —— Genius 的 referent 常覆盖两三行，整段在任一行里
+    /// 都找不到，但其中每一行都能对上。
+    ///
+    /// 两种候选都先找"整行相等"，再退到"行里包含"，且只取第一处：
+    /// 同一片段在一首歌里常重复出现，副歌不会被每一遍都标上。
+    private static func targetLine(for fragment: String, in normalizedLines: [String]) -> Int? {
+        var needles: [String] = []
+        let whole = normalized(fragment)
+        if whole.count >= 2 { needles.append(whole) }
+        if fragment.contains("\n") {
+            for part in fragment.split(whereSeparator: { $0.isNewline }) {
+                let needle = normalized(String(part))
+                if needle.count >= 2, !needles.contains(needle) { needles.append(needle) }
+            }
+        }
+        guard !needles.isEmpty else { return nil }
+
+        for needle in needles {
+            if let exact = normalizedLines.firstIndex(of: needle) { return exact }
+        }
+        for needle in needles {
+            if let contains = normalizedLines.firstIndex(where: { $0.contains(needle) }) { return contains }
+        }
+        return nil
     }
 
     /// 归一化：小写、去空白与标点、只留字母数字（含中日韩）。
@@ -135,6 +197,24 @@ enum LyricsMeanings {
 
     /// 去标签 + 解实体 + 把连续空白折成一个空格（`body.dom` 里是 `<p>` / `<br>` / `<a>`）。
     static func plainText(_ raw: String) -> String {
+        decodeMarkup(raw)
+            .split(whereSeparator: { $0.isWhitespace })
+            .joined(separator: " ")
+    }
+
+    /// referent 的 `fragment`：**保住换行**（后面要按行去对歌词），行内空白照常折叠。
+    ///
+    /// 单行的 fragment 占多数，但覆盖两三行的也很常见；把换行折掉之后它就成了一条
+    /// 长串，既不等于任何一行、也不会被任何一行包含 ⇒ 这些标注一条都挂不上。
+    static func fragmentText(_ raw: String) -> String {
+        decodeMarkup(raw)
+            .components(separatedBy: .newlines)
+            .map { $0.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ") }
+            .joined(separator: "\n")
+    }
+
+    /// 去标签、`<br>` / `</p>` 转换行、解 HTML 实体。换行保留给调用方决定怎么处理。
+    private static func decodeMarkup(_ raw: String) -> String {
         var value = raw
         // `<br>` 当换行，其余标签当空格 —— 否则两段文字会粘成一个词。
         value = value.replacingOccurrences(of: "<br[^>]*>", with: "\n", options: [.regularExpression, .caseInsensitive])
@@ -149,9 +229,6 @@ enum LyricsMeanings {
         for (entity, replacement) in entities {
             value = value.replacingOccurrences(of: entity, with: replacement)
         }
-
         return value
-            .split(whereSeparator: { $0.isWhitespace })
-            .joined(separator: " ")
     }
 }

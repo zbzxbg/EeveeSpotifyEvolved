@@ -39,6 +39,18 @@ require(
     "an empty page yields no id"
 )
 
+// Songkick 的链接带 slug（`/artists/217815-taylor-swift`）：只认 `<id>"` 会把整页链接漏光。
+let slugSearchHTML = """
+<html><body>
+  <a href="/artists/444444-olivia-rodrigo"><span class="name">Olivia Rodrigo</span></a>
+  <a href="https://www.songkick.com/artists/555555-some-other-act">Some Other Act</a>
+</body></html>
+"""
+require(
+    ArtistConcerts.artistID(inSearchHTML: slugSearchHTML, artist: "Olivia Rodrigo") == "444444",
+    "an artist link with a slug still yields the numeric id"
+)
+
 // MARK: - 日历页 → 演出
 
 let now = ISO8601DateFormatter().date(from: "2026-12-11T00:00:00Z")!
@@ -124,6 +136,27 @@ require(ArtistConcerts.parseDate("20/12/2026") == nil, "an unknown shape stays u
 require(
     ArtistConcerts.parseDate("2026-12-20T20:00:00.500+0800") != nil,
     "fractional seconds are accepted"
+)
+require(
+    ArtistConcerts.parseDate("2026-12-20T20:00:00") != nil,
+    "a start date without a time zone is accepted"
+)
+
+// 日历页现在的 `startDate` 一律不带时区 ⇒ 这一条断了整页演出都会被丢光。
+let untimedHTML = """
+<script type="application/ld+json">
+{
+  "@type": "MusicEvent",
+  "name": "Luz Roja",
+  "url": "https://www.songkick.com/concerts/2001",
+  "startDate": "2026-12-20T20:00:00",
+  "location": { "@type": "Place", "name": "MAO Livehouse", "address": { "addressLocality": "Shanghai" } }
+}
+</script>
+"""
+require(
+    ArtistConcerts.concerts(inCalendarHTML: untimedHTML, now: now).count == 1,
+    "a show whose startDate has no time zone survives parsing"
 )
 
 print("artist concerts: all checks passed")

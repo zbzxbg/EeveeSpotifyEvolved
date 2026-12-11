@@ -181,6 +181,11 @@ struct AppleMusicLyricsOverlayView: View {
         let key = trackTitle + "|" + trackArtist
         guard !trackTitle.isEmpty, !lines.isEmpty else {
             if !meanings.isEmpty { meanings = [:] }
+            if UserDefaults.detailedLogging {
+                writeDebugLog(
+                    "[Meanings] skipped — title \"\(trackTitle)\", \(lines.count) line(s)"
+                )
+            }
             return
         }
         if let cached = LyricsMeaningsSource.cached(trackID: key) {
@@ -356,6 +361,9 @@ struct AppleMusicLyricsOverlayView: View {
                 // 换歌就重取一次标注（歌词也一起换了）；这首没有歌词时不必问。
                 .onAppear(perform: loadMeaningsIfNeeded)
                 .onChange(of: trackTitle) { _, _ in loadMeaningsIfNeeded() }
+                // 歌词晚于视图到达时也要重来一次：`onAppear` 那一拍行还是空的，
+                // 空行会被 `loadMeaningsIfNeeded` 直接挡回去。
+                .onChange(of: lines.count) { _, _ in loadMeaningsIfNeeded() }
                 .sheet(item: $meaningDetail) { detail in
                     LyricsMeaningSheet(detail: detail, primaryColor: primaryColor)
                 }
