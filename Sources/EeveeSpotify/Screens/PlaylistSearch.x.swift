@@ -11,9 +11,15 @@ import UIKit
 enum PlaylistSearch {
 
     private static weak var spotifyField: UITextField?
+    private static weak var spotifyField: UITextField?
     private static weak var bar: PlaylistSearchBar?
     private static weak var button: UIButton?
     private static weak var currentPage: UIView?
+
+    /// 按钮的 target：`addTarget(` 要一个 Objective-C 对象，`PlaylistSearch` 是 enum，
+    /// `@objc` 也标不到静态方法上 —— 所以单独拿一个实例转一次手。
+    /// 用 `let` 持有：`UIControl` 对 target 是弱引用。
+    private static let buttonTarget = PlaylistSearchButtonTarget()
 
     static var isEnabled: Bool { UserDefaults.playlistSearch }
 
@@ -36,11 +42,11 @@ enum PlaylistSearch {
             return
         }
         currentPage = page
-        if let bar, bar.superview !== page { page.addSubview(bar) }
+        if let searchBar = bar, searchBar.superview !== page { page.addSubview(searchBar) }
         installButtonIfNeeded(on: page)
-        if let button, button.superview !== page {
-            button.removeFromSuperview()
-            page.addSubview(button)
+        if let control = button, control.superview !== page {
+            control.removeFromSuperview()
+            page.addSubview(control)
         }
         layout(on: page)
     }
@@ -66,23 +72,24 @@ enum PlaylistSearch {
         control.tintColor = .label
         control.setImage(UIImage(systemName: "magnifyingglass"), for: .normal)
         control.accessibilityLabel = "playlist_search".localized
-        control.addTarget(self, action: #selector(showBar), for: .touchUpInside)
+        buttonTarget.onTap = { showBar() }
+        control.addTarget(buttonTarget, action: #selector(PlaylistSearchButtonTarget.tapped), for: .touchUpInside)
         control.autoresizingMask = [.flexibleLeftMargin]
         control.accessibilityIdentifier = "eevee-playlist-search"
         page.addSubview(control)
         button = control
     }
 
-    @objc private static func showBar() {
+    private static func showBar() {
         guard let page = currentPage else { return }
-        let bar = bar ?? PlaylistSearchBar()
-        if bar.superview !== page { page.addSubview(bar) }
+        let searchBar = bar ?? PlaylistSearchBar()
+        if searchBar.superview !== page { page.addSubview(searchBar) }
         layout(on: page)
-        bar.isHidden = false
-        bar.onChange = { text in push(text) }
-        bar.onCancel = { hideBar() }
-        self.bar = bar
-        bar.focus()
+        searchBar.isHidden = false
+        searchBar.onChange = { text in push(text) }
+        searchBar.onCancel = { hideBar() }
+        bar = searchBar
+        searchBar.focus()
     }
 
     private static func hideBar() {
@@ -187,5 +194,15 @@ final class PlaylistSearchBar: UIView, UITextFieldDelegate {
             width: max(bounds.width - 34 - cancelWidth - 24, 10),
             height: bounds.height
         )
+    }
+}
+
+/// 搜索按钮的转接头（见 `PlaylistSearch.buttonTarget`）。
+final class PlaylistSearchButtonTarget: NSObject {
+
+    var onTap: (() -> Void)?
+
+    @objc func tapped() {
+        onTap?()
     }
 }

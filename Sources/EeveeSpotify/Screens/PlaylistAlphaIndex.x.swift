@@ -28,18 +28,18 @@ enum PlaylistAlphaIndex {
         currentPage = page
         currentScroller = scroller
 
-        let bar = bar ?? PlaylistAlphaIndexBar()
-        bar.onPick = { letter in jump(to: letter, in: scroller) }
-        if bar.superview !== page { page.addSubview(bar) }
+        let indexBar = bar ?? PlaylistAlphaIndexBar()
+        indexBar.onPick = { letter in jump(to: letter, in: scroller) }
+        if indexBar.superview !== page { page.addSubview(indexBar) }
         let size = PlaylistAlphaIndexBar.size
-        bar.frame = CGRect(
+        indexBar.frame = CGRect(
             x: page.bounds.width - size.width - 2,
             y: (page.bounds.height - size.height) / 2,
             width: size.width,
             height: size.height
         )
-        bar.isHidden = false
-        self.bar = bar
+        indexBar.isHidden = false
+        bar = indexBar
     }
 
     static func hide() {
@@ -252,7 +252,7 @@ final class PlaylistAlphaIndexBar: UIView {
                 width: bounds.width,
                 height: Self.rowHeight
             )
-            letter.draw(in: row, withAttributes: attributes)
+            (letter as NSString).draw(in: row, withAttributes: attributes)
         }
     }
 }
