@@ -186,6 +186,92 @@ requireEqual(
     "when spellings differ, the official tokens are split by mora counts"
 )
 
+// 单 Mora 的 token 数不等于音拍总数时仍然要能切：官方 `akuryō taisan`（4 + 4），
+// 本地把「悪霊」读成 `akurei`（4）⇒ 字母对不上，音拍对得上。
+requireEqual(
+    AmllRomanizationWords.groups(
+        officialLine: "akuryō taisan",
+        words: [
+            LyricsWordDto(text: "悪", startMs: 0, endMs: 200),
+            LyricsWordDto(text: "霊", startMs: 200, endMs: 400),
+            LyricsWordDto(text: "退", startMs: 400, endMs: 600),
+            LyricsWordDto(text: "散", startMs: 600, endMs: 800),
+        ],
+        chunks: [
+            .init(range: NSRange(location: 0, length: 2), romaji: "akurei"),
+            .init(range: NSRange(location: 2, length: 2), romaji: "taisan"),
+        ]
+    ),
+    ["akuryō ", "", "taisan", ""],
+    "a macron line is split by mora even when the local reading differs"
+)
+
+// 音拍总和凑不出任何一种连续切分 ⇒ nil（保持静态，不硬猜）。
+require(
+    AmllRomanizationWords.groups(
+        officialLine: "a no hi mi wa ta shi",
+        words: moraWords,
+        chunks: [
+            .init(range: NSRange(location: 0, length: 1), romaji: "aho"),
+            .init(range: NSRange(location: 1, length: 1), romaji: "hi"),
+        ]
+    ) == nil,
+    "chunks whose mora cannot consume every token return nil"
+)
+
+// MARK: - ②½ 官方写法与本地写法的归一（macron / 拨音 m）
+
+require(AmllRomanizationWords.moraCount("kōshin") == 4, "a macron vowel is two mora")
+require(AmllRomanizationWords.moraCount("akuryō") == 4, "akuryō is four mora")
+require(AmllRomanizationWords.moraCount("sembon") == 4, "a moraic m counts like n")
+require(AmllRomanizationWords.moraCount("senbon") == 4, "senbon is four mora")
+require(AmllRomanizationWords.moraCount("remma") == 3, "remma is three mora")
+require(AmllRomanizationWords.moraCount("hyakusenremma") == 7, "hyakusenremma is seven mora")
+require(AmllRomanizationWords.moraCount("maccha") == 3, "double c stays one geminate")
+
+// AMLL 的官方行写 `hyakusenremma ... shōkō`，本地管线是 `hyakusenrenma ... shoukou`：
+// 这是同一份罗马字的两套写法，归一之后仍走"按字母切"（精确，不需要音拍）。
+let normalizedWords = (0 ..< 11).map { index in
+    LyricsWordDto(text: ["百", "戦", "錬", "磨", "の", "見", "た", "目", "は", "将", "校"][index],
+                  startMs: index * 100, endMs: index * 100 + 100)
+}
+requireEqual(
+    AmllRomanizationWords.groups(
+        officialLine: "hyakusenremma no mitame wa shōkō",
+        words: normalizedWords,
+        chunks: [
+            .init(range: NSRange(location: 0, length: 4), romaji: "hyakusenrenma"),
+            .init(range: NSRange(location: 4, length: 1), romaji: "no"),
+            .init(range: NSRange(location: 5, length: 3), romaji: "mitame"),
+            .init(range: NSRange(location: 8, length: 1), romaji: "wa"),
+            .init(range: NSRange(location: 9, length: 2), romaji: "shoukou"),
+        ]
+    ),
+    ["hyakusenremma ", "", "", "", "no ", "mitame ", "", "", "wa ", "shōkō", ""],
+    "macron and moraic m normalize before the letter split"
+)
+
+// 千本桜 第 1 行（官方行没有 macron）作为整条路的回归：逐字词 + 官方 5 个 token。
+let senbonWords = (0 ..< 11).map { index in
+    LyricsWordDto(text: ["大", "胆", "不", "敵", "に", "ハ", "イ", "カ", "ラ", "革", "命"][index],
+                  startMs: index * 100, endMs: index * 100 + 100)
+}
+requireEqual(
+    AmllRomanizationWords.groups(
+        officialLine: "daitan futeki ni haikara kakumei",
+        words: senbonWords,
+        chunks: [
+            .init(range: NSRange(location: 0, length: 2), romaji: "daitan"),
+            .init(range: NSRange(location: 2, length: 2), romaji: "futeki"),
+            .init(range: NSRange(location: 4, length: 1), romaji: "ni"),
+            .init(range: NSRange(location: 5, length: 4), romaji: "haikara"),
+            .init(range: NSRange(location: 9, length: 2), romaji: "kakumei"),
+        ]
+    ),
+    ["daitan ", "", "futeki ", "", "ni ", "haikara ", "", "", "", "kakumei", ""],
+    "a per-character line puts each chunk on its first character"
+)
+
 // MARK: - ③ 没有日文分词：按空格切词
 
 let englishWords = [

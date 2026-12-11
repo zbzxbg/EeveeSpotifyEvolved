@@ -7,14 +7,17 @@ import Foundation
 // ① **侧轨自带逐片计时**（`<transliterations><text for="L1"><span begin end>…`）：
 //    每个 span 的时间与主词 span 同源，直接按重叠把片段挂到词上（`timedGroups`）。
 //    不需要拿本地读音去猜 —— 官方写 `nan`、本地读 `nani` 也照样对得上。
-// ② 旧路：AMLL 的 `x-roman` 是**整行**一条（不是逐词组），于是把整行罗马字按
-//    **原文分词**切成逐词组：
+// ② 行内的 `x-roman` 是**整行一条、不带时间**（`<span ttm:role="x-roman">daitan futeki ni
+//    haikara kakumei</span>`），于是把整行罗马字按**原文分词**切成逐词组：
 //
 // 1. 分词用 `String.japaneseRomajiChunks()`（与本地罗马化同一条 CFStringTokenizer 路径），
 //    每个 chunk 有原文区间与自己的罗马字；
-// 2. 本地 chunk 拼出的字母序列与官方整行（忽略空白/大小写）一致时，说明两者只是空格切分
-//    不同 —— 按 chunk 的字母数从官方串里切出对应片段，**文本仍用官方那份**；
-// 3. 每个 chunk 的文本挂到它覆盖的**第一个词**上（`words` 是 AMLL 的音节时间轴），
+// 2. 先把两边的**写法**归一（macron 长音 ↔ ASCII 双元音、`ou`/`oo`、b/p/m 前的拨音
+//    `m` ↔ `n`），归一后字母序列一致时按 chunk 的字母数从官方串里切出对应片段，
+//    **文本仍用官方那份**；
+// 3. 归一后仍对不上（`磊々` 这类字被读成另一个词）时，按**音拍数**把官方 token 分给各
+//    chunk：要求存在"连续切分"使每个 chunk 的音拍数正好等于它拿到的 token 之和；
+// 4. 每个 chunk 的文本挂到它覆盖的**第一个词**上（`words` 是 AMLL 的音节时间轴），
 //    其余词留空。渲染层按词的时间点亮，效果就是「整词跟唱」；组文本拼起来仍等于官方整行。
 //
 // 非日语没有日文分词：退化成"按空格切词，词数 == `words` 数才用"。都不成立时返回 nil，
@@ -109,7 +112,62 @@ enum AmllRomanizationWords {
         return tokenGroups(official: official, words: words)
     }
 
-    // MARK: - 日文分词路：字母对得上
+    // MARK: - 官方写法与本地写法的归一
+
+    /// 长音：AMLL 写 macron（`kō`），本地管线一律 ASCII 双元音（`koo`/`kou`）。
+    private static let longVowels: [Character: String] = [
+        "ā": "aa", "ī": "ii", "ū": "uu", "ē": "ee", "ō": "oo",
+    ]
+
+    /// 官方串里参与比较的字母 + 每个字母在**官方串**里的位置（切文本时用后者）。
+    ///
+    /// 归一的三处都是同一份罗马字的不同写法，不是读音差异：
+    /// · 长音 macron ↔ ASCII 双元音（`kō` ↔ `kou`/`koo`）；
+    /// · 拨音在 b/p/m 前写作 `m`（`sembon`、`hyakusenremma`），本地一律 `n`；
+    /// · `ou` 与 `oo` 都当作长音 o（假名表写 `ou`，汉字读音展开 macron 后是 `oo`）。
+    /// 归一后仍不一致（真读了另一个词）才走音拍那条。
+    private static func comparableLetters(
+        _ text: String
+    ) -> (letters: [Character], sources: [String.Index]) {
+        var letters: [Character] = []
+        var sources: [String.Index] = []
+        var previousLetter: Character?
+        var index = text.startIndex
+        while index < text.endIndex {
+            let nextIndex = text.index(after: index)
+            let lowered = String(text[index]).lowercased()
+            if lowered.count == 1, let single = lowered.first {
+                if let expansion = longVowels[single] {
+                    for letter in expansion {
+                        letters.append(letter)
+                        sources.append(index)
+                    }
+                    previousLetter = expansion.last
+                } else if single.isLetter {
+                    let ahead: Character? = nextIndex < text.endIndex
+                        ? String(text[nextIndex]).lowercased().first
+                        : nil
+                    if single == "u", previousLetter == "o" {
+                        letters.append("o")
+                    } else if single == "m", let ahead, "bpm".contains(ahead) {
+                        letters.append("n")
+                    } else {
+                        letters.append(single)
+                    }
+                    sources.append(index)
+                    previousLetter = single
+                } else {
+                    previousLetter = nil
+                }
+            } else {
+                previousLetter = nil
+            }
+            index = nextIndex
+        }
+        return (letters, sources)
+    }
+
+    // MARK: - 日文分词路：写法归一后字母对得上
 
     private static func chunkGroupsByLetters(
         official: String,
@@ -117,22 +175,20 @@ enum AmllRomanizationWords {
         wordRanges: [NSRange],
         chunks: [Chunk]
     ) -> [String]? {
-        let officialLetters = Array(official).filter { !$0.isWhitespace }
-        guard !officialLetters.isEmpty else { return nil }
+        let comparable = comparableLetters(official)
+        guard !comparable.letters.isEmpty else { return nil }
 
         // 只有带字母的 chunk 参与（空白 gap 的 romaji 是空白）。
         var lettersByChunk: [(chunkIndex: Int, text: [Character])] = []
         for (index, chunk) in chunks.enumerated() {
-            let letters = Array(chunk.romaji).filter { !$0.isWhitespace }
+            let letters = comparableLetters(chunk.romaji).letters
             guard !letters.isEmpty else { continue }
             lettersByChunk.append((index, letters))
         }
         guard !lettersByChunk.isEmpty else { return nil }
 
         let localLetters = lettersByChunk.flatMap { $0.text }
-        guard String(officialLetters).lowercased() == String(localLetters).lowercased() else {
-            return nil
-        }
+        guard comparable.letters == localLetters else { return nil }
 
         // 每个 chunk 在"字母序列"里的起止（gap 不占字母）。
         var letterRanges: [(chunkIndex: Int, start: Int, end: Int)] = []
@@ -142,15 +198,6 @@ enum AmllRomanizationWords {
             cursor += item.text.count
         }
 
-        // 字母下标 → 官方字符串下标（跳过空白，空白留在切片里）。
-        var letterIndices: [String.Index] = []
-        var index = official.startIndex
-        while index < official.endIndex {
-            if !official[index].isWhitespace { letterIndices.append(index) }
-            index = official.index(after: index)
-        }
-        guard letterIndices.count == officialLetters.count else { return nil }
-
         var groups = Array(repeating: "", count: words.count)
         var lastWordIndex = 0
         for (number, item) in letterRanges.enumerated() {
@@ -158,9 +205,9 @@ enum AmllRomanizationWords {
             let wordIndex = firstWordIndex(for: chunk.range, in: wordRanges) ?? lastWordIndex
             guard wordIndex >= 0, wordIndex < groups.count else { return nil }
 
-            let start = letterIndices[item.start]
+            let start = comparable.sources[item.start]
             let end = number + 1 < letterRanges.count
-                ? letterIndices[letterRanges[number + 1].start]
+                ? comparable.sources[letterRanges[number + 1].start]
                 : official.endIndex
             let text = String(official[start..<end])
             groups[wordIndex] += text
@@ -171,11 +218,14 @@ enum AmllRomanizationWords {
         return groups
     }
 
-    // MARK: - 日文分词路：字母对不上时按"音拍数"切
+    // MARK: - 日文分词路：读音不同时按"音拍数"切
 
-    /// 本地分词与官方拼写不一致（读音选择/促音写法不同）时，仍然按**音拍数**切：
-    /// 两边的音拍数加起来应该等于官方的空格 token 数。这只决定"哪几个 token 属于哪个
-    /// 分词"，文本仍从官方串里切，所以不会把本地读音混进显示。
+    /// 本地分词与官方拼写不一致（读音选择不同，如 `磊々` 的 `rairai` / `ruirui`）时，
+    /// 仍按**音拍数**把官方 token 分给各个分词。
+    ///
+    /// 要求存在一种**连续切分**：每个分词的音拍数正好等于它拿到的那些 token 的音拍之和，
+    /// 并且所有 token 都被分完。动态规划找出这种切分；找不到就返回 nil（保持静态）。
+    /// 文本仍从官方串里切，所以本地读音不会混进显示。
     private static func chunkGroupsByMora(
         official: String,
         words: [LyricsWordDto],
@@ -184,6 +234,7 @@ enum AmllRomanizationWords {
     ) -> [String]? {
         let tokens = tokenRanges(in: official)
         guard !tokens.isEmpty else { return nil }
+        let tokenMorae = tokens.map { moraCount(String(official[$0])) }
 
         var chunksWithMora: [(chunkIndex: Int, mora: Int)] = []
         for (index, chunk) in chunks.enumerated() {
@@ -191,39 +242,75 @@ enum AmllRomanizationWords {
             guard mora > 0 else { continue }
             chunksWithMora.append((index, mora))
         }
-        guard !chunksWithMora.isEmpty,
-              chunksWithMora.reduce(0, { $0 + $1.mora }) == tokens.count else {
-            return nil
+        guard !chunksWithMora.isEmpty else { return nil }
+
+        let chunkCount = chunksWithMora.count
+        let tokenCount = tokenMorae.count
+        // reachable[c][t]：前 c 个分词正好分掉前 t 个 token。
+        var reachable = Array(
+            repeating: Array(repeating: false, count: tokenCount + 1),
+            count: chunkCount + 1
+        )
+        var cameFrom = Array(
+            repeating: Array(repeating: -1, count: tokenCount + 1),
+            count: chunkCount + 1
+        )
+        reachable[0][0] = true
+        for chunkIndex in 0 ..< chunkCount {
+            for tokenIndex in 0 ... tokenCount where reachable[chunkIndex][tokenIndex] {
+                var sum = 0
+                var end = tokenIndex
+                while end < tokenCount {
+                    sum += tokenMorae[end]
+                    end += 1
+                    if sum == chunksWithMora[chunkIndex].mora, !reachable[chunkIndex + 1][end] {
+                        reachable[chunkIndex + 1][end] = true
+                        cameFrom[chunkIndex + 1][end] = tokenIndex
+                    }
+                    if sum > chunksWithMora[chunkIndex].mora { break }
+                }
+            }
+        }
+        guard reachable[chunkCount][tokenCount] else { return nil }
+
+        var bounds = Array(repeating: 0, count: chunkCount + 1)
+        bounds[chunkCount] = tokenCount
+        var tokenIndex = tokenCount
+        for chunkIndex in stride(from: chunkCount, through: 1, by: -1) {
+            let from = cameFrom[chunkIndex][tokenIndex]
+            guard from >= 0 else { return nil }
+            bounds[chunkIndex - 1] = from
+            tokenIndex = from
         }
 
         var groups = Array(repeating: "", count: words.count)
-        var tokenCursor = 0
         var lastWordIndex = 0
         for (number, item) in chunksWithMora.enumerated() {
             let chunk = chunks[item.chunkIndex]
             let wordIndex = firstWordIndex(for: chunk.range, in: wordRanges) ?? lastWordIndex
             guard wordIndex >= 0, wordIndex < groups.count else { return nil }
 
-            guard tokenCursor < tokens.count else { return nil }
-            let start = tokens[tokenCursor].lowerBound
-            tokenCursor += item.mora
-            guard tokenCursor <= tokens.count else { return nil }
-            let end = number + 1 < chunksWithMora.count && tokenCursor < tokens.count
-                ? tokens[tokenCursor].lowerBound
+            // 每个分词至少拿到一个 token（DP 只从 `tokenIndex + 1` 起记）。
+            // 切片到下**一个**分词的第一个 token 之前（含组尾那个空格），与按字母那条
+            // 路的切法一致：组文本拼起来正好是官方整行。
+            let start = tokens[bounds[number]].lowerBound
+            let end = bounds[number + 1] < tokenCount
+                ? tokens[bounds[number + 1]].lowerBound
                 : official.endIndex
             groups[wordIndex] += String(official[start..<end])
             lastWordIndex = wordIndex
         }
 
-        guard tokenCursor == tokens.count,
-              groups.contains(where: { !$0.isEmpty }) else { return nil }
+        guard groups.contains(where: { !$0.isEmpty }) else { return nil }
         return groups
     }
 
-    /// 日文罗马字的音拍数（近似）：元音各一拍；拨音 `n` 一拍；促音（同一个辅音连写）一拍。
-    /// 长音符（ā/ī/ū/ē/ō）按元音算；标点/空格不算。
+    /// 日文罗马字的音拍数（近似）：元音各一拍；长音 macron（`ō`）算两拍；
+    /// 拨音一拍（`n`，以及在 b/p/m 前写作 `m` 的那种）；促音（同一个辅音连写）一拍。
+    /// 长音符 `ー`、标点与空格不算。
     static func moraCount(_ romaji: String) -> Int {
-        let vowels = Set("aeiouāīūēō")
+        let vowels = Set("aeiou")
+        let longVowelMarks = Set("āīūēō")
         let letters = Array(romaji.lowercased()).filter { $0.isLetter }
         var count = 0
         for index in letters.indices {
@@ -235,17 +322,23 @@ enum AmllRomanizationWords {
                 count += 1
                 continue
             }
-            if character == "n" {
-                // 拨音：后面不是元音/ya 行，或者后面紧跟另一个 n（onna 的第一颗 n）。
-                if next == "n" {
+            if longVowelMarks.contains(character) {
+                // `kō` = ko + u：macron 自己就是两拍。
+                count += 2
+                continue
+            }
+            if character == "n" || character == "m" {
+                // 拨音：后面不是元音/ya 行，或后面紧跟另一个 n/m（`onna` 的第一颗，
+                // `remma` 的 m 也是这一档）。
+                if let next, next == "n" || next == "m" {
                     count += 1
                 } else if next == nil || (!vowels.contains(next!) && next != "y") {
                     count += 1
                 }
                 continue
             }
-            if let previous, previous == character, character != "n" {
-                // 促音：同一个辅音连写（kitte / gakkou）。n 已在上面的拨音分支处理。
+            if let previous, previous == character {
+                // 促音：同一个辅音连写（kitte / gakkou / maccha）。
                 count += 1
             }
         }
