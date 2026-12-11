@@ -126,10 +126,11 @@ Latest release: [releases/latest](https://github.com/zbzxbg/EeveeSpotifyEvolved/
 
 ## Credits
 
-- [whoeevee](https://github.com/whoeevee) — the original EeveeSpotify project.
+- [whoeevee](https://github.com/whoeevee) — the original EeveeSpotify project this fork descends from (GPL-3.0).
 - [SideloadLabs](https://github.com/SideloadLabs/EeveeSpotifyReincarnated) — the Spicy Lyrics provider, logging and export.
 - [LDDC](https://github.com/chenmozhijin/LDDC) and [pyqdes](https://github.com/naiyQAQ/pyqdes) — the key bytes and step order for the KuGou (KRC) and QQ Music (QRC) lyric decryption.
-- [Taurus](https://github.com/samj-exe/taurus) — the provider list and the "ask in order, keep the finest timing" idea, the lock screen's clip-per-line delivery, and the sleep timer's countdown. Taurus is PolyForm Strict: **no code was copied**; see [docs/CREDITS.md](docs/CREDITS.md).
+- [Taurus](https://github.com/samj-exe/taurus) — the provider list and the "ask in order, keep the finest timing" idea, the lock screen's clip-per-line delivery, the sleep timer's countdown, and the page field's colour mapping. Taurus is PolyForm Strict: **no code was copied**; see [docs/CREDITS.md](docs/CREDITS.md).
+- [PaletteKit](https://github.com/2dubu/PaletteKit) and [AndroidX Palette](https://developer.android.com/develop/ui/views/graphics/palette-colors) — the quantise-then-score approach behind the page field colour (no code used).
 
 Full list of credits and licensing notes: [docs/CREDITS.md](docs/CREDITS.md).
 

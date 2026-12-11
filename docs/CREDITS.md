@@ -2,9 +2,10 @@
 
 The following projects shaped this one. Some of their code was modified to fit; some only provided the approach or a protocol detail — each entry says which, because the difference matters for licensing.
 
-## The fork this is built on
+## Upstream
 
-- **[EeveeSpotifyReincarnated](https://github.com/SideloadLabs/EeveeSpotifyReincarnated)** supplies the Spicy Lyrics provider, the in-app logging and the log export. Several other pieces are ported or rewritten from it — the file comments name the source in each case:
+- **EeveeSpotify** — created by [whoeevee](https://github.com/whoeevee), and the project this fork descends from: the tweak, its entry into Spotify and the release packaging all started there. GPL-3.0.
+- **[EeveeSpotifyReincarnated](https://github.com/SideloadLabs/EeveeSpotifyReincarnated)** — the fork this build sits on. It supplies the Spicy Lyrics provider, the in-app logging and the log export. Several other pieces are ported or rewritten from it — the file comments name the source in each case:
   - `Pages/Theme.swift` → the AMOLED palette and accent colour (`Design/Theme.swift`);
   - `Player/PlayerDeclutter.x.swift` → the Now Playing card declutter (`Player/PlayerDeclutter.x.swift`);
   - `Shared/Helpers/PerfMeter.swift` → the layout-pass timing meter;
@@ -16,7 +17,6 @@ The following projects shaped this one. Some of their code was modified to fit; 
 
 ## Lyrics
 
-- Thanks to [whoeevee](https://github.com/whoeevee) for creating the original EeveeSpotify project.
 - The Spicy Lyrics lyrics provider, as well as the logging and export functionality, comes from [SideloadLabs](https://github.com/SideloadLabs/EeveeSpotifyReincarnated).
 - The AMLL source and the TTML pipeline the word-by-word renderer is built on follow [amll.dev](https://amll.dev) and the [amll-dev](https://github.com/amll-dev) projects. The TTML parser and mapper here are our own Swift (`AmllTtmlParser.swift`, `AmllLyricsMapper.swift`).
 - The Apple Music official TTML source (Settings → Experiments) follows [apple-music-downloader](https://github.com/zhaarey/apple-music-downloader) for finding the web player's developer token (`internal/amp-api/token.go`), and [Manzana-Apple-Music-Lyrics](https://github.com/dropcreations/Manzana-Apple-Music-Lyrics) for the songs/lyrics endpoints (`api/api.py`).
@@ -40,7 +40,7 @@ The following projects shaped this one. Some of their code was modified to fit; 
 
 ## Taurus (PolyForm Strict 1.0.0)
 
-`Taurus` 0.60.6 is licensed under **PolyForm Strict 1.0.0**, which does not permit distributing modified or derivative versions. **No Taurus source code was copied or translated into this repository.** What was taken is the *approach*, reimplemented from scratch in Swift:
+`Taurus` 0.60.5 is licensed under **PolyForm Strict 1.0.0**, which does not permit distributing modified or derivative versions. **No Taurus source code was copied or translated into this repository.** What was taken is the *approach*, reimplemented from scratch in Swift:
 
 - which provider each of its lyrics sources talks to, and the "word timing first, then closest length" ordering behind the BiniLyrics pick (`BiniLyricsRepository.swift`);
 - the "ask in order, keep the finest timing, stop once something is timed" walk behind **Auto Select** (`LyricsAutoSelect.swift`);
@@ -48,7 +48,8 @@ The following projects shaped this one. Some of their code was modified to fit; 
 - the pointer that `TranslationSession` has a public initializer from iOS 26, which is what makes on-device translation usable outside SwiftUI (`OnDeviceLyricsTranslation.swift`);
 - the lock screen's delivery mechanism: the clip handed over through `MPMediaItemAnimatedArtwork`, the new `artworkID` per line (the system only re-fetches when the ID changes), the quarter-second GCD tick (a run-loop timer gets throttled once the screen locks), the clock built from `elapsedPlaybackTime` and the playback rate, and the now-playing rewrite on every line change (`LockScreenLyricsController.swift`, `LyricClipRenderer.swift`). Its `LockScreenLyrics/` files were read for the mechanism only;
 - the sleep timer: a GCD countdown against an absolute deadline, pausing only when something is actually playing, and coexisting with Spotify's own episode timer (`Playback/SleepTimer.swift`);
-- its full takeover of the player menu (`Redesigned/Player/PlayerMenu.x`) was read and deliberately **not** adopted; the lyrics-offset row is appended as a table footer instead (`PlayerMenuOffsetRow.x.swift`).
+- its full takeover of the player menu (`Redesigned/Player/PlayerMenu.x`) was read and deliberately **not** adopted; the lyrics-offset row is appended as a table footer instead (`PlayerMenuOffsetRow.x.swift`);
+- the page field's colour mapping — keep the hue, clamp perceptual lightness, lift the chroma and cap it, then walk the chroma down until the colour is inside sRGB (`CoverPalette.swift`). The OKLab transform itself is Björn Ottosson's published formula; the axes and the gamut walk are the part that follows its `SGRPalette`. The ceilings are ours: 0.41 for album / playlist pages and 0.68 for artist pages, where Taurus uses 0.34 for both.
 
 All of the above was read from a locally supplied copy for reference only. If a rights holder disagrees with this use, open an issue and it will be reworked or removed.
 
@@ -74,6 +75,7 @@ Written for this repository:
 
 - **[spoti.pw](https://spoti.pw)** — the liquid glass look, and the code several screens were built from: the Home header (`Redesigned/Home/HomeHeader.x`), library rows (`Redesigned/Library/LibraryRows.x`), the Home shortcut tiles (`Redesigned/Home/HomeTiles.m`), the album / playlist field (`Redesigned/Playlist/PlaylistHeader.x`, `PlaylistField.x`, whose `SGRField` constants gave us the "fade to black from 55%" recipe), and the Now Playing background on the iOS 27-style player (`Redesigned/Player/PlayerField.x`). Code from v0.21.1 and earlier is GPL-3.0 (© Vojtěch Škopek); the licence text is `LICENSE` in the repository root. v0.22.0+ is PolyForm Strict: none of its source code was read or reused.
 - **[kumone](https://github.com/missuo/kumone)** — the Now Playing side, at the level of actual layout, not just inspiration: the backdrop recipe (colour field → white radial glow from the top-left → 35% black at the bottom, 0.8 s crossfade between tracks, `endRadius: 700`), the lyrics block's spacing and its clearance above the progress bar, and the bare-glyph transport controls (`Player/NowPlayingBackdrop.swift`, `NowPlayingMetrics.swift`, `NowPlayingLyricsPlate*.swift`). kumone is LGPL-3.0 / GPL-3.0, compatible with this repository's GPL-3.0.
+- **[PaletteKit](https://github.com/2dubu/PaletteKit)** (MIT) and the **AndroidX Palette** library (Apache-2.0) — the *approach* behind the cover-to-field-colour step (`CoverPalette.swift`): quantise the cover, merge colours that look alike, score the clusters on population, lightness and chroma, then map the winner into the page's range. Neither library is linked, and no code from either is copied; the quantiser here is a 5-bit histogram with OKLab merging, and PaletteKit's own description of its pipeline (a Wu quantiser into OKLab swatches, with the swatch roles coming from Android's Palette) is the shape this follows.
 
 ## Design references (no code)
 
