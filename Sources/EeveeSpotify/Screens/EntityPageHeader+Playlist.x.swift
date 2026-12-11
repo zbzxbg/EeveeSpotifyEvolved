@@ -313,6 +313,9 @@ extension EntityPageHeaderManager {
             reportPlaylistMetrics(headerRoot: headerRoot, findField: findField)
         }
 
+        // 右缘 A–Z 索引条：只在"内容高 ≥ 3 屏"的那个列表上出现（见 `PlaylistAlphaIndex`）。
+        PlaylistAlphaIndex.schedule(for: layout)
+
         header.update(title: texts.title, creator: texts.creator, length: texts.length, about: texts.about)
 
         // 五个挂点全部走缓存（同 `SGRFindByIdentifier` 的纪律）：命中过就不再搜树。
