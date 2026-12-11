@@ -37,7 +37,7 @@ final class PerfMeter {
         if passes == nextReport {
             nextReport *= 4
             let total = Double(ticks) * Self.msPerTick
-            writeDebugLog(String(
+            writeDetailedLog(String(
                 format: "[Perf][%@] %d passes, %.2f ms total, %.3f ms avg",
                 tag, passes, total, total / Double(passes)
             ))

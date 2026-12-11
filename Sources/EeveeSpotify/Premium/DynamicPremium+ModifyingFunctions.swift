@@ -613,6 +613,7 @@ private func renderStructuredValue(_ value: AssignedValue) -> String {
 }
 
 private func dumpLyricsFlags(_ values: [AssignedValue]) {
+    guard UserDefaults.detailedLogProbes else { return }
     for value in values {
         let name = value.propertyID.name
         guard name.lowercased().contains("lyric") else { continue }
@@ -627,6 +628,7 @@ private func dumpLyricsFlags(_ values: [AssignedValue]) {
 
 /// 见 `npvFlagNeedles` 的说明。与 `dumpLyricsFlags` 一样在**改写之前**打印，只读。
 private func dumpNPVFlags(_ values: [AssignedValue]) {
+    guard UserDefaults.detailedLogProbes else { return }
     for value in values {
         guard reportedNPVFlagCount < npvFlagLogLimit else { return }
 
@@ -650,6 +652,7 @@ private func dumpNPVFlags(_ values: [AssignedValue]) {
 /// 判读 `should_nova_scroll_use_scrollsita` 就靠这个：`— 0 match(es)` 说明
 /// **服务端根本没下发这条 flag**，那我们那条 `.remove` 是空枪，可以直接排除它。
 private func reportLyricsReplacementOutcome(_ values: [AssignedValue]) {
+    guard UserDefaults.detailedLogProbes else { return }
     for replacement in propertyReplacements {
         guard let name = replacement.name,
               isFlagOfInterest(name) else { continue }
@@ -843,6 +846,7 @@ private func modifyAssignedValues(_ values: inout [AssignedValue]) {
     // of the ad services: the app is told to show a surface even when the
     // service itself is dead. Flip the enabled booleans whose scope or name
     // carries an ad or upsell token.
+    var killedCohortFlags = 0
     for index in values.indices {
         let scope = values[index].propertyID.scope.lowercased()
         let name = values[index].propertyID.name.lowercased()
@@ -851,8 +855,12 @@ private func modifyAssignedValues(_ values: inout [AssignedValue]) {
               b.value else { continue }
         if isCohortAdOrUpsellFlag(scope: scope, name: name) {
             values[index].boolValue = BoolValue.with { $0.value = false }
-            writeDebugLog("[ORACLE][COHORT_FLAG_KILLED] \(scope).\(name)")
+            killedCohortFlags += 1
+            writeDetailedLog("[ORACLE][COHORT_FLAG_KILLED] \(scope).\(name)")
         }
+    }
+    if killedCohortFlags > 0 {
+        writeDebugLog("[ORACLE] cohort ad/upsell flags off: \(killedCohortFlags)")
     }
 
     if FlagOverrideStore.count > 0 {

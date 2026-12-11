@@ -89,7 +89,11 @@ enum LyricsMeaningsSource {
     // MARK: - 搜歌
 
     private static func searchSongID(title: String, artist: String, completion: @escaping (Int?) -> Void) {
-        let query = [title, artist].filter { !$0.isEmpty }.joined(separator: " ")
+        // 搜索词也用去掉括号段/`feat.` 尾巴的那一份：Genius 上正主的标题通常没有这些后缀，
+        // 带着它们搜出来的前排全是译文/罗马音条目。
+        let query = [LyricsMeanings.searchTitle(title), artist]
+            .filter { !$0.isEmpty }
+            .joined(separator: " ")
         guard let encoded = query.addingPercentEncoding(withAllowedCharacters: .alphanumerics) else {
             DispatchQueue.main.async { completion(nil) }
             return
@@ -99,7 +103,7 @@ enum LyricsMeaningsSource {
                 completion(nil)
                 return
             }
-            completion(LyricsMeanings.songID(fromSearch: data, title: title))
+            completion(LyricsMeanings.songID(fromSearch: data, title: title, artist: artist))
         }
     }
 

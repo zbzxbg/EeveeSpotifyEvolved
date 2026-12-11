@@ -69,7 +69,7 @@ class HttpClientURLSessionHook: ClassHook<NSObject>, SpotifySessionDelegate {
                 // Some Spotify builds complete "modified" tasks with 0 body bytes.
                 // We previously forwarded completion only, which can crash callers that
                 // assume at least one didReceiveData before completion.
-                writeDebugLog("[HCUS] Missing buffered body for \(DebugLogSanitizer.logSafeURL(url)) (taskId=\(task.taskIdentifier))")
+                writeDetailedLog("[HCUS] Missing buffered body for \(DebugLogSanitizer.logSafeURL(url)) (taskId=\(task.taskIdentifier))")
                 orig.URLSession(session, dataTask: task, didReceiveData: Data())
                 orig.URLSession(session, task: task, didCompleteWithError: error)
             }

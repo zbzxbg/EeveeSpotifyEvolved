@@ -113,30 +113,118 @@ enum LyricsMeanings {
 
     // MARK: - 搜歌
 
-    /// 搜到了就核对歌名：Genius 的第一条常常是现场版 / 翻唱 / 同名的另一首。
-    static func songID(fromSearch response: Data, title: String) -> Int? {
+    /// 搜到了就核对歌名：Genius 的第一条常常是现场版 / 翻唱 / 同名的另一首，
+    /// 而标题里带 `(feat. …)`、`(Live)` 的那些在 Genius 上通常**没有**这段后缀。
+    ///
+    /// 判据分两档：
+    /// · 原样歌名完全相等（120 分）—— 最可靠，优先于任何去掉后缀的命中；
+    /// · 去掉括号段 / `feat.` 尾巴后的**歌名键**相等（100 分），或候选键包含它（70 分往下）。
+    ///
+    /// 译文 / 罗马音条目先整条剔掉：它们的标题里确实带着原歌名，光看"包含"会选中
+    /// 塞尔维亚语翻译那种条目，之后每一行都对不上（`-` 起的骨架来自 Genius 的
+    /// `Genius Romanizations` / `… Traducciones …` 这批账号）。
+    static func songID(fromSearch response: Data, title: String, artist: String = "") -> Int? {
         guard let root = try? JSONSerialization.jsonObject(with: response) as? [String: Any],
               let body = root["response"] as? [String: Any],
               let sections = body["sections"] as? [[String: Any]] else { return nil }
 
-        let wanted = LyricsMeanings.normalized(title)
-        guard !wanted.isEmpty else { return nil }
+        let rawWanted = LyricsMeanings.normalized(title)
+        let keyWanted = LyricsMeanings.titleKey(title)
+        guard !rawWanted.isEmpty, !keyWanted.isEmpty else { return nil }
+        let artistKey = LyricsMeanings.normalized(artist)
 
-        var fallback: Int?
+        var best: (score: Int, id: Int)?
         for section in sections {
             for hit in (section["hits"] as? [[String: Any]] ?? []) {
                 guard let result = hit["result"] as? [String: Any],
                       let identifier = result["id"] as? Int else { continue }
                 let hitTitle = result["title"] as? String ?? ""
-                if LyricsMeanings.normalized(hitTitle) == wanted { return identifier }
-                if fallback == nil,
-                   LyricsMeanings.normalized(hitTitle).contains(wanted) || wanted.contains(LyricsMeanings.normalized(hitTitle)) {
-                    fallback = identifier
+                let hitArtist = (result["primary_artist"] as? [String: Any])?["name"] as? String ?? ""
+                guard !LyricsMeanings.isTranslationLike(title: hitTitle, artist: hitArtist) else { continue }
+
+                var score = 0
+                if LyricsMeanings.normalized(hitTitle) == rawWanted { score = 120 }
+                for key in LyricsMeanings.candidateKeys(hitTitle) where !key.isEmpty {
+                    if key == keyWanted {
+                        score = max(score, 100)
+                    } else if key.contains(keyWanted), keyWanted.count >= 3 {
+                        score = max(score, 70 - min(30, key.count - keyWanted.count))
+                    }
+                }
+                guard score > 0 else { continue }
+
+                // 同名不同人的翻唱：艺人能对上就加分，对不上也不排除（Spotify 的写法常不同）。
+                let hitArtistKey = LyricsMeanings.normalized(hitArtist)
+                if artistKey.count >= 3, !hitArtistKey.isEmpty,
+                   hitArtistKey.contains(artistKey) || artistKey.contains(hitArtistKey) {
+                    score += 15
+                }
+                if best == nil || score > best!.score {
+                    best = (score, identifier)
                 }
             }
         }
-        return fallback
+        return best?.id
     }
+
+    /// 送给 Genius 的搜索词：只去掉括号段与 `feat.` 尾巴，保留可读的空格。
+    static func searchTitle(_ raw: String) -> String {
+        cleanedTitle(raw)
+    }
+
+    /// 歌名键：去掉括号段 / `feat.` 尾巴之后再归一化（只留字母数字）。
+    static func titleKey(_ raw: String) -> String {
+        normalized(cleanedTitle(raw))
+    }
+
+    /// 去掉 `(…)`、`（…）`、`[…]`、`【…】`、`{…}` 与 `feat./ft.` 尾巴。
+    private static func cleanedTitle(_ raw: String) -> String {
+        var text = raw
+        let patterns = ["\\([^)]*\\)", "（[^）]*）", "\\[[^\\]]*\\]", "【[^】]*】", "\\{[^}]*\\}"]
+        for pattern in patterns {
+            text = text.replacingOccurrences(of: pattern, with: " ", options: [.regularExpression])
+        }
+        text = text.replacingOccurrences(
+            of: "(?i)\\b(feat|ft|featuring)\\.?\\s+.*$",
+            with: " ",
+            options: [.regularExpression]
+        )
+        return text.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
+    }
+
+    /// 候选歌名键：整条 + `"艺人 - 歌名"` 里 `-` 之后那一段（Genius 的翻译条目就是这种形态）。
+    private static func candidateKeys(_ raw: String) -> [String] {
+        var keys: [String] = [titleKey(raw)]
+        for separator in [" - ", " – ", " — "] {
+            if let range = raw.range(of: separator) {
+                keys.append(titleKey(String(raw[range.upperBound...])))
+            }
+        }
+        return keys
+    }
+
+    /// 译文 / 罗马音条目：`Genius Romanizations`、`… (Srpski Prevod)`、`… (Traducción al Español)` 等。
+    private static func isTranslationLike(title: String, artist: String) -> Bool {
+        let artistKey = artist.lowercased()
+        if artistKey.contains("genius"), artistKey.contains("romaniz")
+            || artistKey.contains("tradu") || artistKey.contains("translat")
+            || artistKey.contains("prevod") || artistKey.contains("übersetz")
+            || artistKey.contains("ubersetz") {
+            return true
+        }
+        let loweredTitle = title.lowercased()
+        return translationMarkers.contains { loweredTitle.contains($0) }
+    }
+
+    private static let translationMarkers: [String] = [
+        "romanized", "romanization", "romanizations",
+        "translation", "translations", "translated",
+        "prevod", "preveo", "перевод", "переклад",
+        "übersetzung", "ubersetzung", "traduction", "traducción", "traduccion",
+        "tradução", "traducao", "traduzione", "traducion",
+        "çeviri", "ceviri", "çevirisi",
+        "翻訳", "翻译", "翻譯", "번역", "tłumaczenie",
+    ]
 
 
     // MARK: - 把标注对到行

@@ -109,6 +109,15 @@ func writeDebugLog(_ message: String) {
     appendLogFile(safe)
 }
 
+/// 探针专用：只在「更详细日志记录」打开时写（见 `UserDefaults.detailedLogProbes`）。
+///
+/// 一次性的结构 dump、逐拍几何量测、调参证据都属于这一档；日常那一档只保留
+/// "做了什么、结果是什么"的功能行。
+func writeDetailedLog(_ message: String) {
+    guard UserDefaults.detailedLogProbes else { return }
+    writeDebugLog(message)
+}
+
 /// 错误级日志：统一日志走 .error 级（Console 可按 error 过滤），导出文件加 [ERROR] 前缀。
 func writeErrorLog(_ message: String) {
     guard UserDefaults.enableLogRecording else { return }
@@ -417,6 +426,11 @@ struct EeveeSpotify: Tweak {
                 + " · Spotify \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?")"
                 + " · iOS \(UIDevice.current.systemVersion) ==="
         )
+        writeDebugLog(
+            "[LOG] recording \(UserDefaults.enableLogRecording ? "ON" : "OFF"),"
+                + " detailed probes \(UserDefaults.detailedLogProbes ? "ON" : "OFF")"
+        )
+        BrowsitaSectionStripper.verboseLog = UserDefaults.detailedLogProbes
         eeveeBreadcrumb("Tweak init() entered")
         // Reset per-launch bootstrap state; this MUST NOT persist across restarts.
         // Otherwise Spotify can get stuck on splash because bootstrap is cancelled.

@@ -52,32 +52,19 @@ enum EntityPageAppearance {
     private static let fieldBleed: CGFloat = 600
     // ⚠️ 老键 `fieldColorEnd`（"取色底占页面高度的比例"，0.58）**已删** —— 艺人页的收口归 pw 的
     // `blackFrom` / `blackTo`，专辑/歌单页那一支是平色，两页都不再用它。
-    // 满幅照片**不再整幅上移**：顶边就落在 y = 0（理由见 `frame` 那一段 —— 上移会把画面
-    // 最上面那一截（封面上的字、艺人头顶）永远推出屏幕，而状态栏 / 灵动岛本来就压着顶部）。
-    /// **化开的起点改成绑"图自己的高度"**。
-    ///
-    /// 旧几何：`solidUntil = 名字上沿 − 30% × 页头高` = `347 − 156` = **191pt**，
-    /// 而方图 414pt 贴在 y=0、猫在 **100–350pt** ⇒ 照片从 **46%** 就开始淡，下半身整段落在淡出区 ✗
-    /// （渐变压在艺人名字上之后，接着就是「化开窗口把主体吃掉了」）。
-    /// AM的渐变**只吃掉照片最底部那一段**，起手远低于此。
-    ///
-    /// ⇒ 起点 = `图高 × meltStartRatio`（414pt 的方图 ⇒ 273pt），
-    /// 终点仍锚在名字上沿之上（`meltGap`）⇒ 名字与那三颗按钮照旧落在平色上，
-    /// 但**不再**因此把渐变一路往上顶到图的中段。
+    // 满幅照片顶边落在 y = 0：上移会把画面最上面那一截（封面上的字、艺人头顶）推出屏幕，
+    // 而状态栏 / 灵动岛本来就压着顶部。
+    /// 化开的收口在**页头文字上沿**上方：文字与那三颗按钮必须落在平色上。
     private static let meltGap: CGFloat = 8
-    /// 化开的**起点**占图高的比例（AM = 图高的 65%~70%，取中）。
+    /// 页头文字认不出时，化开起点占图高的比例（收口仍是图的下缘）。
     ///
-    /// （图片为艺人页，渐变的长度可以再拉大一点）：0.66 → **0.60**。
-    /// 照片里那段化开正好卡在 `minMeltSpan` 的下限（90pt）上，看起来像"贴了一条渐变"；
-    /// 起点提前一点、下限抬高一截，同一张照片的化开就是 90 → 150pt（见 `minMeltSpan`）。
-    /// ⚠️ 别再往 0.66 以上调：那次就是因为起点太高，把猫的下半身整段吃掉。
-    private static let meltStartRatio: CGFloat = 0.50
-    /// 化开那一段的**下限**：页头矮的时候别把渐变整成一条硬边。
+    /// 只在"认不出我们那块页头"那一支用到；认得出时起点由 `minMeltSpan` 决定。
+    private static let meltStartRatio: CGFloat = 0.72
+    /// 化开那一段的**上限**（从收口往上量）。
     ///
-    /// （渐变的长度可以再拉大一点）：90 → **150**。
-    /// 这一段是**由下方（名字上沿 − `meltGap`）往上量**的，所以抬高它只会把起点往前推、
-    /// 把过渡拉长，名字和那三颗按钮仍然落在平色上（那一条没动）。
-    private static let minMeltSpan: CGFloat = 220
+    /// 拉长它会把起点一路推到图的中段、把照片主体泡进渐变里；收口以上应当是明确平色，
+    /// 所以这一段只留够缓动的一个短窗口（约图高的 1/8）。
+    private static let minMeltSpan: CGFloat = 56
     /// 化开那一段的缓动采样：**两端都要平**（`1 − smoothstep(p)`，9 个等分点）。
     ///
     /// 线性斜坡两端的折角才是'被切断'感的主要来源，和长短关系不大。
@@ -958,6 +945,7 @@ enum EntityPageAppearance {
             for sub in node.subviews { walk(sub, depth + 1) }
         }
         walk(page, 0)
+        guard UserDefaults.detailedLogProbes else { return }
         guard !didReportFadeHunt else { return }
         didReportFadeHunt = true
         var found = hiddenFadeViews.map { NSStringFromClass(type(of: $0.view)) }
@@ -1202,7 +1190,7 @@ enum EntityPageAppearance {
             host.insertSubview(fresh, at: 0)
             sharpHero = fresh
             view = fresh
-            writeDebugLog(
+            writeDetailedLog(
                 "[\(logTag)] sharp hero in \(type(of: host)) \(frameText(host.bounds))"
                     + " at \(frameText(frame))"
                     + " — the cover \(frameText(coverFrame)) measured in \(type(of: layout));"
@@ -1216,14 +1204,14 @@ enum EntityPageAppearance {
             // 一页一条：图源尺寸。小于宿主宽 × 屏比就是被放大过的。
             if !didReportHeroSource {
                 didReportHeroSource = true
-                writeDebugLog(
+                writeDetailedLog(
                     "[\(logTag)] hero source \(Int(source.size.width))x\(Int(source.size.height))"
                         + " in a \(Int(host.bounds.width))pt-wide header (screen \(Int(UIScreen.main.scale))x)"
                 )
             }
         }
 
-        // **起点绑图高（66%），终点绑名字上沿** —— 见 `meltStartRatio` 那段。
+        // **收口绑名字上沿，起点只往上让出 `minMeltSpan`** —— 见那两个常数的说明。
         // mask 作用在 `view` 自己的坐标里，而照片上移了 `rise` ⇒ 名字的本地 y 要把 `rise` 加回来
         // （`frame.minY` 是负的，减它等于加）。
         let imageHeight = max(1, view.bounds.height)
@@ -1231,17 +1219,12 @@ enum EntityPageAppearance {
         let meltEnd: CGFloat
         if let textTop = ourHeaderTextTop(in: host), textTop > host.bounds.height * 0.2 {
             let local = textTop - frame.minY
-            // （现在的艺人淡出那部分太刻意了，和图片不像）：
-            // 旧公式是 `max(meltStart + 90, titleTop - 8)` —— 跨度不够时**多出来的那段会
-            // 往标题下面顶**，于是标题/三颗按钮压在"半透明的照片"上，看起来就是一条刻意
-            // 画出来的渐变带。AM 的标题是落在**实心底色**上的。
-            // ⇒ 终点永远不超过 `titleTop - meltGap`；跨度不够就**把起点提前**（拉长渐变），
-            // 而不是把终点顶到标题下面。
+            // 终点永远不超过 `titleTop - meltGap`：跨度不够就把起点压短（收口落在标题上方），
+            // 而不是把终点顶到标题下面 —— 标题与那三颗必须落在平色上。
             meltEnd = min(imageHeight, max(0, local - meltGap))
             meltStart = min(imageHeight * meltStartRatio, max(0, meltEnd - minMeltSpan))
         } else {
-            // 认不出我们那块页头（还没建 / 正在收起）：一路化到图的下缘，
-            // 但起点仍是图高的 66% —— 不像旧版那样从 54% 就开始（那正是"吃掉主体"的来源）。
+            // 认不出我们那块页头（还没建 / 正在收起）：一路化到图的下缘，起点按比例。
             meltStart = imageHeight * meltStartRatio
             meltEnd = imageHeight
         }
@@ -1283,7 +1266,7 @@ enum EntityPageAppearance {
         // 一页一条：化开收在哪一段（页头可见区里的位置）。
         if !didReportMelt {
             didReportMelt = true
-            writeDebugLog(
+            writeDetailedLog(
                 "[\(logTag)] dissolve \(Int(meltStart))..\(Int(meltEnd))pt of the"
                     + " \(Int(imageHeight))pt picture, in a \(frameText(host.bounds)) host"
                     + " — the picture itself fades into the field, there is no strip pasted under it"
@@ -1365,7 +1348,7 @@ enum EntityPageAppearance {
                 let frame = view.convert(view.bounds, to: page)
                 let inTopHalf = frame.maxY > 1 && frame.maxY <= bottomCeiling
                 if inHeader || (band && inTopHalf) {
-                    if reported < 3 {
+                    if reported < 3, UserDefaults.detailedLogProbes {
                         reported += 1
                         let parent = String(describing: type(of: view.superview ?? view))
                         writeDebugLog(

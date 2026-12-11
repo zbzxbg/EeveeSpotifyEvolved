@@ -90,7 +90,7 @@ class SPTDataLoaderServiceHook: ClassHook<NSObject>, SpotifySessionDelegate {
                 // Some Spotify builds complete "modified" tasks with 0 body bytes.
                 // Forwarding completion only can crash consumers that assume at least
                 // one didReceiveData callback before completion.
-                writeDebugLog("[DL] Missing buffered body for \(DebugLogSanitizer.logSafeURL(url)) (taskId=\(task.taskIdentifier))")
+                writeDetailedLog("[DL] Missing buffered body for \(DebugLogSanitizer.logSafeURL(url)) (taskId=\(task.taskIdentifier))")
                 orig.URLSession(session, dataTask: task, didReceiveData: Data())
                 // Always forward completion; otherwise Spotify may hang and get watchdog-killed.
                 orig.URLSession(session, task: task, didCompleteWithError: error)

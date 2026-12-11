@@ -362,7 +362,7 @@ class URLSessionTaskResumeHook: ClassHook<NSObject> {
             // bootstrap passthrough, so an ad task cannot take a login request
             // with it.
             if url.isAdRelated {
-                writeDebugLog("[ORACLE][NET_BLOCK] Cancelled ad task at \(elapsedInt)s: \(host)\(path)")
+                writeDetailedLog("[ORACLE][NET_BLOCK] Cancelled ad task at \(elapsedInt)s: \(host)\(path)")
                 task.cancel()
                 return
             }

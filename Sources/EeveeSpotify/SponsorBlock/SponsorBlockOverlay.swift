@@ -74,7 +74,7 @@ final class SponsorBlockOverlay: NSObject, UIGestureRecognizerDelegate {
     func attach(to slider: UIView) {
         let before = trackedSliders.allObjects.count
         trackedSliders.add(slider)
-        if trackedSliders.allObjects.count != before {
+        if trackedSliders.allObjects.count != before, UserDefaults.detailedLogProbes {
             writeDebugLog("[SB] tracked slider count=\(trackedSliders.allObjects.count) bounds=\(NSCoder.string(for: slider.bounds))")
             for (i, sv) in slider.subviews.enumerated() {
                 writeDebugLog("[SB]   sv[\(i)] \(NSStringFromClass(type(of: sv))) frame=\(NSCoder.string(for: sv.frame))")

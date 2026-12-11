@@ -48,11 +48,11 @@ enum BrowsitaSectionStripper {
 
     /// 这一条 URL 要不要打详细日志。
     ///
-    /// ⚠️ 与 `verboseLog` 的区别：browsita/casita 的 section 数量很大，全局打开会把日志刷爆；
-    /// 而排查"正在播放页多出一张预热卡"恰恰需要知道 stripper 对 **scrollsita 的每个元素**
-    /// 是 KEEP 还是 DROP。所以规则是"全局开关 **或** 这条 URL 是 scrollsita"。
+    /// ⚠️ 与 `verboseLog` 的区别：browsita/casita 的 section 数量很大，全局打开会把日志刷爆。
+    /// 这一档由启动流程按「更详细日志记录」写入（本文件要能单独编进 CI 测试，
+    /// 所以不直接读 `UserDefaults`）。
     private static func isVerbose(_ path: String) -> Bool {
-        verboseLog || path.lowercased().contains("/scrollsita/")
+        verboseLog
     }
 
     static func shouldHandle(_ url: URL) -> Bool {

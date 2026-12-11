@@ -49,8 +49,12 @@ enum HomeTileTint {
     // MARK: - 状态
 
     private static var surfaceKey: UInt8 = 0
-    /// "图还没到、等它到了再补一次"的重试计数（见 `retryLater`）。
-    private static var retryKey: UInt8 = 0
+    /// 这张卡上一次染色用的**是哪一张 UIImage** —— 复用时旧图还挂着，靠它区分"已经染过"与"换了内容"。
+    private static var tintedImageKey: UInt8 = 0
+    /// 复查链是否在跑（有值就不再挂第二条）。
+    private static var watchKey: UInt8 = 0
+    /// 报过几次"放弃"（有界：4 张）。
+    private static var giveUpReports = 0
     /// 取过的色：**按图片对象**（图活着才留）—— pw 的 `NSMapTable weakToStrongObjectsMapTable`。
     ///
     /// ⚠️ 上一版用的是 `[ObjectIdentifier: UIColor]`：`ObjectIdentifier` **不持有**那张图，
@@ -70,61 +74,108 @@ enum HomeTileTint {
     static func apply(to tile: UIView) {
         guard isEnabled, isTile(tile) else { return }
         // **先把这一格认下来、把封面内缩与底色装上**，
-        // "图有没有到"是后面的事。原来 `guard let cover …, let image = cover.image` 写在**同一句**里，
-        // 而首页那一屏有 8 张⇒ 的就是"一个都没变"。
+        // "图有没有到"是后面的事。
         guard let cover = coverImageView(in: tile, requireImage: false) else {
-            // 还没布好局—— **安排重试**。
-            // 就是卡在这一句直接返回、之后再无机会：
-            // 那张卡的 `layoutSubviews` 不一定会再来一遍。
-            retryLater(tile: tile)
+            startWatchdog(on: tile)
             return
         }
 
-        // ① 封面内缩 + 圆角 + 标题跟移（pw 的 `inset`）—— 与底色无关，是这排卡片的"形"。
+        // ① 封面内缩 + 圆角 + 标题跟移 —— 与底色无关，是这排卡片的"形"。
         insetCover(in: tile)
 
         let surface = surfaceIn(tile)
         if surface.superview !== tile { return }
         if surface.frame != tile.bounds { surface.frame = tile.bounds }
 
-        // ② 图还没到：底色先放着（未染色的暗面），等它到了再补一次。
+        // ② 图还没到：等它到了再补（`startWatchdog` 会自己复查）。
         guard let image = cover.image else {
-            retryLater(tile: tile)
+            startWatchdog(on: tile)
+            return
+        }
+
+        // ③ 这张卡的**这张图**已经染过：布局可能把底色重置，补回去就够，不重算。
+        if (objc_getAssociatedObject(tile, &tintedImageKey) as? UIImage) === image {
+            if let colour = tints.object(forKey: image), surface.backgroundColor != colour {
+                surface.backgroundColor = colour
+            }
+            startWatchdog(on: tile)
             return
         }
 
         if let known = tints.object(forKey: image) {
-            if surface.backgroundColor != known { surface.backgroundColor = known }
-            report(tile: tile, cover: cover, colour: known)
+            finish(tile: tile, cover: cover, image: image, colour: known)
             return
         }
 
-        // ③ 没算过：**在后台算**，回来时这张卡可能已经换了封面/被复用 ⇒ 核一次再上色。
+        // ④ 没算过：**在后台算**，回来时这张卡可能已经换了封面/被复用 ⇒ 核一次再上色。
         tintQueue.async {
             let colour = tint(for: image) ?? base
             DispatchQueue.main.async {
                 tints.setObject(colour, forKey: image)
                 guard isTile(tile),
                       let current = coverImageView(in: tile)?.image, current === image else { return }
-                let target = surfaceIn(tile)
-                if target.backgroundColor != colour { target.backgroundColor = colour }
-                report(tile: tile, cover: cover, colour: colour)
+                finish(tile: tile, cover: cover, image: image, colour: colour)
             }
         }
     }
 
-    /// 图晚到时补一次（最多 6 次、每次 0.35s）。
+    private static func finish(tile: UIView, cover: UIView, image: UIImage, colour: UIColor) {
+        objc_setAssociatedObject(tile, &tintedImageKey, image, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+        let target = surfaceIn(tile)
+        if target.backgroundColor != colour { target.backgroundColor = colour }
+        report(tile: tile, cover: cover, colour: colour)
+        startWatchdog(on: tile)
+    }
+
+    /// 有界复查：封面图是异步到的，而卡片是**复用**的（新内容沿用旧 `UIImageView`）。
     ///
-    /// pw 那边靠 `SGRObserveImage(cover, …)` 跟着图走；我们没有 image 观察器，而这张卡的
-    /// `layoutSubviews` **不一定**在图到了之后再走一遍（图加载不改变布局）——
-    /// 8 张卡的封面全都显示出来了，却只有 1 张被染上色，就是这件事。
-    private static func retryLater(tile: UIView) {
-        let tries = (objc_getAssociatedObject(tile, &retryKey) as? NSNumber)?.intValue ?? 0
-        guard tries < 6 else { return }
-        objc_setAssociatedObject(tile, &retryKey, NSNumber(value: tries + 1), .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak tile] in
-            guard let tile else { return }
+    /// 布局那一拍拿到的常常还是上一轮的图 —— 这时底色会被染成上一轮的颜色，
+    /// 而新图到达**不会**再触发布局；图迟到超过两秒时同理，会一直停在暗面。
+    /// 所以这里每 0.5s 自己看一眼：图变了立刻重染，连续 2s 没有变化就收手（最多 6s）。
+    private static let watchdogTries = 12
+
+    private static func startWatchdog(on tile: UIView) {
+        guard objc_getAssociatedObject(tile, &watchKey) == nil else { return }
+        objc_setAssociatedObject(tile, &watchKey, NSNumber(value: 1), .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+        watchStep(tile: tile, remaining: watchdogTries, idle: 0)
+    }
+
+    private static func watchStep(tile: UIView, remaining: Int, idle: Int) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak tile] in
+            guard let tile, tile.window != nil else {
+                if let tile {
+                    objc_setAssociatedObject(tile, &watchKey, nil, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+                }
+                return
+            }
+            let beforeImage = objc_getAssociatedObject(tile, &tintedImageKey) as? UIImage
+            let beforeColour = surfaceIn(tile).backgroundColor
             apply(to: tile)
+            let afterImage = objc_getAssociatedObject(tile, &tintedImageKey) as? UIImage
+            let afterColour = surfaceIn(tile).backgroundColor
+            let moved = !(beforeImage === afterImage) || beforeColour != afterColour
+            let nextIdle = moved ? 0 : idle + 1
+            if remaining <= 1 || nextIdle >= 4 {
+                objc_setAssociatedObject(tile, &watchKey, nil, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+                reportGiveUp(tile)
+                return
+            }
+            watchStep(tile: tile, remaining: remaining - 1, idle: nextIdle)
+        }
+    }
+
+    /// 收手时把"为什么没颜色"说清楚：图根本没到，还是到了但取色回落成暗面。
+    private static func reportGiveUp(_ tile: UIView) {
+        guard giveUpReports < 4 else { return }
+        let surface = surfaceIn(tile)
+        if coverImageView(in: tile)?.image == nil {
+            giveUpReports += 1
+            writeDebugLog(
+                "[HomeTiles] no cover image after the retries — \(shape(tile)) keeps the plain surface"
+            )
+        } else if surface.backgroundColor == base {
+            giveUpReports += 1
+            writeDebugLog("[HomeTiles] tint fell back to the base surface — \(shape(tile))")
         }
     }
 
@@ -155,7 +206,7 @@ enum HomeTileTint {
         }
 
         // 有界地报一次"这一片网格到底扫出了什么" —— 上一版只报第一张卡，
-        if candidates > 0, gridReports < 6 {
+        if candidates > 0, gridReports < 6, UserDefaults.detailedLogProbes {
             gridReports += 1
             writeDebugLog(
                 "[HomeTiles] grid \(shape(grid)) scanned \(visited) node(s) —"
@@ -379,6 +430,7 @@ enum HomeTileTint {
     // MARK: - 诊断
 
     private static func report(tile: UIView, cover: UIView, colour: UIColor) {
+        guard UserDefaults.detailedLogProbes else { return }
         guard reported < 8 else { return }
         reported += 1
         writeDebugLog(

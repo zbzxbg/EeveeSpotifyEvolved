@@ -311,7 +311,7 @@ enum NowPlayingOneScreen {
             panDelegate = String(describing: type(of: delegate))
         }
 
-        writeDebugLog(
+        writeDetailedLog(
             "[\(logTag)] diag inset.bottom=\(Int(own.bottom))"
                 + " content.h=\(Int(list.contentSize.height)) bounds.h=\(Int(list.bounds.height))"
                 + " adj.top=\(Int(adjusted.top)) adj.bottom=\(Int(adjusted.bottom))"

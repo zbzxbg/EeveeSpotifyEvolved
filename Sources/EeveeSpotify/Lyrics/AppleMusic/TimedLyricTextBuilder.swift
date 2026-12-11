@@ -284,6 +284,7 @@ enum TimedLyricTextBuilder {
         fontSize: CGFloat,
         fontWeight: LyricsFontWeight
     ) {
+        guard UserDefaults.detailedLogProbes else { return }
         let hasBreaks = !lineBreakOffsets.isEmpty
 
         // 没折行时，只在「按真实度量看它本该折」的情况下才报警，

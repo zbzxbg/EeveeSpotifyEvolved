@@ -17,6 +17,7 @@ private var statefulPlayerLogCounts: [String: Int] = [:]
 private let statefulPlayerLogLock = NSLock()
 
 private func logStatefulPlayerResolution(_ identifier: NSString) {
+    guard UserDefaults.detailedLogProbes else { return }
     let key = identifier as String
     statefulPlayerLogLock.lock()
     let count = (statefulPlayerLogCounts[key] ?? 0) + 1

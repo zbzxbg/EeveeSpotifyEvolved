@@ -204,4 +204,25 @@ require(
     "a body without sections yields no id"
 )
 
+// 带 `(feat. …)` 的标题：Genius 的正主没有这段后缀，而前排往往是译文条目。
+let featJSON = """
+{"response":{"sections":[{"hits":[
+  {"result":{"id":31,"title":"Taylor Swift - Fortnight ft. Post Malone (Traducción al Español)","primary_artist":{"name":"Genius Traducciones al Español"}}},
+  {"result":{"id":32,"title":"Fortnight (Srpski Prevod)","primary_artist":{"name":"Genius srpski prevodi"}}},
+  {"result":{"id":33,"title":"Fortnight","primary_artist":{"name":"Taylor Swift"}}}
+]}]}}
+"""
+require(
+    LyricsMeanings.songID(
+        fromSearch: Data(featJSON.utf8),
+        title: "Fortnight (feat. Post Malone)",
+        artist: "Taylor Swift"
+    ) == 33,
+    "a feat. suffix in the Spotify title does not pick a translation entry"
+)
+require(
+    LyricsMeanings.titleKey("Fortnight (feat. Post Malone)") == "fortnight",
+    "the title key drops the bracketed feat. part"
+)
+
 print("lyrics meanings: all checks passed")

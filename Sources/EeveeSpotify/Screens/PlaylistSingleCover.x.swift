@@ -168,6 +168,7 @@ private func singleCoverPartCount(of request: NSObject) -> Int {
 
 /// 记一条改写（两层的日志格式一致，方便 grep）。
 private func reportRewrite(parts: Int, from: String, to: String, at stage: String) {
+    guard UserDefaults.detailedLogProbes else { return }
     singleCoverRewrites += 1
     if singleCoverRewrites <= 10 {
         writeDebugLog(
@@ -212,7 +213,7 @@ private func narrowMosaicString(_ string: NSString, at stage: String) -> NSStrin
     guard let narrowed = SingleMosaicCover.narrowedString(text) else {
         /// 看见一条 mosaic 地址但没动它 —— 这一行是"主页那条路到底长什么样"的证据。
         singleCoverStrings += 1
-        if singleCoverStrings <= 10 {
+        if singleCoverStrings <= 10, UserDefaults.detailedLogProbes {
             writeDebugLog("[SingleCover] \(stage): saw \(singleCoverStrings) mosaic string(s), left as is (\(text))")
         }
         return string
@@ -229,6 +230,7 @@ private func narrowMosaicString(_ string: NSString, at stage: String) -> NSStrin
 
 /// 只读探针：`spt_isMosaicURL` 认不认 https 那种形态。
 private func reportMosaicCheck(_ url: NSURL, result: Bool) {
+    guard UserDefaults.detailedLogProbes else { return }
     singleCoverChecks += 1
     guard singleCoverChecks <= 12 else { return }
     writeDebugLog("[SingleCover] mosaic check: \(result ? "YES" : "no") — \(url.absoluteString)")
@@ -236,6 +238,7 @@ private func reportMosaicCheck(_ url: NSURL, result: Bool) {
 
 /// 报一次"这个请求此刻认为有几张"——判"拆路径发生在哪一步"的判据。
 private func reportMosaicParts(of request: NSObject, at stage: String) {
+    guard UserDefaults.detailedLogProbes else { return }
     singleCoverPartReports += 1
     guard singleCoverPartReports <= 12 else { return }
     writeDebugLog(
@@ -246,6 +249,7 @@ private func reportMosaicParts(of request: NSObject, at stage: String) {
 
 /// **只读判据**：客户端最后走的是"单张"还是"拼图"那条路（只打日志，照样调 orig）。
 private func reportBuild(_ name: String) {
+    guard UserDefaults.detailedLogProbes else { return }
     singleCoverBuildLogs += 1
     guard singleCoverBuildLogs <= 12 else { return }
     writeDebugLog("[SingleCover] build path: \(name)")
@@ -357,6 +361,7 @@ private func narrowMosaicImageURLs(_ urls: NSArray) -> NSArray {
 /// 地址里那个尺寸段（`mosaic.scdn.co/<size>/…`）就是"哪一档卡片在要图"的指纹
 /// （首页顶部那排 187×48 的小卡与「你的歌单」的大方卡尺寸不同）。
 private func reportMosaicBuilt(inputCount: Int, output: NSURL?) {
+    guard UserDefaults.detailedLogProbes else { return }
     singleCoverMakerLogs += 1
     guard singleCoverMakerLogs <= 14 else { return }
     writeDebugLog(
@@ -419,7 +424,7 @@ class NSURLImageIDsHook: ClassHook<NSURL> {
         let ids = orig.spt_imageIDs()
         if let ids = ids, ids.count > 1 {
             singleCoverIDReports += 1
-            if singleCoverIDReports <= 12 {
+            if singleCoverIDReports <= 12, UserDefaults.detailedLogProbes {
                 writeDebugLog(
                     "[SingleCover] imageIDs: \(ids.count) id(s) — \(self.target.absoluteString)"
                 )

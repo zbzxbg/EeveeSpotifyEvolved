@@ -495,6 +495,7 @@ enum EntityPageSectionDrop {
         at path: IndexPath?,
         height: CGFloat
     ) {
+        guard UserDefaults.detailedLogProbes else { return }
         if cellDumpPage !== EntityPageRepaint.root {
             cellDumpPage = EntityPageRepaint.root
             cellDumpCount = 0

@@ -1357,7 +1357,7 @@ enum TabBarSystemGlass {
             icon.layer.render(in: context.cgContext)
         }.withRenderingMode(.alwaysTemplate)
         iconSnapshots[key] = shot
-        writeDebugLog(
+        writeDetailedLog(
             "[\(logTag)] icon taken from \(shortName(NSStringFromClass(type(of: icon))))"
                 + " at \(frameText(icon.bounds)) — read as a snapshot of its layer, because this build draws icons itself"
         )
@@ -1511,6 +1511,7 @@ enum TabBarSystemGlass {
     /// 这一行里 `host` 是我们摆的、`system bar` 是系统栏自己的、`drawn` 里那几块（platter /
     /// liquid lens / selection）**才是屏幕上真正的那条胶囊**。
     private static func reportGlassGeometry(_ systemBar: UITabBar, in bar: UIView) {
+        guard UserDefaults.detailedLogProbes else { return }
         let host = hostView(for: bar)
         let pieces = platterViews(in: systemBar).map { name, view in
             "\(name)=\(frameText(view.convert(view.bounds, to: bar)))"
