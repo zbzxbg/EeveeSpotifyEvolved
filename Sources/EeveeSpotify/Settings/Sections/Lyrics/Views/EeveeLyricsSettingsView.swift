@@ -70,6 +70,9 @@ struct EeveeLyricsSettingsView: View {
                     || viewModel.lyricsOptions.geniusFallback {
                     aggressiveMarkerRemovalSection()
                 }
+
+                // 「逐行释义」和歌曲来源无关（读的是 Genius 的标注），所以不挂在上面那几个条件下。
+                lyricsMeaningsSection()
                 
                 // 「补时间轴」/「补卡片元素」/「强制歌词入口」三个**排查型**开关
                 // 已挪到「调试」页（见 `EeveeDebugSettingsViewModel`）：
@@ -236,6 +239,13 @@ struct EeveeLyricsSettingsView: View {
     /// 「AMLL 模糊搜索」：精确（spotifyId）查不到时，按歌名再搜一次。
     ///
     /// 代价是每首精确查不到的曲目多一次请求；逐词质量闸门不受影响。
+    /// **逐行释义**：歌词页长按有标注的行，弹出 Genius 的那条注解。
+    @ViewBuilder private func lyricsMeaningsSection() -> some View {
+        Section(footer: Text("lyrics_meanings_footer".localized)) {
+            Toggle("lyrics_meanings_toggle".localized, isOn: $viewModel.lyricsMeanings)
+        }
+    }
+
     @ViewBuilder private func amllFuzzySearchSection() -> some View {
         Section(
             footer: Text("amll_fuzzy_search_description".localized)

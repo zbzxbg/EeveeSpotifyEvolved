@@ -90,6 +90,14 @@ class EeveeLyricsSettingsViewModel: ObservableObject {
     /// 存储仍在 `UserDefaults.experimentsOptions` 那份 JSON 里（键名与 UI 位置无关）：
     /// 下面三个属性都改一份副本再整份写回，不新增独立的 UserDefaults 键 ——
     /// 否则同一条设置会有两个来源，读的时候看不出哪个算数。
+    /// 「逐行释义」：歌词页长按一行看 Genius 的标注。默认开；关掉一次网络都不发。
+    @Published var lyricsMeanings = UserDefaults.lyricsMeanings {
+        didSet {
+            guard UserDefaults.lyricsMeanings != lyricsMeanings else { return }
+            UserDefaults.lyricsMeanings = lyricsMeanings
+        }
+    }
+
     @Published var amllFuzzySearch = UserDefaults.experimentsOptions.amllFuzzySearch {
         didSet {
             guard UserDefaults.experimentsOptions.amllFuzzySearch != amllFuzzySearch else { return }

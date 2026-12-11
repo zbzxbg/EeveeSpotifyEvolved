@@ -847,3 +847,5 @@ karaoke_vocal_panel_note = "向右拖，人声去得更干净。";
 lyrics_meanings_title = "逐行释义";
 lyrics_meanings_artist = "艺人本人";
 lyrics_meanings_genius = "Genius 用户";
+lyrics_meanings_toggle = "逐行释义（Genius）";
+lyrics_meanings_footer = "歌词页长按有标注的那一行，弹出 Genius 上的注解。";
