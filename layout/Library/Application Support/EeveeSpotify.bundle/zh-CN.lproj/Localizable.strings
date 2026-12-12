@@ -57,7 +57,7 @@ unison_description = "[Unison](https://unison.boidu.dev)：开源众包歌词数
 qqmusic_description = "[QQ Music](https://y.qq.com)：华语歌曲主力，提供逐词歌词和逐词日语罗马字。";
 kugou_description = "[KuGou](https://www.kugou.com)：华语歌曲主力，提供逐词歌词和逐词日语罗马字。";
 genius_description = "[Genius](https://genius.com)：歌词覆盖面最广，但歌词没有时间轴。";
-lrclib_description = "[LRCLIB](https://lrclib.net)：最开放的服务，提供逐行歌词。但它缺少很多歌曲的歌词。";
+lrclib_description = "[LRCLIB](https://lrclib.net)：有着最开放的服务。但它缺少很多歌曲的歌词。";
 musixmatch_description = "[Musixmatch](https://www.musixmatch.com)：Spotify 官方歌词来源之一。为很多歌曲提供带时间轴的歌词；没有用户令牌时会自动申请一个匿名令牌。";
 
 musixmatch_user_token = "Musixmatch 用户令牌";
@@ -101,13 +101,13 @@ livecontainer_sharing_description = "如果不支持所选分享目标，则分�
 
 lyrics_source_imported = "导入文件";
 apple_self_test_section = "Apple Music 令牌";
-apple_self_test_description = "用当前播放的曲目把 Apple Music 取词链路逐步跑一遍，显示停在哪一步：网页令牌 → storefront → 搜索 → 取词。最后一步报 404 只说明这首歌没有歌词，不是令牌的问题。";
-apple_self_test_need_token = "需要先填 media-user-token：「设置 → 实验 → 启用 Apple Music 官方 TTML 歌词」。";
+apple_self_test_description = "用当前播放的曲目把 Apple Music 取词链路逐步走一遍，显示停在哪一步：网页令牌 → storefront → 搜索 → 取词。最后一步报 404 只说明这首歌没有歌词，不是令牌的问题。";
+apple_self_test_need_token = "需要先填写 media-user-token：「设置 → 实验 → 启用 Apple Music 官方 TTML 歌词」。";
 apple_self_test_run = "运行自检";
 karaoke_section = "卡拉OK人声分离";
 karaoke_realtime = "实时链路";
 karaoke_compute_unit_picker = "计算单元";
-karaoke_description = "对每种「模型 × 计算单元」组合各计时一个两秒窗并报出最快的那个；导入一首歌（wav / m4a / mp3 都行）后还会用最快的组合把它的前 30 秒分离成 vocals.wav 与 backing.wav。模型需要 iOS 18，完整扫一遍要几分钟。模型在后台下载，中断后从断点继续。";
+karaoke_description = "对每种「模型 × 计算单元」组合各计时一个两秒窗并报出最快的那个；导入一首歌（wav / m4a / mp3 均可）后还会用最快的组合把它的前 30 秒分离成 vocals.wav 与 backing.wav。模型生效需要系统在 iOS 18以上，完整扫一遍要几分钟。模型在后台下载，中断后从断点继续。";
 karaoke_import = "导入一首歌";
 karaoke_download = "下载";
 karaoke_remove = "删除";
@@ -115,8 +115,8 @@ karaoke_run = "运行自检";
 karaoke_cancel = "取消";
 karaoke_compute_units = "查看计算单元";
 karaoke_vocal_removal = "卡拉OK人声分离";
-karaoke_vocal_removal_description = "测试此功能请确保 Spotify 版本为 9.2.2，且 iPhone 型号较新。其余 Spotify 版本此功能不生效，老 iPhone 型号测试此功能时会有闪退的情况。";
-karaoke_vocal_removal_usage = "先在「自检与诊断」里下载一个模型，再到听歌页打开歌词模式：收藏键上方会出现一颗星形键。单击去人声，长按调人声量。Neural Engine 模型快得多，Light 模型靠 CPU 跑。";
+karaoke_vocal_removal_description = "测试此功能请确保 Spotify 版本为 9.2.2，且 iPhone 型号较新。其余 Spotify 版本此功能不生效。老 iPhone 型号测试此功能时可能会因运行内存不足而出现闪退的情况。";
+karaoke_vocal_removal_usage = "先在「自检与诊断」里下载一个模型，再到听歌页打开歌词模式：收藏键上方会出现一颗星形键。单击去人声。";
 karaoke_model_downloaded = "已下载";
 karaoke_model_missing = "未下载";
 karaoke_lab_title = "自检与诊断";
@@ -124,12 +124,12 @@ karaoke_lab_subtitle = "模型、导入、实时耗时、计算单元、缓存�
 karaoke_lab_needs_switch = "先打开上面的「卡拉OK人声分离」。";
 imported_lyrics_title = "导入歌词";
 imported_lyrics_enabled = "优先使用导入的歌词";
-imported_lyrics_enabled_description = "文件与当前歌曲匹配时，这一首用它，不再向网络源取词。";
+imported_lyrics_enabled_description = "文件与当前歌曲匹配时，当前歌曲使用本地歌词文件，不再向网络源取词。";
 imported_lyrics_files = "文件";
 imported_lyrics_import = "导入歌词文件";
 imported_lyrics_empty = "还没有导入文件。";
 imported_lyrics_formats_description = "支持 LRC、SPL、YRC、Lyricify Syllable(.lys)、Lyricify Lines(.lyl)与 TTML。QRC 与 KRC 是加密格式，SRT / ASS 是字幕格式——请先转成 LRC。如果整首歌词稳定地偏早或偏晚，用播放页「歌词偏移」调；偏移按曲目保存。";
-imported_lyrics_import_failed = "导入失败：文件读不出来。";
+imported_lyrics_import_failed = "导入失败：文件无法读取。";
 experiments_page_warning = "请注意：以下功能可能未经测试。如果你愿意为我测试的话，也可以打开它们测试一下，这些功能不会导致插件崩溃。";
 
 show_instagram_destination = "显示Instagram分享目标";
@@ -143,7 +143,7 @@ pseudo_word_by_word_lyrics_description = "估算行级歌词时间轴，并补�
 
 
 aggressive_marker_removal = "更激进的删除歌词标注术语";
-aggressive_marker_removal_description = "删除歌词所有被[]包裹的歌词行，目前仅对Genius生效。它也可能误删整行带方括号的真歌词。";
+aggressive_marker_removal_description = "删除歌词所有被[]包裹的歌词行，目前仅对Genius生效。可能会误删整行带方括号的真歌词。";
 
 spicy_cross_validation = "SpicyLyrics交叉验证";
 spicy_cross_validation_description = "解决SpicyLyrics返回的歌词可能被打码和谐的问题。";
@@ -193,13 +193,13 @@ payment_notice = "EeveeSpotify 已应用补丁来解锁部分高级功能，免�
 disable_lyrics_feature = "禁用歌词功能";
 disable_lyrics_feature_description = "禁用有关于自定义歌词的所有功能，还会阻止Spotify返回其自带的歌词。";
 word_by_word_lyrics = "开启逐词歌词";
-word_by_word_lyrics_description = "除了LRCLIB和Genius，其余歌词来源均提供逐词歌词(如果这首歌有逐词的话)。";
+word_by_word_lyrics_description = "除了Genius，其余歌词来源均提供逐词歌词(如果这首歌有逐词的话)。";
 better_word_by_word_lyrics = "更好的逐词歌词";
 better_word_by_word_lyrics_description = "像 Apple Music 那样。系统版本最低需要 iOS 26。";
 better_word_by_word_lyrics_needs_ios26 = "此选项不可用：你的系统版本低于 iOS 26。";
 word_by_word_lyrics_provider = "逐词歌词提供者：%@";
 lyrics_source_auto = "自动选择";
-lyrics_source_auto_description = "自动选择：按下面的顺序依次查询。逐词歌词永远优先于逐行；同一档里，译文、罗马字、逐词罗马字这些面更全的赢；拿到想要的那一档且这些面都齐了就提前停止。";
+lyrics_source_auto_description = "自动选择：按下面的顺序依次查询。逐词歌词永远优先于逐行；同一档里，译文、罗马字、逐词罗马字这些面更全的赢。";
 lyrics_source_auto_unavailable = "「自动选择」只在听歌页样式为「Apple Music 式」时可用。如果要用它，请先在「听歌页」设置里切换样式。";
 lyrics_source_order = "歌词来源顺序";
 lyrics_source_order_description = "从上到下依次查询这些来源。顺序只决定先问谁，不决定谁赢：逐词歌词永远优先于逐行。";
@@ -221,7 +221,7 @@ lyrics_typography_reset = "恢复默认";
 lyrics_song_exclusions_title = "按歌排除源";
 lyrics_song_exclusions_current_header = "当前播放";
 lyrics_song_exclusions_no_current = "现在没有正在播放的歌曲。";
-lyrics_song_exclusions_description = "打开某一项，这首歌就不用那个源。只对「自动优选」生效；手动点名选了某个源时，点名优先。改动在下次取词时生效 —— 切一首歌或重新打开歌词页。";
+lyrics_song_exclusions_description = "打开某一项，这首歌就不用那个源。只对「自动优选」生效；手动点名选了某个源时，点名优先。改动在下次取词时生效。";
 lyrics_song_exclusions_saved_header = "已排除的歌曲";
 lyrics_song_exclusions_empty = "还没有排除任何歌曲。";
 lyrics_song_exclusions_clear_all = "全部清除";
@@ -235,7 +235,7 @@ lyrics_offset_description = "对所有歌词源生效(Genius除外)。正数表�
 lyrics_offset_title = "歌词偏移";
 lyrics_offset_reset = "重置这一首";
 lyrics_offset_done = "完成";
-lyrics_offset_no_track = "当前歌曲似乎正在取词或无歌词。";
+lyrics_offset_no_track = "当前歌曲正在取词或无歌词，或者未播放歌曲。";
 lyrics_offset_genius_excluded = "Genius歌词无时间轴，所以不参与时间偏移。";
 lyrics_offset_player_hint = "歌词偏移可在听歌页样式选择Apple Music式时长按歌词按钮快速调节。";
 lyrics_offset_saved = "已保存的歌词偏移";
@@ -421,8 +421,8 @@ flags_count = "共 %d 条 · Spotify %@";
 flags_empty = "未扫到Flag。重启Spotify重试。";
 flags_reset = "清空全部改动";
 flags_rescan = "重新扫描 Flag";
-flag_override_mode_on = "强制开启";
-flag_override_mode_off = "强制关闭";
+flag_override_mode_on = "开启";
+flag_override_mode_off = "关闭";
 flag_override_mode_remove = "删除";
 
 /* MARK: 已知 flag 目录与视图树转储 */
@@ -489,12 +489,12 @@ audio_rhythm_section = "律动";
 cover_pulse = "封面律动";
 cover_pulse_description = "让封面跟着低频轻微放大缩小。听歌页选择Apple Music式时生效。";
 music_haptics = "音乐触感";
-music_haptics_description = "把底鼓和军鼓变成轻触。强度越高越费电，连续触发 30 秒后会自动降档(Taptic Engine 长时间高频会变钝、发热)。需要 App 在前台。";
+music_haptics_description = "把底鼓和军鼓变成轻触。强度越高越费电。需要 Spotify 在前台。";
 music_haptics_strength = "强度";
 music_haptics_strength_low = "低";
 music_haptics_strength_medium = "中";
 music_haptics_strength_high = "高";
-music_haptics_test = "试一下";
+music_haptics_test = "尝试一下？";
 // ── 高级页 · AirPods 头部手势 ──
 head_gestures_title = "头部手势";
 head_gestures_enabled = "点头 / 摇头切歌";
@@ -606,7 +606,7 @@ artist_logo = "歌手标识";
 artist_concerts = "巡演";
 artist_concerts_card_title = "近期演出";
 artist_concerts_cancelled = "已取消";
-artist_bio_empty = "暂时无法直接展示艺人简介。请先滑动到页面底部，再返回点击“艺人简介”即可查看(滑动时可能稍有卡顿)。如果仍未显示艺人简介，则该艺人在Spotify未填写简介。";
+artist_bio_empty = "暂时无法直接展示艺人简介。请先滑动到页面底部，再返回点击“艺人简介”即可查看(滑动时会稍有卡顿)。如果仍未显示艺人简介，则该艺人在Spotify未填写简介。";
 artist_bio_from_genius = "简介来自Genius";
 artist_bio_section = "艺人介绍";
 artist_bio_source = "简介来源";
@@ -631,7 +631,7 @@ backup_export_section = "导出";
 backup_export_footer = "只导本仓库自己的键。";
 backup_regenerated = "已重新生成。";
 backup_copy = "复制到剪贴板";
-backup_copied = "已复制。贴进备忘录、或发给自己都行。";
+backup_copied = "已复制。";
 backup_import_footer = "只写本仓库自己的键；文件里其它键一律忽略并计数。%@";
 backup_import = "导入";
 backup_paste = "从剪贴板粘贴";
@@ -712,7 +712,7 @@ now_playing_style_description = "若选择 Spotify 原生，则保留 Spotify �
 // 横屏歌词（2026-11-27）：Spotify 本身只认竖屏，遮罩在 NowPlayingLandscape.x.swift 里放宽。
 now_playing_landscape_section = "横屏";
 now_playing_landscape = "横屏歌词";
-now_playing_landscape_footer = "把手机横过来：封面、歌名、进度与播放键排在左栏，歌词铺满右栏。竖屏方向锁定开着时不会转动。";
+now_playing_landscape_footer = "把手机横过来时展示横屏歌词。竖屏方向锁定开启时不会转动。";
 // ── 听歌页「一屏」(2026-10-03)────────────────────────────────────────────
 // 把播放器下面的卡片全折起来 + 列表钉在它的顶部(kumone / Music app 那种"一屏一首歌")。
 // 思路与算法借自 spoti.pw v0.21.1(GPL-3.0)，见
@@ -734,7 +734,7 @@ lock_screen_artwork_description = "锁屏页会用一段循环短片代替静态
 lock_screen_artwork_canvas = "Canvas加入锁屏动态封面";
 lock_screen_artwork_canvas_description = "用Spotify自带的Canvas短片作为动态封面。";
 lock_screen_artwork_fill = "本地生成动态封面";
-lock_screen_artwork_fill_description = "Canvas和Apple Music均未返回动态封面时，用专辑封面渲染一段循环短片。";
+lock_screen_artwork_fill_description = "Canvas和Apple Music均未返回动态封面时，用专辑封面渲染一段循环短片。效果可能不佳。";
 lock_screen_artwork_cache = "已下载的封面";
 lock_screen_artwork_cleared = "已清除";
 lock_screen_lyrics_title = "锁屏歌词";
@@ -838,7 +838,7 @@ lyrics_vocal_removal_on = "已消除人声";
 /* MARK: 缓存探测（只验证解密链路，全程内存） */
 
 cache_probe_section = "缓存解密探测";
-cache_probe_description = "检查播过的歌能不能解出缓存里的音频：找到缓存文件、收集 App 已经见过的密钥、再按一组有界的解密排布逐个试。命中表示前几个字节是合法的 Vorbis 头。不写任何文件，解出来的字节校验完就丢。探测只在二进制里装了观察点的包上才有命中，而观察点只对 9.2.2 定位过 —— 其它版本上这一节会一直是 0 命中。";
+cache_probe_description = "检查播过的歌能不能解出缓存里的音频。该功能只在Spotify 9.2.2生效。";
 cache_probe_run = "探测缓存音频";
 cache_probe_cancel_hint = "探测中……";
 /* MARK: 人声消除面板（长按歌词页的魔法棒） */
