@@ -16,19 +16,15 @@ Spotify, arranged like Apple Music.
 > Built for Spotify 9.2.2 and 9.2.6. This repository does not do offline downloads, and does not do lossless audio. I can't maintain that feature and I'm not taking the legal risk. So not now, and not ever. If you consider it essential, look at [EeveeSpotifyReincarnated](https://github.com/SideloadLabs/EeveeSpotifyReincarnated) or [Taurus](https://github.com/samj-exe/taurus).
 
 <p align="center">
-  <img src="docs/screenshots/lock.webp" width="24%" alt="Lock screen: animated artwork in place of the still cover">
-  <img src="docs/screenshots/player.webp" width="24%" alt="Now Playing, Apple Music–style layout">
-  <img src="docs/screenshots/lyrics.webp" width="24%" alt="Word-by-word lyrics with romanization and translation, credit line showing QQ Music">
+  <img src="docs/screenshots/lock.webp" width="30%" alt="Lock screen lyrics: the line being sung takes over the artwork">
+  <img src="docs/screenshots/pages.webp" width="30%" alt="Apple Music–style album page sliding into the full-screen player">
 </p>
 <p align="center">
-  <sub>Animated lock screen · Apple Music–style player · word-by-word lyrics with romanization and translation</sub>
+  <img src="docs/screenshots/lyrics.webp" width="30%" alt="Word-by-word lyrics with romanization and translation, credit line showing the source">
+  <img src="docs/screenshots/artist.webp" width="30%" alt="Apple Music–style artist page, with Apple Music's artist wordmark in place of the name">
 </p>
 <p align="center">
-  <img src="docs/screenshots/album.webp" width="24%" alt="Apple Music–style album page, the cover bleeding into a blurred backdrop">
-  <img src="docs/screenshots/artist.webp" width="24%" alt="Apple Music–style artist page, with Apple Music's artist wordmark in place of the name">
-</p>
-<p align="center">
-  <sub>Album page with the cover bleeding into the backdrop · artist page, with the artist's wordmark in place of the name</sub>
+  <sub>Lock screen lyrics · album page sliding into the player · lyrics with romanization and translation · artist page with the artist's wordmark</sub>
 </p>
 
 A derivative work based on [EeveeSpotifyReincarnated](https://github.com/SideloadLabs/EeveeSpotifyReincarnated) and [EeveeSpotify-ng](https://github.com/zbzxbg/EeveeSpotify-ng).
