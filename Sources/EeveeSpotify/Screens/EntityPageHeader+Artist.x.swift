@@ -456,7 +456,9 @@ extension EntityPageHeaderManager {
             // （不采用 Spotify 那颗自己的"＋人"图）；已关注 ⇒ Spotify 自己的绿勾优先，
             // 取不到才用 `checkmark` 兜底。
             trailingFallback: UIImage(systemName: followed ? "checkmark" : "star"),
-            trailingPrefersFallback: !followed
+            trailingPrefersFallback: !followed,
+            // 关注同样是"慢一拍"（要等请求回来）：按下先翻，源跟上来再交还。
+            trailingFlips: true
         )
         // **左边那颗永远是 `i`**，不因为"那一块还没建出来"退回 shuffle 的样子；**动作**落在
         // "关于艺人"上（`setLeadingTarget`），目标没建出来时点它只会把页面往下滚一屏去把它滚出来，

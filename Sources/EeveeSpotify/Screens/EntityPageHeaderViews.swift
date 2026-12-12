@@ -80,6 +80,20 @@ final class EntityPageHeaderButton: UIControl {
     var optimisticallyToggles = false
     private var optimisticOn = false
 
+    /// 点一下**立刻翻**、源状态跟上来之后再交还给它（收藏 / 关注这类"慢一拍"的开关）。
+    ///
+    /// 与 `optimisticallyToggles` 的分界：那一档的源**永远读不出**开关状态（shuffle），
+    /// 只能一直自己记；这一档的源只是**慢** —— Spotify 要等请求回来才改 `isSelected`
+    /// 和字形（加号 → 勾）。所以：
+    /// · 按下就按"已经切了"画（颜色 + 字的形状），不必等那一拍；
+    /// · 每次复查只要源跟上了就**交还**，之后以源为准；
+    /// · 复查走完还没对上（请求失败）也交还 —— 按钮不能说谎。
+    var flipsUntilSourceAgrees = false
+    private var flippedOn: Bool?
+
+    /// 下一拍 `feed` 要**重取一次字形**（收藏键的加号 ↔ 勾就换在这里）。
+    private var needsGlyphRefresh = false
+
     /// （点击后**跳转到关于艺人模块**）：这一颗点下去要**先把源滚进视野**
     /// 再转发 —— 艺人页的"关于"（`SPTArtistAboutBiographyView`）在列表很下面，只转发不滚动的话
     /// 什么都看不见。由调用方按需打开。
@@ -123,14 +137,29 @@ final class EntityPageHeaderButton: UIControl {
         source = control
         accessibilityLabel = control?.accessibilityLabel ?? accessibilityLabel
         refreshTint()
-        guard !sameSource || glyphView.image == nil else { return }
+        guard !sameSource || glyphView.image == nil || needsGlyphRefresh else { return }
+        needsGlyphRefresh = false
 
         let glyph = prefersFallbackGlyph ? fallbackGlyph : (eeveeGlyph(of: control) ?? fallbackGlyph)
         glyphView.image = glyph?.withRenderingMode(.alwaysTemplate)
     }
 
+    /// 从源控件**重认一次**（状态 + 字形）。
+    ///
+    /// 只看 `refreshTint` 是不够的：收藏 / 关注那类开关点完之后**字形本身**也换
+    /// （加号 → 勾、星 → 勾），而 `feed` 对同一个源默认不重取字形。
+    func refreshFromSource() {
+        needsGlyphRefresh = true
+        feed(from: source)
+    }
+
     private func refreshTint() {
-        let isOn = optimisticallyToggles ? optimisticOn : eeveeIsOn(source)
+        let sourceOn = eeveeIsOn(source)
+        // 源跟上了（或者它本来就是这个值）⇒ 把这一档的临时覆盖交还给它。
+        if let flipped = flippedOn, sourceOn == flipped {
+            flippedOn = nil
+        }
+        let isOn = flippedOn ?? (optimisticallyToggles ? optimisticOn : sourceOn)
         glyphView.tintColor = isOn ? onGlyphColor : glyphColor
         // （如果艺人已经关注了，它应该是有**绿色描边**的，但现在没有）：
         // Spotify 自己的"已关注"就是**绿字 + 绿描边**，AM 那颗收藏键也是描边态
@@ -146,6 +175,12 @@ final class EntityPageHeaderButton: UIControl {
 
     @objc private func tapped() {
         refreshTint()
+
+        // 收藏 / 关注：先按"按下去了"画出来（源要等请求回来才写回新状态）。
+        if flipsUntilSourceAgrees {
+            flippedOn = !(flippedOn ?? eeveeIsOn(source))
+            refreshTint()
+        }
 
         if presentsOwnBio {
             let name = EntityPageHeaderManager.currentArtistName
@@ -269,12 +304,18 @@ final class EntityPageHeaderButton: UIControl {
 
         // 点击之后源控件的状态才变（Follow 最明显，见 `afterFire`）。
         // 别只靠"下一次布局回合"——艺人页关注之后不一定还会布局一次。
-        if let afterFire {
-            for delay in Self.afterFireDelays {
+        if afterFire != nil || flipsUntilSourceAgrees {
+            for (index, delay) in Self.afterFireDelays.enumerated() {
                 DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
                     guard let self, self.window != nil else { return }
-                    self.refreshTint()
-                    afterFire()
+                    if self.flipsUntilSourceAgrees {
+                        // 最后一拍还没对上（请求失败）⇒ 交还给源，别停在反的那一档。
+                        if index == Self.afterFireDelays.count - 1 { self.flippedOn = nil }
+                        self.refreshFromSource()
+                    } else {
+                        self.refreshTint()
+                    }
+                    afterFire?()
                 }
             }
         }
@@ -789,7 +830,8 @@ final class EntityPageHeaderView: UIView {
         play: UIView?,
         trailing: UIView?,
         trailingFallback: UIImage?,
-        trailingPrefersFallback: Bool = false
+        trailingPrefersFallback: Bool = false,
+        trailingFlips: Bool = false
     ) {
         // 分不出用户点的是左边那颗还是右边那颗（他报告"右边那颗和原生按钮重合"时，
         // 这一条恰恰是最该看清的）。下一份日志会写成 `tapped (role trailing, source …)`。
@@ -799,6 +841,8 @@ final class EntityPageHeaderView: UIView {
         trailingButton.role = "trailing"
         trailingButton.fallbackGlyph = trailingFallback
         trailingButton.prefersFallbackGlyph = trailingPrefersFallback
+        // 右边那颗是**收藏 / 关注**（慢一拍才变）：按下先翻，源跟上来再交还。
+        trailingButton.flipsUntilSourceAgrees = trailingFlips
         shuffleButton.feed(from: shuffle)
         if let play { playButton.feed(from: play) }
         trailingButton.feed(from: trailing)

@@ -155,7 +155,9 @@ extension EntityPageHeaderManager {
             shuffle: shuffle,
             play: play,
             trailing: add ?? download,
-            trailingFallback: add != nil ? plusGlyph : downloadGlyph
+            trailingFallback: add != nil ? plusGlyph : downloadGlyph,
+            // 收藏（加入资料库）要等请求回来才换状态 ⇒ 按下先翻，源跟上来再交还。
+            trailingFlips: true
         )
         // 长按播放键 = 随机播放（见 `EntityPageHeaderPlay.feedLongPress`）。
         headerView.updatePlayLongPress(shuffle)
