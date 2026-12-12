@@ -515,6 +515,9 @@ enum EntityPageAppearance {
         // 见 `EntityPageCurationHide`（判据、日志、还原都在那一个文件里）。
         if target.kind != .artist {
             EntityPageCurationHide.apply(to: target.page)
+        } else {
+            // 艺人页的顶栏跟着这一拍一起收（Spotify 换栏状态那边不留 0.6s 的黑带）。
+            EntityPageHeaderManager.keepArtistBarClear(in: target.page)
         }
 
         // **这一页的底色用哪个颜色**只算一次（底 / 照片的化开共用它）。
@@ -954,7 +957,7 @@ enum EntityPageAppearance {
     /// 于是出现"一横条一横条"的色差 —— **有几条线，看起来很怪**✗。
     /// 改成"**很暗的中性色都算**"（三通道互差 ≤ 0.03、最亮通道 ≤ 0.12）⇒ 一致性回来了。
     /// （现在字段整页带色，多清一点不会有副作用 ✓。）
-    private static func isBaseSurface(_ color: UIColor) -> Bool {
+    static func isBaseSurface(_ color: UIColor) -> Bool {
         var red: CGFloat = 0
         var green: CGFloat = 0
         var blue: CGFloat = 0
@@ -1809,6 +1812,8 @@ enum EntityPageAppearance {
         restoreCoverRounding()
         // 状态栏还回 app 自己那一档（我们只在"这个页面的取色"这件事上有意见）。
         EntityPageStatusBar.release()
+        // 艺人页的顶栏底色也写回（它挂在窗口那把导航栏上，不跟着页面一起走）。
+        EntityPageHeaderManager.restoreArtistBar(reason: reason)
         restoreChrome(reason: reason)
         // 歌单页那排 pill / 「喜欢的歌曲」那排 chips 也要还回去（关开关 / 换页）。
         EntityPageCurationHide.restore()

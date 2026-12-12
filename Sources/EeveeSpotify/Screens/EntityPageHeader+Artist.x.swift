@@ -482,6 +482,9 @@ extension EntityPageHeaderManager {
         // 把 `⋯` 钉到右上角去（照 AM）。
         pinMoreButton(in: header)
 
+        // 顶栏只留系统那层玻璃（Spotify 会在这页把它切成实心 `#121212` 那一档）。
+        keepArtistBarClear(in: page)
+
         // 日志要说清三件事 ——
         // · **左边那颗到底是谁**（简介卡 / 找不到简介卡退回的 shuffle / 压根没有）；
         // · 三颗各自**钻到了什么类**（`[UIControl]` = 真控件、`[wrapper]` = 还是包装层）；
@@ -631,6 +634,92 @@ extension EntityPageHeaderManager {
             queue.append(contentsOf: view.subviews)
         }
         return fallback
+    }
+
+    // MARK: - 顶栏材质：只留系统那层玻璃
+
+    /// 把 `_UIBarBackground` 里那层**实心底色**压回透明（艺人页永远是"透出页面底色"那一档）。
+    ///
+    /// Spotify 会把艺人页的顶栏切到实心那一档：`_UIBarBackground` 里多一张**无图**、
+    /// 底色 `#121212` 的 `UIImageView`，铺满 `0,0,414,102`（连状态栏一起）。
+    /// **切过来的条件不在页面这一侧**：`preferredNavigationBarState` /
+    /// `prefersLiquidGlassNavigationBar` 这两个选择器每页都答得一样（`2` / `true`），
+    /// 按"这一页该不该实心"去猜没有可用的判据 ⇒ 直接把那层底色压掉。
+    ///
+    /// 它一出现，页头滚走之后顶上就是一条黑带：页面底色是灰的，`PageStatusBar` 又按页面底色
+    /// 选了深色字 ⇒ 状态栏的黑字正好压在它上面。
+    ///
+    /// 所以每拍把它的底色压回透明，只留系统自己那层玻璃（`NavigationBarPlatterContainer_v2`）。
+    /// 纪律与 `EntityPageAppearance` 清底色一致：**每拍补一次**（换状态那一下 Spotify 会重建
+    /// 这一层）、按视图只记一次原色、离开页面 / 关开关时逐个写回。
+    ///
+    /// `HeaderNavigationBar`（Spotify 自己那条 100pt 收合头）一直是 hidden，不在这条路径上。
+    static var barColourKey: UInt8 = 0
+    private static var barColourEntries: [(view: UIView, colour: UIColor)] = []
+    /// 导航栏每拍都要用 ⇒ 认下来一次。弱引用：窗口没了就不该把它留住。
+    private static weak var cachedArtistBar: UIView?
+
+    static func keepArtistBarClear(in page: UIView) {
+        guard isEnabled else {
+            restoreArtistBar(reason: "the AM header is off")
+            return
+        }
+        guard let window = page.window, let bar = artistBar(in: window) else { return }
+        guard let background = bar.subviews.first({
+            NSStringFromClass(type(of: $0)) == "_UIBarBackground"
+        }) else { return }
+
+        for sub in background.subviews {
+            guard let colour = sub.backgroundColor,
+                  EntityPageAppearance.isBaseSurface(colour) else { continue }
+            // 只记第一次（每次写回都用它）；同一层被重建 = 新视图 = 新的一条。
+            if objc_getAssociatedObject(sub, &barColourKey) == nil {
+                objc_setAssociatedObject(
+                    sub,
+                    &barColourKey,
+                    colour,
+                    .OBJC_ASSOCIATION_RETAIN_NONATOMIC
+                )
+                barColourEntries.append((view: sub, colour: colour))
+                // 重建频繁时只留还挂在屏上的那几条（离屏的写回去也没人看得见）。
+                if barColourEntries.count > 8 {
+                    barColourEntries.removeAll { $0.view.window == nil }
+                }
+                let frame = barFrameText(sub.convert(sub.bounds, to: window))
+                let className = NSStringFromClass(type(of: sub))
+                let hex = barColourText(colour)
+                // 这一层每滚一下都可能被重建 ⇒ 按"类名 + 颜色"只报一次，别把日志刷满。
+                logOnce(
+                    "barClear_" + className + "_" + hex,
+                    "cleared the solid bar background — \(className) \(frame) had \(hex)"
+                        + "; the page colour stays visible behind the bar"
+                )
+            }
+            sub.backgroundColor = .clear
+        }
+    }
+
+    /// 逐个写回原底色（切页 / 离场 / 关开关）。
+    static func restoreArtistBar(reason: String) {
+        cachedArtistBar = nil
+        guard !barColourEntries.isEmpty else { return }
+        for entry in barColourEntries {
+            entry.view.backgroundColor = entry.colour
+            objc_setAssociatedObject(entry.view, &barColourKey, nil, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+        }
+        writeDebugLog(
+            "[EntityPageHeader] nav bar restored \(barColourEntries.count) solid background(s) (\(reason))"
+        )
+        barColourEntries.removeAll()
+    }
+
+    private static func artistBar(in window: UIView) -> UIView? {
+        if let cached = cachedArtistBar, cached.window === window, cached.superview != nil {
+            return cached
+        }
+        guard let bar = navigationBarView(in: window) else { return nil }
+        cachedArtistBar = bar
+        return bar
     }
 
     /// `NSInteger` 返回值的选择器（`preferredNavigationBarState`）。
