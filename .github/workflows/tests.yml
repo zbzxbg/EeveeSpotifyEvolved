@@ -555,8 +555,9 @@ jobs:
           ./amll-ttml-apple-tests
 
       # AMLL 的 x-roman 是整行一条；这里把"整行 → 逐词组"的切分逻辑（`AmllRomanizationWords`）
-      # 真编真跑：分词字母与官方整行一致时按分词切、文本仍用官方那份；对不上就返回 nil
-      # （渲染层保持静态）。纯 Foundation，能进这条链。
+      # 真编真跑：分词字母与官方整行一致时按分词切、文本仍用官方那份；读音与 token 边界都
+      # 对不上时按"整段对齐 + 段内按音拍比例切"兜底（切不准就不硬切）；实在分不出来
+      # 才返回 nil（渲染层保持静态）。纯 Foundation，能进这条链。
       - name: AMLL line romanization → word groups
         run: |
           swiftc Sources/EeveeSpotify/Lyrics/Models/LyricsWordDto.swift \

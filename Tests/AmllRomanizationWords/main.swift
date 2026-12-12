@@ -11,7 +11,8 @@ import Foundation
 //   ① 分词与官方整行字母一致时，按分词切回逐词组，文本仍用官方那份（空格/大小写不丢）；
 //   ② 一个分词覆盖多个音节时，文本挂到第一个音节，其余组留空，但拼起来仍等于官方整行；
 //   ③ 没有分词时退化成"按空格切词、词数相等才用"；对不上就返回 nil（保持静态）；
-//   ④ 侧轨自带逐片计时（`<span begin end>`）时按重叠贴词，不依赖本地读音。
+//   ④ 侧轨自带逐片计时（`<span begin end>`）时按重叠贴词，不依赖本地读音；
+//   ⑤ 读音与 token 边界都对不上时，按"整段对齐 + 段内按音拍比例切"兜底（切不准就不硬切）。
 
 var failures = 0
 
@@ -217,6 +218,93 @@ require(
         ]
     ) == nil,
     "chunks whose mora cannot consume every token return nil"
+)
+
+// MARK: - ②¾ 读音与 token 边界都对不上：整段对齐
+
+// 官方把「宴」读成 `utage`（3 拍）、本地读 `en`（2 拍）⇒ 前两条路都失败；
+// 这一条应该按"一词一 token"把官方的每组词原样交出去。
+let bestFitWords = (0 ..< 7).map { index in
+    LyricsWordDto(text: ["此", "処", "は", "宴", "鋼", "の", "檻"][index],
+                  startMs: index * 100, endMs: index * 100 + 100)
+}
+requireEqual(
+    AmllRomanizationWords.groups(
+        officialLine: "Koko wa utage hagane no ori",
+        words: bestFitWords,
+        chunks: [
+            .init(range: NSRange(location: 0, length: 2), romaji: "koko"),
+            .init(range: NSRange(location: 2, length: 1), romaji: "wa"),
+            .init(range: NSRange(location: 3, length: 1), romaji: "en"),
+            .init(range: NSRange(location: 4, length: 1), romaji: "kou"),
+            .init(range: NSRange(location: 5, length: 1), romaji: "no"),
+            .init(range: NSRange(location: 6, length: 1), romaji: "ori"),
+        ]
+    ),
+    ["Koko ", "", "wa ", "utage ", "hagane ", "no ", "ori"],
+    "a reading-only mismatch still splits the official tokens one per chunk"
+)
+
+// 官方一个 token `kanaiyo`、本地两个分词（`kana` + `iyo`）；同一行前面还有一个读音
+// 不同的词（`紛` 官方 `magi`、本地 `fun`）⇒ 整行按字母对不上、按 token 又切不出来。
+// 这一条应该按音拍把 `kanaiyo` 切回 `kana` + `iyo`，文本仍从官方串里取。
+requireEqual(
+    AmllRomanizationWords.groups(
+        officialLine: "magi kanaiyo",
+        words: [
+            LyricsWordDto(text: "紛", startMs: 0, endMs: 100),
+            LyricsWordDto(text: "カ", startMs: 100, endMs: 200),
+            LyricsWordDto(text: "ナ", startMs: 200, endMs: 300),
+            LyricsWordDto(text: "イ", startMs: 300, endMs: 400),
+            LyricsWordDto(text: "ヨ", startMs: 400, endMs: 500),
+        ],
+        chunks: [
+            .init(range: NSRange(location: 0, length: 1), romaji: "fun"),
+            .init(range: NSRange(location: 1, length: 2), romaji: "kana"),
+            .init(range: NSRange(location: 3, length: 2), romaji: "iyo"),
+        ]
+    ),
+    ["magi ", "kana", "", "iyo", ""],
+    "one official token shared by two chunks splits by mora, not mid-syllable"
+)
+
+// 同一条路的"切不准就不硬切"：官方 `sanzensekai` 一个 token、本地 `futarin` + `sha`
+// 两个分词（读音完全不同）⇒ 音拍比例能凑出一刀，但切出来的两片开头字母和分词自己
+// 的读音对不上 ⇒ 整段文本挂第一个词。
+requireEqual(
+    AmllRomanizationWords.groups(
+        officialLine: "sanzensekai",
+        words: [
+            LyricsWordDto(text: "三", startMs: 0, endMs: 100),
+            LyricsWordDto(text: "千", startMs: 100, endMs: 200),
+            LyricsWordDto(text: "世", startMs: 200, endMs: 300),
+            LyricsWordDto(text: "界", startMs: 300, endMs: 400),
+        ],
+        chunks: [
+            .init(range: NSRange(location: 0, length: 1), romaji: "futarin"),
+            .init(range: NSRange(location: 1, length: 1), romaji: "sha"),
+        ]
+    ),
+    ["sanzensekai", "", "", ""],
+    "pieces that do not start like the chunk put the whole token on the first chunk"
+)
+
+// 这一条与其它几条同一道纪律：组文本拼起来必须正好是官方整行。
+let bestFitJoined = AmllRomanizationWords.groups(
+    officialLine: "Koko wa utage hagane no ori",
+    words: bestFitWords,
+    chunks: [
+        .init(range: NSRange(location: 0, length: 2), romaji: "koko"),
+        .init(range: NSRange(location: 2, length: 1), romaji: "wa"),
+        .init(range: NSRange(location: 3, length: 1), romaji: "en"),
+        .init(range: NSRange(location: 4, length: 1), romaji: "kou"),
+        .init(range: NSRange(location: 5, length: 1), romaji: "no"),
+        .init(range: NSRange(location: 6, length: 1), romaji: "ori"),
+    ]
+)?.joined()
+require(
+    bestFitJoined == "Koko wa utage hagane no ori",
+    "the best-fit groups concatenate back to the official line"
 )
 
 // MARK: - ②½ 官方写法与本地写法的归一（macron / 拨音 m）
