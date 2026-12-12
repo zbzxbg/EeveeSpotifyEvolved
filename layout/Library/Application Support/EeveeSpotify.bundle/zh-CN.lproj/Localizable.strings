@@ -116,7 +116,7 @@ karaoke_cancel = "取消";
 karaoke_compute_units = "查看计算单元";
 karaoke_vocal_removal = "卡拉OK人声分离";
 karaoke_vocal_removal_description = "测试此功能请确保 Spotify 版本为 9.2.2，且 iPhone 型号较新。其余 Spotify 版本此功能不生效。老 iPhone 型号测试此功能时可能会因运行内存不足而出现闪退的情况。";
-karaoke_vocal_removal_usage = "先在「自检与诊断」里下载一个模型，再到听歌页打开歌词模式：收藏键上方会出现一颗星形键。单击去人声。";
+karaoke_vocal_removal_usage = "先在「自检与诊断」里下载一个模型，再到听歌页打开歌词模式：收藏键上方会出现一颗星形键。单击去人声。长按调人声量。";
 karaoke_model_downloaded = "已下载";
 karaoke_model_missing = "未下载";
 karaoke_lab_title = "自检与诊断";
@@ -465,7 +465,6 @@ spotify_features_reset_footer = "只删掉这一页写过的 flag 覆盖，别�
 dump_class_placeholder = "类名";
 dump_class_action = "转储这个类";
 detailed_logging = "更详细的日志记录";
-audio_tap_probe = "音频输出探针";
 
 /* MARK: 外观 */
 theme_section = "主题";
@@ -733,8 +732,6 @@ lock_screen_artwork_enabled = "动态封面";
 lock_screen_artwork_description = "锁屏页会用一段循环短片代替静态封面。Canvas 未返回时用 Apple Music 的官方动态封面，两者都没有时用封面本地生成一段。\n\n%@";
 lock_screen_artwork_canvas = "Canvas加入锁屏动态封面";
 lock_screen_artwork_canvas_description = "用Spotify自带的Canvas短片作为动态封面。";
-lock_screen_artwork_fill = "本地生成动态封面";
-lock_screen_artwork_fill_description = "Canvas和Apple Music均未返回动态封面时，用专辑封面渲染一段循环短片。效果可能不佳。";
 lock_screen_artwork_cache = "已下载的封面";
 lock_screen_artwork_cleared = "已清除";
 lock_screen_lyrics_title = "锁屏歌词";

@@ -46,7 +46,7 @@ netease_description = "NetEase：華語歌曲主力，提供逐詞歌詞。";
 unison_description = "Unison：開源群眾外包歌詞資料庫。提供 TTML 歌詞。詳細介紹請前往 [unison.boidu.dev](https://unison.boidu.dev) 查看。";
 qqmusic_description = "QQ Music：華語歌曲主力，提供逐詞歌詞和逐詞日語羅馬字。";
 kugou_description = "KuGou：華語歌曲主力，提供逐詞歌詞和逐詞日語羅馬字。";
-lrclib_description = "LRCLIB：最開放的服務，提供逐行歌詞。但它缺少很多歌曲的歌詞。";
+lrclib_description = "LRCLIB：最開放的服務。但它缺少很多歌曲的歌詞。";
 musixmatch_description = "Musixmatch：Spotify 官方歌詞來源之一。為很多歌曲提供帶時間軸的歌詞，但需要使用者權杖才能使用。";
 
 musixmatch_user_token = "Musixmatch 使用者權杖";
@@ -298,7 +298,7 @@ backup_export_section = "匯出";
 backup_export_footer = "只匯**本倉庫自己的鍵**（UserDefaults.ownedKeys）—— Spotify 自己的偏好就躺在同一個 UserDefaults 裡，這裡刻意不帶出去。";
 backup_regenerated = "已重新產生。";
 backup_copy = "複製到剪貼簿";
-backup_copied = "已複製。貼進備忘錄、或發給自己都行。";
+backup_copied = "已複製。";
 backup_import_footer = "只寫本倉庫自己的鍵；檔案裡其它鍵一律忽略並計數。%@";
 backup_import = "匯入";
 backup_paste = "從剪貼簿貼上";
@@ -328,15 +328,13 @@ updates_error_format = "GitHub 回傳的資料這一頁讀不出來：";
 updates_error_status = "GitHub 介面回了 HTTP %d。";
 
 aggressive_marker_removal = "更積極的刪除歌詞標註術語";
-aggressive_marker_removal_description = "刪除歌詞所有被 [] 包裹的歌詞行，目前僅對 Genius 生效。它也可能誤刪整行帶方括號的真歌詞。";
+aggressive_marker_removal_description = "刪除歌詞所有被 [] 包裹的歌詞行，目前僅對 Genius 生效。可能會誤刪整行帶方括號的真歌詞。";
 
 lock_screen_artwork_title = "鎖定畫面封面";
 lock_screen_artwork_enabled = "動態封面";
 lock_screen_artwork_description = "鎖定畫面會用一段循環短片取代靜態封面。Canvas 未回傳時改用 Apple Music 的官方動態封面，兩者都沒有時用封面在本機產生一段。\n\n%@";
 lock_screen_artwork_canvas = "Canvas 加入鎖定畫面動態封面";
 lock_screen_artwork_canvas_description = "用Spotify自帶的Canvas短片作為動態封面。";
-lock_screen_artwork_fill = "在本機產生動態封面";
-lock_screen_artwork_fill_description = "Canvas 和 Apple Music 均未回傳動態封面時，用專輯封面渲染一段循環短片。";
 lock_screen_artwork_cache = "已下載的封面";
 lock_screen_artwork_cleared = "已清除";
 lock_screen_lyrics_title = "鎖定畫面歌詞";
@@ -358,12 +356,12 @@ audio_rhythm_section = "律動";
 cover_pulse = "封面律動";
 cover_pulse_description = "讓封面跟著低頻輕微放大縮小。聽歌頁選擇Apple Music式時生效。";
 music_haptics = "音樂觸感";
-music_haptics_description = "把大鼓與小鼓變成輕觸。強度越高越耗電，連續觸發 30 秒後會自動降檔。需要 App 在前景。";
+music_haptics_description = "把大鼓與小鼓變成輕觸。強度越高越耗電。需要 Spotify 在前景。";
 music_haptics_strength = "強度";
 music_haptics_strength_low = "低";
 music_haptics_strength_medium = "中";
 music_haptics_strength_high = "高";
-music_haptics_test = "試一下";
+music_haptics_test = "嘗試一下？";
 // ── 高級頁 · AirPods 頭部手勢 ──
 head_gestures_title = "頭部手勢";
 head_gestures_enabled = "點頭 / 搖頭切歌";
@@ -410,6 +408,6 @@ ipad_fallback_message = "偵測到目前裝置是 iPad。標籤欄與迷你條�
 
 // 歌詞設定 / 聽歌統計（與 en、zh-CN 同步）
 
-word_by_word_lyrics_description = "除了 LRCLIB 和 Genius，其餘歌詞來源均提供逐詞歌詞（如果這首歌有逐詞的話）。";
+word_by_word_lyrics_description = "除了 Genius，其餘歌詞來源均提供逐詞歌詞（如果這首歌有逐詞的話）。";
 better_word_by_word_lyrics_description = "像 Apple Music 那樣。系統版本最低需要 iOS 26。";
 listening_stats_import_footer = "把 Spotify 資料匯出裡的播放記錄加進這台裝置：在 [spotify.com/account/privacy](https://www.spotify.com/account/privacy) 申請「擴充串流歷史」，然後選取它給的 .zip，或選取裡面那個放 JSON 的資料夾。全程不上傳。同一個檔案匯入兩次不會重複計數。";

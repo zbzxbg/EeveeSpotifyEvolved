@@ -57,7 +57,7 @@ unison_description = "[Unison](https://unison.boidu.dev): an open, crowd-sourced
 qqmusic_description = "[QQ Music](https://y.qq.com): A major catalogue for Chinese songs, with word-by-word lyrics and word-level Japanese romaji.";
 kugou_description = "[KuGou](https://www.kugou.com): A major catalogue for Chinese songs, with word-by-word lyrics and word-level Japanese romaji.";
 genius_description = "[Genius](https://genius.com): Offers the widest song coverage, but the lyrics are not time-synced.";
-lrclib_description = "[LRCLIB](https://lrclib.net): The most open service, offering line-synced lyrics. However, it lacks lyrics for many songs.";
+lrclib_description = "[LRCLIB](https://lrclib.net): The most open service there is, but it is missing the lyrics of many songs.";
 musixmatch_description = "[Musixmatch](https://www.musixmatch.com): One of Spotify's official lyrics sources. Provides time-synced lyrics for many songs; without a user token one is requested automatically.";
 
 musixmatch_user_token = "Musixmatch User Token";
@@ -105,7 +105,7 @@ apple_self_test_run = "Run self-test";
 karaoke_section = "Karaoke stem separation";
 karaoke_realtime = "Realtime pipeline";
 karaoke_compute_unit_picker = "Compute units";
-karaoke_description = "Times a 2-second window for every model and compute-unit combination and reports the fastest. Import any song (wav, m4a or mp3) to also write vocals.wav and backing.wav from its first 30 s with the fastest combination. The model needs iOS 18, and a full sweep takes a few minutes. Models download in the background and resume where they stopped.";
+karaoke_description = "Times a 2-second window for every model and compute-unit combination and reports the fastest. Import any song (wav, m4a or mp3) to also write vocals.wav and backing.wav from its first 30 s with the fastest combination. The model only works on iOS 18 and later, and a full sweep takes a few minutes. Models download in the background and resume where they stopped.";
 karaoke_import = "Import a song";
 karaoke_download = "Download";
 karaoke_remove = "Remove";
@@ -113,8 +113,8 @@ karaoke_run = "Run self-test";
 karaoke_cancel = "Cancel";
 karaoke_compute_units = "Check compute units";
 karaoke_vocal_removal = "Karaoke vocal separation";
-karaoke_vocal_removal_description = "Test this feature with Spotify 9.2.2 on a recent iPhone. Other Spotify versions get nothing from it, and an older iPhone may be killed by the system while testing it.";
-karaoke_vocal_removal_usage = "Open Self-test & diagnostics to download a model, then open the Now Playing page and switch lyric mode on: a star button appears above the like button. Tap it to remove the vocal; long-press it to choose how much vocal is left. The Neural Engine model is much faster; the Light model runs on the CPU.";
+karaoke_vocal_removal_description = "Test this feature with Spotify 9.2.2 on a recent iPhone. Other Spotify versions get nothing from it, and an older iPhone may run out of memory and crash while testing it.";
+karaoke_vocal_removal_usage = "Open Self-test & diagnostics to download a model, then open the Now Playing page and switch lyric mode on: a star button appears above the like button. Tap it to remove the vocal; long-press it to adjust how much vocal is left.";
 karaoke_model_downloaded = "Downloaded";
 karaoke_model_missing = "Not downloaded";
 karaoke_lab_title = "Self-test & diagnostics";
@@ -193,13 +193,13 @@ payment_notice = "EeveeSpotify applies patches to unlock certain Premium feature
 disable_lyrics_feature = "Disable Lyrics Feature";
 disable_lyrics_feature_description = "Disables every feature related to custom lyrics, and prevents Spotify from returning its built-in lyrics.";
 word_by_word_lyrics = "Enable Word-by-Word Lyrics";
-word_by_word_lyrics_description = "Every lyrics source except LRCLIB and Genius offers word-by-word lyrics (when the song has them).";
+word_by_word_lyrics_description = "Every lyrics source except Genius offers word-by-word lyrics (when the song has them).";
 better_word_by_word_lyrics = "Better Word-by-Word Lyrics";
 better_word_by_word_lyrics_description = "Just like Apple Music. Requires iOS 26 or later.";
 better_word_by_word_lyrics_needs_ios26 = "This option is unavailable: your system is older than iOS 26.";
 word_by_word_lyrics_provider = "Word-by-word Lyrics provider: %@";
 lyrics_source_auto = "Auto Select";
-lyrics_source_auto_description = "Auto Select: providers are asked in the order below. Word-by-word lyrics always beat line-by-line ones, and within the same tier the one with more of what you asked for (translation, romaji, word-level romaji) wins; the search stops early once the wanted tier carries everything.";
+lyrics_source_auto_description = "Auto Select: providers are asked in the order below. Word-by-word lyrics always beat line-by-line ones, and within the same tier the one with more of what you asked for (translation, romaji, word-level romaji) wins.";
 lyrics_source_auto_unavailable = "Auto Select is only available with the Apple Music now-playing style. To use it, change the style on the Now Playing settings page first.";
 lyrics_source_order = "Lyrics Source Order";
 lyrics_source_order_description = "These providers are asked in order, from top to bottom. The order decides who is asked first, not who wins: word-by-word lyrics always beat line-by-line ones.";
@@ -221,7 +221,7 @@ lyrics_typography_reset = "Reset to default";
 lyrics_song_exclusions_title = "Per-song sources";
 lyrics_song_exclusions_current_header = "Now playing";
 lyrics_song_exclusions_no_current = "Nothing is playing right now.";
-lyrics_song_exclusions_description = "Turn a source on to keep this song from using it. Only the automatic source order follows this; picking one source by hand still wins. Takes effect the next time the lyrics are fetched — skip a track or reopen the lyrics page.";
+lyrics_song_exclusions_description = "Turn a source on to keep this song from using it. Only the automatic source order follows this; picking one source by hand still wins. Takes effect the next time the lyrics are fetched.";
 lyrics_song_exclusions_saved_header = "Excluded songs";
 lyrics_song_exclusions_empty = "No song is excluded yet.";
 lyrics_song_exclusions_clear_all = "Clear all";
@@ -235,7 +235,7 @@ lyrics_offset_description = "Applies to every lyrics source except Genius. Posit
 lyrics_offset_title = "Lyrics Offset";
 lyrics_offset_reset = "Reset This Song";
 lyrics_offset_done = "Done";
-lyrics_offset_no_track = "Nothing to adjust yet — the current track has no lyrics from our sources. Open this page while playing a track whose lyrics load.";
+lyrics_offset_no_track = "The current track is still being looked up, has no lyrics, or nothing is playing.";
 lyrics_offset_genius_excluded = "Genius does not use lyrics offset: its lyrics have no trustworthy timeline, so shifting them would not line anything up. Switch to another lyrics source to adjust.";
 lyrics_offset_player_hint = "With the now-playing style set to Apple Music, long-press the lyrics button to adjust the offset there.";
 lyrics_offset_saved = "Saved lyrics offsets";
@@ -423,8 +423,8 @@ flags_count = "%d flags · Spotify %@";
 flags_empty = "No flags found. Restart Spotify and try again.";
 flags_reset = "Reset all changes";
 flags_rescan = "Rescan flags";
-flag_override_mode_on = "Force on";
-flag_override_mode_off = "Force off";
+flag_override_mode_on = "On";
+flag_override_mode_off = "Off";
 flag_override_mode_remove = "Remove";
 
 /* MARK: Known-flag catalog and view-tree dumping */
@@ -467,7 +467,6 @@ spotify_features_reset_footer = "Removes every flag override this page wrote. Ov
 dump_class_placeholder = "Class name";
 dump_class_action = "Dump this class";
 detailed_logging = "More detailed logging";
-audio_tap_probe = "Audio output probe";
 
 /* MARK: Appearance */
 theme_section = "Theme";
@@ -491,12 +490,12 @@ audio_rhythm_section = "Rhythm";
 cover_pulse = "Cover pulse";
 cover_pulse_description = "Scales the artwork slightly with the bass. Applies with the Apple Music now-playing style.";
 music_haptics = "Beat haptics";
-music_haptics_description = "Turns kick and snare hits into light taps. Higher strength drains the battery faster, and the Taptic Engine dulls when it fires for a long time, so it steps itself down after 30 seconds of continuous tapping. Needs the app in the foreground.";
+music_haptics_description = "Turns kick and snare hits into light taps. Higher strength drains the battery faster. Needs Spotify in the foreground.";
 music_haptics_strength = "Strength";
 music_haptics_strength_low = "Low";
 music_haptics_strength_medium = "Medium";
 music_haptics_strength_high = "High";
-music_haptics_test = "Try a tap";
+music_haptics_test = "Try it?";
 // ── Advanced page · AirPods head gestures ──
 head_gestures_title = "Head Gestures";
 head_gestures_enabled = "Nod / shake to change tracks";
@@ -607,7 +606,7 @@ artist_logo = "Artist logo";
 artist_concerts = "Upcoming concerts";
 artist_concerts_card_title = "Tours";
 artist_concerts_cancelled = "Cancelled";
-artist_bio_empty = "The biography cannot be shown right away. Scroll to the bottom of this page, then come back and tap “About the artist” to read it (scrolling may stutter a little). If it still doesn't appear, the artist hasn't provided a biography on Spotify.";
+artist_bio_empty = "The biography cannot be shown right away. Scroll to the bottom of this page, then come back and tap “About the artist” to read it (scrolling will stutter a little). If it still doesn't appear, the artist hasn't provided a biography on Spotify.";
 artist_bio_from_genius = "Biography from Genius";
 artist_bio_section = "About the artist";
 artist_bio_source = "Biography source";
@@ -632,7 +631,7 @@ backup_export_section = "Export";
 backup_export_footer = "Exports only this tweak's own keys.";
 backup_regenerated = "Regenerated.";
 backup_copy = "Copy to clipboard";
-backup_copied = "Copied. Paste it into Notes or send it to yourself.";
+backup_copied = "Copied.";
 backup_import_footer = "Only keys this tweak owns are written; anything else in the file is ignored and counted. %@";
 backup_import = "Import";
 backup_paste = "Paste from clipboard";
@@ -725,7 +724,7 @@ now_playing_style_description = "Spotify = Spotify's own player layout. Apple Mu
 // the whole page (cover as a thumbnail); the shape follows pw 1.1.0's "Landscape lyrics".
 now_playing_landscape_section = "Landscape";
 now_playing_landscape = "Landscape lyrics";
-now_playing_landscape_footer = "Turn the phone sideways: the cover, title, progress and transport sit in the left column, and the lyrics fill the right one. Nothing turns while Portrait Orientation Lock is on.";
+now_playing_landscape_footer = "Landscape lyrics, shown when you turn the phone sideways. Nothing turns while Portrait Orientation Lock is on.";
 // ★ 2026-10-22: the five structural changes above are integrated into this one master
 // switch (it is the top row of this page and defaults to on). Its second line lists the
 // five names below, so those translations stay the single source of truth.
@@ -750,8 +749,6 @@ lock_screen_artwork_enabled = "Animated artwork";
 lock_screen_artwork_description = "Plays a looping clip in place of the still cover on the lock screen. Apple Music's editorial video is used when Canvas comes back empty; when both come back empty, a loop is rendered from the cover.\n\n%@";
 lock_screen_artwork_canvas = "Add Canvas to the lock screen artwork";
 lock_screen_artwork_canvas_description = "Uses Spotify's own Canvas clip as the animated artwork.";
-lock_screen_artwork_fill = "Render the artwork locally";
-lock_screen_artwork_fill_description = "When neither Canvas nor Apple Music returns artwork, a loop is rendered from the cover.";
 lock_screen_artwork_cache = "Downloaded artwork";
 lock_screen_artwork_cleared = "Cleared";
 lock_screen_lyrics_title = "Lock screen lyrics";
@@ -855,7 +852,7 @@ lyrics_vocal_removal_on = "Vocals removed";
 /* MARK: Cache probe (verifies the decrypt chain, memory only) */
 
 cache_probe_section = "Cache decrypt probe";
-cache_probe_description = "Checks whether the cached audio for tracks you have played can be decrypted: it looks up the cache file, collects the keys the app has already seen, and tries a bounded set of decryption layouts. A hit means the first bytes form a valid Vorbis header. Nothing is written to disk and the decrypted bytes are discarded after the check. The probe only produces hits in a build whose Spotify binary carries the observation points, and those are located for 9.2.2 only — on any other version it reports zeros.";
+cache_probe_description = "Checks whether the cached audio of tracks you have played can be decrypted. This only works on Spotify 9.2.2.";
 cache_probe_run = "Probe cached audio";
 cache_probe_cancel_hint = "Probing...";
 /* MARK: Vocal removal panel (long-press on the lyrics wand) */
