@@ -18,8 +18,9 @@ import Foundation
 // 3. 归一后仍对不上（`磊々` 这类字被读成另一个词）时，按**音拍数**把官方 token 分给各
 //    chunk：要求存在"连续切分"使每个 chunk 的音拍数正好等于它拿到的 token 之和；
 // 4. 连 token 边界也对不上（官方 `utage` ↔ 本地 `en`、官方一个 `kanaiyo` ↔ 本地
-//    `kana` + `iyo`）时，改成**整段对齐**：两边的序列切成同样多段、每段音拍总数尽量
-//    接近（`chunkGroupsByBestFit`），段内再按音拍比例分文本；
+//    `kana` + `iyo`，且官方 token 数不多于本地分词数）时，改成**整段对齐**：两边的
+//    序列切成同样多段、每段音拍总数尽量接近（`chunkGroupsByBestFit`），段内再按音拍
+//    比例分文本；
 // 5. 每个 chunk 的文本挂到它覆盖的**第一个词**上（`words` 是 AMLL 的音节时间轴），
 //    其余词留空。渲染层按词的时间点亮，效果就是「整词跟唱」；组文本拼起来仍等于官方整行。
 //
@@ -355,6 +356,10 @@ enum AmllRomanizationWords {
               tokens.count <= bestFitLimit else {
             return nil
         }
+        // 这条路只处理"本地分词比官方 token 更细"的方向（官方 `kanaiyo` ↔ 本地 `kana` +
+        // `iyo`）：token 数不多于分词数，一段一段才对得上。官方 token 更多时，对齐只能把
+        // 多个 token 并进一个分词，那是另一个方向的误差、音拍也对不上，不猜。
+        guard tokens.count <= active.count else { return nil }
 
         let chunkMora = active.map { moraCount($0.element.romaji) }
         let tokenMora = tokens.map { moraCount(String(official[$0])) }
