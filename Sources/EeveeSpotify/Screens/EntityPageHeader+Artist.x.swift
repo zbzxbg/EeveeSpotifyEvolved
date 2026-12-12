@@ -665,7 +665,7 @@ extension EntityPageHeaderManager {
             return
         }
         guard let window = page.window, let bar = artistBar(in: window) else { return }
-        guard let background = bar.subviews.first({
+        guard let background = bar.subviews.first(where: {
             NSStringFromClass(type(of: $0)) == "_UIBarBackground"
         }) else { return }
 
