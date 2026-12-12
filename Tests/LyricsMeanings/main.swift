@@ -126,6 +126,51 @@ require(
     "a multi-line fragment keeps its line break for the line matcher"
 )
 
+// MARK: - 多注解 / 审核状态 / 分页计数
+
+// 同一句挂多条解释时全收；被删、被否决的整条丢。三者混在同一个 referent 上，
+// 才测得出"按 annotation 逐条判"与"按 referent 整体判"的差别。
+let multiAnnotationJSON = """
+{
+  "response": {
+    "referents": [
+      {
+        "id": 11,
+        "fragment": "two households",
+        "annotations": [
+          { "id": 9101, "verified": false, "body": { "dom": "<p>first</p>" } },
+          { "id": 9102, "verified": true, "body": { "dom": "<p>second</p>" } },
+          { "id": 9103, "deleted": true, "body": { "dom": "<p>deleted</p>" } },
+          { "id": 9104, "state": "rejected", "body": { "dom": "<p>rejected</p>" } }
+        ]
+      },
+      {
+        "id": 12,
+        "fragment": "in fair verona",
+        "annotations": [
+          { "id": 9105, "body": { "dom": "<p>third</p>" } }
+        ]
+      }
+    ]
+  }
+}
+"""
+
+let multiPage = LyricsMeanings.page(fromReferents: Data(multiAnnotationJSON.utf8))
+require(multiPage.referentCount == 2, "the raw referent count drives pagination: \(multiPage.referentCount)")
+require(
+    multiPage.meanings.count == 3,
+    "every readable annotation survives, deleted / rejected ones are dropped: \(multiPage.meanings.count)"
+)
+require(
+    multiPage.meanings.map(\.identifier) == ["9101", "9102", "9105"],
+    "each annotation keeps its own id, in order: \(multiPage.meanings.map(\.identifier))"
+)
+require(
+    multiPage.meanings[1].artistVerified,
+    "the verified flag is read per annotation, not per referent"
+)
+
 // MARK: - 行匹配
 
 let lines = [

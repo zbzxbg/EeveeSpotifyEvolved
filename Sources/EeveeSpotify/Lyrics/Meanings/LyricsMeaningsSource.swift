@@ -64,14 +64,46 @@ enum LyricsMeaningsSource {
                 finish(trackID: trackID, meanings: [], completion: completion)
                 return
             }
-            getJSON("https://genius.com/api/referents?song_id=\(songID)") { data in
-                let meanings = data.map(LyricsMeanings.meanings(fromReferents:)) ?? []
+            getReferents(songID: songID) { meanings in
                 writeDebugLog(
                     "[Meanings] \(title) — \(artist): song \(songID), \(meanings.count) annotation(s)"
                 )
                 finish(trackID: trackID, meanings: meanings, completion: completion)
             }
         }
+    }
+
+    // MARK: - referents 分页
+
+    /// 一页的条数。Genius 默认就是 20，但请求里必须显式带上 —— 翻页判据靠它。
+    private static let pageSize = 20
+    /// 页数上限。正常一首歌 1–2 页；5 页已经 100 条，再多只会拖慢首屏。
+    private static let maxPages = 5
+
+    /// 逐页取 referents，直到某一页没取满（或取空）或到页数上限。
+    ///
+    /// 只取第一页时，长歌后半段的标注一条都不会出现，而日志还是"0 annotation(s)"，
+    /// 看起来像这首歌没有注解 —— 实际是分页没翻。
+    private static func getReferents(songID: Int, completion: @escaping ([LyricMeaning]) -> Void) {
+        var collected: [LyricMeaning] = []
+        func fetch(_ page: Int) {
+            let url = "https://genius.com/api/referents?song_id=\(songID)"
+                + "&per_page=\(pageSize)&page=\(page)"
+            getJSON(url) { data in
+                guard let data else {
+                    completion(collected)
+                    return
+                }
+                let parsed = LyricsMeanings.page(fromReferents: data)
+                collected.append(contentsOf: parsed.meanings)
+                if parsed.referentCount >= pageSize, page < maxPages {
+                    fetch(page + 1)
+                } else {
+                    completion(collected)
+                }
+            }
+        }
+        fetch(1)
     }
 
     private static func finish(

@@ -25,9 +25,20 @@ enum LyricsMeanings {
     /// （`body.dom`、`authors[].user.name`、`verified`）。一条 referent 没有可读正文
     /// 就整条丢（Genius 里存在只有 fragment、annotation 还没写出来的条目）。
     static func meanings(fromReferents data: Data) -> [LyricMeaning] {
+        page(fromReferents: data).meanings
+    }
+
+    /// 一页 referents 的两样东西：能显示的标注 + 这一页**原始** referent 条数。
+    ///
+    /// 条数给调用方判断"还有没有下一页"—— Genius 的 referents 响应里没有分页字段，
+    /// 只能按"这一页取满了没有"来判（见 `LyricsMeaningsSource`）。
+    ///
+    /// 每条 referent 的**全部** annotation 都收：同一句常常挂着好几条解释，取第一条会丢掉
+    /// 别的作者的注解。被删 / 被社区否决的整条跳过。
+    static func page(fromReferents data: Data) -> (meanings: [LyricMeaning], referentCount: Int) {
         guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let response = root["response"] as? [String: Any],
-              let referents = response["referents"] as? [[String: Any]] else { return [] }
+              let referents = response["referents"] as? [[String: Any]] else { return ([], 0) }
 
         var result: [LyricMeaning] = []
         var seen = Set<String>()
@@ -36,28 +47,35 @@ enum LyricsMeanings {
             guard !fragment.isEmpty else { continue }
 
             guard let annotations = referent["annotations"] as? [[String: Any]] else { continue }
-            // 每一条 referent 取第一条有正文的 annotation（Genius 里同一片段常挂多条，
-            // 列表页只展示第一条，点开才看别的 —— 这里跟列表页一致）。
-            guard let annotation = annotations.first(where: { annotationText(of: $0) != nil }),
-                  let text = annotationText(of: annotation), !text.isEmpty else { continue }
+            for (annotationIndex, annotation) in annotations.enumerated() {
+                guard !isHidden(annotation) else { continue }
+                guard let text = annotationText(of: annotation), !text.isEmpty else { continue }
 
-            let identifier = (annotation["id"] as? Int).map(String.init)
-                ?? (referent["id"] as? Int).map { "r\($0)" }
-                ?? "i\(index)"
-            guard seen.insert(identifier).inserted else { continue }
+                let identifier = (annotation["id"] as? Int).map(String.init)
+                    ?? (referent["id"] as? Int).map { "r\($0)-\(annotationIndex)" }
+                    ?? "i\(index)-\(annotationIndex)"
+                guard seen.insert(identifier).inserted else { continue }
 
-            let author = ((annotation["authors"] as? [[String: Any]])?.first?["user"] as? [String: Any])?["name"] as? String
-            let verified = (annotation["verified"] as? Bool) ?? false
+                let author = ((annotation["authors"] as? [[String: Any]])?.first?["user"] as? [String: Any])?["name"] as? String
+                let verified = (annotation["verified"] as? Bool) ?? false
 
-            result.append(LyricMeaning(
-                identifier: identifier,
-                fragment: fragment,
-                body: text,
-                author: author,
-                artistVerified: verified
-            ))
+                result.append(LyricMeaning(
+                    identifier: identifier,
+                    fragment: fragment,
+                    body: text,
+                    author: author,
+                    artistVerified: verified
+                ))
+            }
         }
-        return result
+        return (result, referents.count)
+    }
+
+    /// 被删 / 被社区否决的标注：Genius 会一起下发，但它的列表页不显示。
+    private static func isHidden(_ annotation: [String: Any]) -> Bool {
+        if (annotation["deleted"] as? Bool) == true { return true }
+        if let state = annotation["state"] as? String, state == "rejected" { return true }
+        return false
     }
 
     /// 一条 referent 的正文。
