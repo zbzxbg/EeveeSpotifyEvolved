@@ -81,13 +81,12 @@ struct LyricsSourceOrderView: View {
     /// 右侧那个小标签：这个源**最多**能给到多细。
     ///
     /// ⚠️ 这只是"能力"，不是"这一首一定会给"。写成"逐字"的源遇到没有逐字的曲子
-    /// 仍然会给行级 —— 排序页不该假装知道那一首的结果。
+    /// 仍然会给行级 —— 排序页不该假装知道那一首的结果。LRCLIB 属于这一类：
+    /// 它的逐词取自 `lyricsfile`，有那条记录才有词级时间轴，没有就是行级。
     private func timingLabel(for source: LyricsSource) -> String {
         switch source {
         case .genius:
             return "lyrics_timing_plain".localized
-        case .lrclib:
-            return "lyrics_timing_line".localized
         default:
             return "lyrics_timing_word".localized
         }
