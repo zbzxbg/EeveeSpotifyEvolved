@@ -1,3 +1,4 @@
+import Combine
 import SwiftUI
 import UIKit
 
@@ -16,8 +17,9 @@ struct EeveeHeadGestureSettingsView: View {
     ]
 
     @State private var headGestures = UserDefaults.headGestureControlsEnabled
-    /// 「现在有没有能出姿态数据的耳机」不是 `@Published`，所以在进页面、动开关、重置之后
-    /// 各重读一次就够 —— 它只在耳机插拔时变。
+    /// 「现在有没有能出姿态数据的耳机」不是 `@Published`，它由 CoreMotion 的连接事件异步改。
+    /// 进页面、动开关、重置时各重读一次，另外页面开着时每秒补读一次 —— 否则
+    /// 「先开页面、后连耳机」这一路（事件在之后才来）会一直停在"没连"。
     @State private var motionAvailable = HeadGestureControls.isMotionAvailable
 
     var body: some View {
@@ -54,6 +56,12 @@ struct EeveeHeadGestureSettingsView: View {
             headGestures = UserDefaults.headGestureControlsEnabled
             HeadGestureControls.syncWithSettings()
             motionAvailable = HeadGestureControls.isMotionAvailable
+        }
+        // 连接 / 断开事件是异步到的，重读一次只在事件之后才有意义。
+        // `autoconnect()` 随页面消失一起停，不会在后台空转。
+        .onReceive(Timer.publish(every: 1, on: .main, in: .common).autoconnect()) { _ in
+            let current = HeadGestureControls.isMotionAvailable
+            if current != motionAvailable { motionAvailable = current }
         }
     }
 

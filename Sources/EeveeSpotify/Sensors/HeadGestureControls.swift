@@ -42,8 +42,12 @@ enum HeadGestureControls {
     /// 当前有没有"能给头部姿态数据"的耳机连着（AirPods Pro / Max 等带惯性传感器的型号）。
     ///
     /// 设置页拿它显示状态行。它跟着耳机连接状态变，不是常量 —— 所以页面每次出现都要重读。
+    ///
+    /// ⚠️ 不能用 `isDeviceMotionAvailable` 单独判：那个属性说的是"**这台设备**支持耳机姿态
+    /// 管理器"（iPhone 上恒为真），与"现在插着兼容耳机"无关 —— 用它判，插有线 EarPods 也会
+    /// 显示可用。真正的连接状态只有 delegate 的 connect / disconnect 事件给。
     static var isMotionAvailable: Bool {
-        runner.manager.isDeviceMotionAvailable
+        runner.manager.isDeviceMotionAvailable && runner.isConnected
     }
 
     /// 按设置键对齐运行状态：开着就起流，关掉就停流（幂等，可以反复调）。
@@ -83,6 +87,11 @@ private final class HeadGestureRunner: NSObject, CMHeadphoneMotionManagerDelegat
     /// 我们**请求过**起流。与 CoreMotion 内部是否真的在推数据是两件事，
     /// 所以判断"能不能再起一次"只看它自己的流程，不去问框架。
     private var isRunning = false
+    /// 兼容耳机连上了没有 —— **只由 delegate 的 connect / disconnect 改**。
+    ///
+    /// `manager.isDeviceMotionAvailable` 描述的是宿主设备的能力，不是连接状态；状态行与
+    /// 起流判据要的是后者。默认 false：还没收到连接事件之前，宁可显示"没连"。
+    private(set) var isConnected = false
     /// 上一次自动重启的时间，配合 `autoRestartThrottle` 防止连着重试。
     private var lastAutoStartAt: TimeInterval = 0
 
@@ -262,6 +271,9 @@ private final class HeadGestureRunner: NSObject, CMHeadphoneMotionManagerDelegat
     }
 
     private func handleDisconnect() {
+        // 先记连接状态：流可能早就停了（开关关着），那条 `guard` 会直接返回，
+        // 但"耳机没了"这件事必须让状态行看到。
+        isConnected = false
         guard isRunning else { return }
         manager.stopDeviceMotionUpdates()
         isRunning = false
@@ -271,6 +283,8 @@ private final class HeadGestureRunner: NSObject, CMHeadphoneMotionManagerDelegat
 
     private func handleConnect() {
         // 连接事件不保证只来一次，而起流失败时更不能连着重试 —— 自动恢复走节流。
+        // 状态行的判据在**节流之前**：耳机确实回来了，就该显示可用。
+        isConnected = true
         let now = ProcessInfo.processInfo.systemUptime
         guard now - lastAutoStartAt >= autoRestartThrottle else { return }
         guard UserDefaults.headGestureControlsEnabled else { return }
