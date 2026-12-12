@@ -36,7 +36,7 @@ struct LyricsOffsetPanel: View {
                         Text(value)
                             .font(.system(size: 34, weight: .semibold, design: .rounded))
                             .monospacedDigit()
-                            .contentTransition(.numericText())
+                            .contentTransition(.eeveeNumericText)
 
                         HStack(spacing: 24) {
                             stepButton("−25", by: -25)

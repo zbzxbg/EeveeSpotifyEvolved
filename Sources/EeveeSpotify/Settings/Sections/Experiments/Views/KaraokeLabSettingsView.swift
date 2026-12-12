@@ -195,7 +195,7 @@ struct KaraokeLabSettingsView: View {
                 }
             }
             .pickerStyle(.segmented)
-            .onChange(of: units) { _, next in
+            .onChange(of: units) { next in
                 UserDefaults.container.set(next.rawValue, forKey: KaraokeComputeUnits.defaultsKey)
                 guard KaraokeEngine.isEnabled else { return }
                 KaraokeEngine.setEnabled(false)

@@ -28,7 +28,7 @@ struct SpeedPitchPanelContent: View {
                     Text(speedText)
                         .font(.system(size: 34, weight: .semibold, design: .rounded))
                         .monospacedDigit()
-                        .contentTransition(.numericText())
+                        .contentTransition(.eeveeNumericText)
 
                     Slider(
                         value: $speed,
@@ -59,7 +59,7 @@ struct SpeedPitchPanelContent: View {
                     Text(pitchText)
                         .font(.system(size: 30, weight: .semibold, design: .rounded))
                         .monospacedDigit()
-                        .contentTransition(.numericText())
+                        .contentTransition(.eeveeNumericText)
 
                     Slider(
                         value: $semitones,
@@ -94,17 +94,17 @@ struct SpeedPitchPanelContent: View {
                 .disabled(speed == 1 && semitones == 0)
             }
         }
-        .onChange(of: speed) { _, value in
+        .onChange(of: speed) { value in
             let snapped = SpeedPitch.snapped(value)
             speed = snapped
             SpeedPitch.speed = snapped
         }
-        .onChange(of: semitones) { _, value in
+        .onChange(of: semitones) { value in
             let rounded = SpeedPitch.rounded(value)
             semitones = rounded
             SpeedPitch.semitones = rounded
         }
-        .onChange(of: follows) { _, value in
+        .onChange(of: follows) { value in
             SpeedPitch.pitchFollowsSpeed = value
         }
     }

@@ -527,7 +527,7 @@ struct AppleMusicLyricsPage: View {
                     //
                     // ⚠️ 必须在**同一页**里处理：这一页不是换一首歌就重建（`NowPlayingLyricsPlate`
                     // 那层是"就地更新 lines"），只靠 `onAppear` 会让第二首歌继续用第一首的间奏。
-                    .onChange(of: lyricsFingerprint) { _, _ in
+                    .onChange(of: lyricsFingerprint) { _ in
                         refreshInterludes()
                     }
                     // 换行 / 换焦点 ⇒ 请求自动跟随。
@@ -536,7 +536,7 @@ struct AppleMusicLyricsPage: View {
                     // 高亮会先落到"还在唱的上一句"几十毫秒，再落到新一句；立刻滚第一次会
                     // 让页面停在上一句，而第二次请求又被 0.35s 节流吞掉 —— 屏幕上的表现
                     // 就是当前句被挤到最下面（页面反而去追上一句）。
-                    .onChange(of: position.highlightedLyricID) { _, _ in
+                    .onChange(of: position.highlightedLyricID) { _ in
                         // 静态档不跟随（见 `isStatic`）。
                         guard !isStatic else { return }
                         // ⚠️ `nil` 不是"没事发生"：它表示播放位置落在**第一行之前**
@@ -550,7 +550,7 @@ struct AppleMusicLyricsPage: View {
                     }
                     // 焦点行可能在高亮没变时换人（间奏尾巴把它交给下一句）——
                     // 滚动要跟的是**焦点**，否则会停在已经暗下去的那一句上。
-                    .onChange(of: focusedLyricID) { _, newValue in
+                    .onChange(of: focusedLyricID) { newValue in
                         guard !isStatic, let newValue else { return }
                         requestAutoScroll(to: newValue, proxy: proxy)
                     }
@@ -723,7 +723,7 @@ struct AppleMusicLyricsPage: View {
 
             pendingScrollTarget = nil
             lastAutoScrollTime = Date()
-            withAnimation(.spring(duration: 0.42, bounce: 0.06, blendDuration: 0)) {
+            withAnimation(.eeveeSpring(duration: 0.42, bounce: 0.06)) {
                 proxy.scrollTo(target, anchor: .center)
             }
             writeDebugLog("[LyricsPage] auto-scroll → \(target)")
@@ -766,7 +766,7 @@ struct AppleMusicLyricsPage: View {
                   shouldAutoScroll() else { return }
             pendingScrollTarget = nil
             lastAutoScrollTime = Date()
-            withAnimation(.spring(duration: 0.5, bounce: 0.08, blendDuration: 0)) {
+            withAnimation(.eeveeSpring(duration: 0.5, bounce: 0.08)) {
                 proxy.scrollTo(target, anchor: .center)
             }
             writeDebugLog("[LyricsPage] auto-scroll after drag → \(target)")
@@ -1177,7 +1177,7 @@ struct AppleMusicLyricsPage: View {
             handleTap(on: line, proxy: proxy)
         }
         .animation(
-            .spring(duration: 0.45, bounce: 0.05, blendDuration: 0),
+            .eeveeSpring(duration: 0.45, bounce: 0.05),
             value: isFocused
         )
         // 放在链条**最外层**：这样它同时盖住
