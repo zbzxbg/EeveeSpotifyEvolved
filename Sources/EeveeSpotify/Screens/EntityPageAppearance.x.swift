@@ -1196,6 +1196,7 @@ enum EntityPageAppearance {
         }
 
         if !view.frame.equalTo(frame) { view.frame = frame }
+        probeHeaderLayers(in: page, host: host)
         if view.image !== source {
             view.image = source
             // 一页一条：图源尺寸。小于宿主宽 × 屏比就是被放大过的。
@@ -1651,6 +1652,54 @@ enum EntityPageAppearance {
             queue.append(contentsOf: view.subviews)
         }
         return nil
+    }
+
+    /// **页头里那道横线是谁画的**（只读、详细日志、每页一次）。
+    ///
+    /// 满幅家族（官方歌单 / This Is）的页头里，照片下缘往上一点有一条**跨整宽的横线**，
+    /// 划一下就没了。照片自己的化开是连续的，所以那条线来自**另一层** —— 而视图树转储
+    /// 看不到 `layer.backgroundColor` / `layer.mask` / 合成滤镜这三样：
+    /// 一层"带底色的视图"或"带渐变 mask 的视图"在树里就是一行普通的 `UIView`。
+    ///
+    /// 这里只把"盖在这一块里、又动过图层"的那几个打出来（含我们自己的宿主），
+    /// 每页一行：谁有底色、谁带 mask、谁挂了合成滤镜，一眼对得上那条线的位置。
+    static weak var seamProbePage: UIView?
+
+    private static func probeHeaderLayers(in page: UIView, host: UIView) {
+        guard UserDefaults.detailedLogProbes else { return }
+        guard seamProbePage !== page else { return }
+        seamProbePage = page
+
+        var lines: [String] = []
+        var queue: [(view: UIView, depth: Int)] = [(host, 0)]
+        var visited = 0
+        while !queue.isEmpty, visited < 400, lines.count < 8 {
+            let (view, depth) = queue.removeFirst()
+            visited += 1
+            let layer = view.layer
+            let name = NSStringFromClass(type(of: view))
+            let ours = name.contains("eevee") || name.contains("EeveeSpotify")
+            if !ours, view !== sharpHero,
+               layer.backgroundColor != nil || layer.mask != nil || layer.compositingFilter != nil {
+                let frame = view.convert(view.bounds, to: page)
+                let identifier = view.accessibilityIdentifier ?? "-"
+                lines.append(
+                    name + " " + frameDescription(frame)
+                        + " id=" + identifier
+                        + (layer.backgroundColor != nil ? " layerBG" : "")
+                        + (layer.mask != nil ? " mask" : "")
+                        + (layer.compositingFilter != nil ? " compositing" : "")
+                        + " alpha=" + String(format: "%.2f", view.alpha)
+                        + " hidden=" + (view.isHidden ? "1" : "0")
+                )
+            }
+            guard depth < 4 else { continue }
+            queue.append(contentsOf: view.subviews.map { (view: $0, depth: depth + 1) })
+        }
+        writeDebugLog(
+            "[\(logTag)] header layers — "
+                + (lines.isEmpty ? "none of them paint a layer colour, a mask or a compositing filter" : lines.joined(separator: " ;; "))
+        )
     }
 
     /// 让 Spotify 自己那张封面**让位**：**改层不改属性**（Spotify 会用 `setHidden:NO` 把视图写回来）
