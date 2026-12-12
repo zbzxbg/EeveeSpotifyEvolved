@@ -83,6 +83,7 @@ A derivative work based on [EeveeSpotifyReincarnated](https://github.com/Sideloa
 | Your setup | File | Where |
 | --- | --- | --- |
 | Jailbroken | `.deb` (rootless and roothide variants) | [Releases](https://github.com/zbzxbg/EeveeSpotifyEvolved/releases) |
+| TrollStore (iOS 16.1 – 17.0) | `.ipa` (no patch) | [side-load source](https://zbzxbg.github.io/EeveeSpotifyEvolved-AltSource/) |
 | Paid developer certificate (1 year) | `-patched.ipa` | [side-load source](https://zbzxbg.github.io/EeveeSpotifyEvolved-AltSource/) |
 | SideStore / AltStore / Sideloadly / free or enterprise certificate | `.ipa` (no patch) | [side-load source](https://zbzxbg.github.io/EeveeSpotifyEvolved-AltSource/) |
 | LiveContainer | `.ipa` (no patch) | [side-load source](https://zbzxbg.github.io/EeveeSpotifyEvolved-AltSource/) |
@@ -100,6 +101,7 @@ Side-load source (AltStore, SideStore, Sideloadly): <https://zbzxbg.github.io/Ee
 - **`.ipa` (no patch)** — the plain build. Right for free and enterprise certificates, SideStore, AltStore and Sideloadly.
 - **`-patched.ipa`** — the same build plus `zxPluginsInject.dylib`, a sideload shim that rebinds the keychain access group, neuters iCloud entitlements and stubs app groups. Pick it when a re-signed app misbehaves around login or the keychain.
 - **LiveContainer** — it virtualises keychain, app groups and preferences itself, so the shim would conflict; use the unpatched `.ipa`.
+- **TrollStore** — it installs the IPA as it is instead of re-signing it, so the plain build is the normal choice. The shim only matters when a certificate rewrites the entitlements, so try `-patched.ipa` there if login or the keychain misbehaves. TrollStore tops out at iOS 17.0, which the 16.1 floor now covers.
 
 Free profiles usually have no wildcard, so both builds ship without the Watch app and the native appex. How each file is produced: [docs/BUILDING.md](docs/BUILDING.md).
 
