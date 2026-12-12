@@ -1,6 +1,6 @@
 Package: com.eevee.spotify
 Name: EeveeSpotify
-Version: 2.5.0
+Version: 2.5.1
 Architecture: iphoneos-arm
 Description: Spotify arranged like Apple Music — Apple Music–style pages, 12 lyrics sources and lock screen lyrics
 Maintainer: zbzxbg

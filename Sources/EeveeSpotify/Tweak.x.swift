@@ -350,7 +350,7 @@ func eeveeEnvFlag(_ name: String) -> Bool {
 // `SPTPlayerTrack` 存在。运行时探针在本机不可观测也不可控，别再走那条路。
 
 struct EeveeSpotify: Tweak {
-    static let version = "2.5.0"
+    static let version = "2.5.1"
     static let repoSlug = GeneratedConfig.repoSlug
 
     /// 对外自称的那一串：`EeveeSpotify v2.5.0 https://github.com/<slug>`。
