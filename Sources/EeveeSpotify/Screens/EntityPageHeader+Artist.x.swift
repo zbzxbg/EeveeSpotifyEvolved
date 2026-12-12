@@ -250,10 +250,6 @@ extension EntityPageHeaderManager {
         )
     }
 
-    static var artistProbeReports = 0
-    static var artistProbeLastPass: CFAbsoluteTime = 0
-    static var artistProbeSignature = ""
-
     // MARK: - 艺人页
     //
     // 照片满幅铺到页面顶部并向底色渐隐，名字与月听众居中落在渐隐底部，
@@ -470,10 +466,6 @@ extension EntityPageHeaderManager {
         headerView.updatePlayLongPress(shuffle)
         headerView.updateCreatorLink(nil)
 
-        // 把 Follow 那颗的子树打一次，
-        // 看"已关注"到底画在哪个类上、状态挂在哪个属性上。只打一次。
-        probeFollowSubtree(follow)
-
         eeveeBlank(play)
         eeveeBlank(shuffle)
         eeveeBlank(follow)
@@ -501,122 +493,6 @@ extension EntityPageHeaderManager {
                 + ", shuffle \(describe(shuffle))"
                 + ", follow \(followNote) \(describe(follow))"
                 + ", followSignals \(eeveeOnSignals(follow))"
-        )
-
-        // 把「最新发行 / 艺人之选」区块的 id 打进调试日志。
-        probeArtistPageSections(in: page)
-        // 顶栏这一页用的是"透出页面底色"还是"一条实心栏"——只读，每页一次。
-        probeNavigationBarOnce(page: page, name: name)
-    }
-
-    // MARK: - 顶栏材质探针（只读、详细日志）
-
-    /// 艺人页的顶栏有两种长相，两种在真机上都不会报错：
-    ///
-    /// · **透出页面底色**：`_UIBarBackground` 下没有那条 `#121212` 的图，系统还给了
-    ///   `ScrollEdgeEffectView`（滚动边缘那层渐隐）；
-    /// · **一条实心栏**：`_UIBarBackground` 里多一张 `UIImageView`，底色正好是 `#121212`，
-    ///   同时 `ScrollEdgeEffectView` 的 alpha 是 0。
-    ///
-    /// 差别来自**页面自己要的那一格**（`SPTNavigationControllerNavigationBarState`：
-    /// `preferredNavigationBarState` / `prefersLiquidGlassNavigationBar` / `isTopEdgeEffectHidden`），
-    /// 不在我们这棵树里 —— 所以这里把"页面怎么回答"与"导航栏实际长什么样"各印一次，
-    /// 同一台机器上两页不一样时，一眼就能把那一格对上。
-    ///
-    /// ⚠️ **纯只读**：那几个选择器只调用、不替换；全部有界；只在「更详细的日志记录」打开时跑，
-    /// 每页一次。
-    static weak var navigationBarProbePage: UIView?
-
-    static func probeNavigationBarOnce(page: UIView, name: String) {
-        guard UserDefaults.detailedLogProbes else { return }
-        // 先看窗口再看"这页打过没有"：第一次调用可能还没上屏。
-        guard let window = page.window else { return }
-        guard navigationBarProbePage !== page else { return }
-        navigationBarProbePage = page
-
-        writeDebugLog("[EntityPageHeader] nav bar probe — page \(name)")
-
-        // ① 页面那条链：先从下往上把 VC 类名记成一行（那几个选择器可能一条都不实现，
-        //    链本身也要能对比"这一页是从哪种宿主打开的"），再逐层问那几条状态选择器。
-        var responder: UIResponder? = page
-        var hops = 0
-        var chain: [String] = []
-        var answering: [(hops: Int, className: String, answers: [String])] = []
-        while let current = responder, hops < 80 {
-            hops += 1
-            if let controller = current as? UIViewController {
-                let className = NSStringFromClass(type(of: controller))
-                if chain.count < 8 { chain.append(className) }
-                var answers: [String] = []
-                if let state = integerAnswer(controller, "preferredNavigationBarState") {
-                    answers.append("navigationBarState=" + String(state))
-                }
-                if let glass = boolAnswer(controller, "prefersLiquidGlassNavigationBar") {
-                    answers.append("liquidGlass=" + (glass ? "1" : "0"))
-                }
-                if let hidden = boolAnswer(controller, "isTopEdgeEffectHidden") {
-                    answers.append("topEdgeHidden=" + (hidden ? "1" : "0"))
-                }
-                if !answers.isEmpty {
-                    answering.append((hops, className, answers))
-                }
-            }
-            responder = current.next
-        }
-        writeDebugLog(
-            "[EntityPageHeader] nav bar vc chain — " + (chain.isEmpty ? "none" : chain.joined(separator: " < "))
-        )
-        for entry in answering {
-            writeDebugLog(
-                "[EntityPageHeader] nav bar state — " + entry.hops.description + ": "
-                    + entry.className + " " + entry.answers.joined(separator: " ")
-            )
-        }
-
-        // ② 导航栏实际长什么样
-        guard let bar = navigationBarView(in: window) else {
-            writeDebugLog("[EntityPageHeader] nav bar — no SPNavigationBar in the window")
-            return
-        }
-        let background = bar.subviews.first {
-            NSStringFromClass(type(of: $0)) == "_UIBarBackground"
-        }
-        var layers: [String] = []
-        for sub in (background?.subviews ?? []).prefix(4) {
-            var piece = NSStringFromClass(type(of: sub))
-            piece += " a=" + String(format: "%.2f", Double(sub.alpha))
-            if sub.isHidden { piece += " hidden" }
-            if let colour = sub.backgroundColor { piece += " bg=" + barColourText(colour) }
-            if let imageView = sub as? UIImageView { piece += " image=" + (imageView.image == nil ? "none" : "set") }
-            layers.append(piece)
-        }
-        let barFrame = bar.convert(bar.bounds, to: window)
-        writeDebugLog(
-            "[EntityPageHeader] nav bar — " + NSStringFromClass(type(of: bar))
-                + " " + barFrameText(barFrame)
-                + ", background " + (background == nil ? "missing" : "present")
-                + ", layers: " + (layers.isEmpty ? "none" : layers.joined(separator: " | "))
-        )
-
-        // ③ 滚动边缘效果（那一层是"内容在顶栏下面渐隐"的来源）
-        var edges: [String] = []
-        var queue: [UIView] = [window]
-        var visited = 0
-        while !queue.isEmpty, visited < 2500, edges.count < 3 {
-            let view = queue.removeFirst()
-            visited += 1
-            if NSStringFromClass(type(of: view)).contains("ScrollEdgeEffect") {
-                var piece = NSStringFromClass(type(of: view))
-                piece += " " + barFrameText(view.convert(view.bounds, to: window))
-                piece += " a=" + String(format: "%.2f", Double(view.alpha))
-                if view.isHidden { piece += " hidden" }
-                edges.append(piece)
-            }
-            queue.append(contentsOf: view.subviews)
-        }
-        writeDebugLog(
-            "[EntityPageHeader] scroll edge effect — "
-                + (edges.isEmpty ? "none" : edges.joined(separator: " | "))
         )
     }
 
@@ -722,26 +598,6 @@ extension EntityPageHeaderManager {
         return bar
     }
 
-    /// `NSInteger` 返回值的选择器（`preferredNavigationBarState`）。
-    private static func integerAnswer(_ object: NSObject, _ name: String) -> Int? {
-        let selector = NSSelectorFromString(name)
-        guard object.responds(to: selector),
-              let method = class_getInstanceMethod(type(of: object), selector) else { return nil }
-        typealias Answer = @convention(c) (AnyObject, Selector) -> Int
-        let implementation = unsafeBitCast(method_getImplementation(method), to: Answer.self)
-        return implementation(object, selector)
-    }
-
-    /// `BOOL` 返回值的选择器（`prefersLiquidGlassNavigationBar` / `isTopEdgeEffectHidden`）。
-    private static func boolAnswer(_ object: NSObject, _ name: String) -> Bool? {
-        let selector = NSSelectorFromString(name)
-        guard object.responds(to: selector),
-              let method = class_getInstanceMethod(type(of: object), selector) else { return nil }
-        typealias Answer = @convention(c) (AnyObject, Selector) -> Bool
-        let implementation = unsafeBitCast(method_getImplementation(method), to: Answer.self)
-        return implementation(object, selector)
-    }
-
     private static func barFrameText(_ rect: CGRect) -> String {
         String(format: "%.0f,%.0f %.0fx%.0f", rect.minX, rect.minY, rect.width, rect.height)
     }
@@ -750,92 +606,6 @@ extension EntityPageHeaderManager {
         var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0, alpha: CGFloat = 0
         guard colour.getRed(&red, green: &green, blue: &blue, alpha: &alpha) else { return "-" }
         return String(format: "#%02X%02X%02X@%.2f", Int(red * 255), Int(green * 255), Int(blue * 255), alpha)
-    }
-
-    /// （播放按键和热门歌曲中间塞个方框……最新发布歌曲 / 艺人之选）：
-    /// 把艺人页里**每个 CollectionViewCell 的 y / 第一个文字 / ids** 按位置打出来，
-    /// 每页最多 10 次、0.8s 节流、内容没变不重复。最新发行那一段时，
-    /// 不用开转储视图树。
-    static func probeArtistPageSections(in page: UIView) {
-        // 只在「更详细的日志记录」打开时才走这一趟：它要从页面根往下扫 ≤2000 个视图，
-        // 每个 cell 再各扫 40 + 120 个（0.8s 节流、每页 ≤10 次）。日常零动作。
-        guard UserDefaults.detailedLogProbes else { return }
-        if artistProbePage !== page {
-            artistProbePage = page
-            artistProbeReports = 0
-            artistProbeLastPass = 0
-            artistProbeSignature = ""
-        }
-        guard artistProbeReports < 10 else { return }
-        let now = CFAbsoluteTimeGetCurrent()
-        guard now - artistProbeLastPass >= 0.8 else { return }
-        artistProbeLastPass = now
-
-        var cells: [(y: CGFloat, text: String, ids: String)] = []
-        var queue: [UIView] = [page]
-        var visited = 0
-        while !queue.isEmpty, visited < 2000 {
-            let view = queue.removeFirst()
-            visited += 1
-            if NSStringFromClass(type(of: view)).contains("CollectionViewCell") {
-                var ids: [String] = []
-                var idQueue: [UIView] = [view]
-                var idVisited = 0
-                while !idQueue.isEmpty, idVisited < 40 {
-                    let child = idQueue.removeFirst()
-                    idVisited += 1
-                    if let id = child.accessibilityIdentifier, !id.isEmpty { ids.append(id) }
-                    idQueue.append(contentsOf: child.subviews)
-                }
-                let text = eeveeControlText(of: view).prefix(40)
-                let frame = view.convert(view.bounds, to: page)
-                cells.append((
-                    y: frame.minY,
-                    text: String(text),
-                    ids: ids.prefix(6).joined(separator: ",")
-                ))
-
-                // cell 里那些**可能**是"最新发行 / 艺人之选"的类（Release / Carousel /
-                // SectionHeading / Pick / Card）也单独列出来 —— 它们的 id 可能为空，
-                // 但类名 + 文字足够下一轮定位。每格最多 8 条。
-                var interesting: [String] = []
-                var innerQueue: [UIView] = [view]
-                var innerVisited = 0
-                while !innerQueue.isEmpty, innerVisited < 120, interesting.count < 8 {
-                    let inner = innerQueue.removeFirst()
-                    innerVisited += 1
-                    let cls = NSStringFromClass(type(of: inner))
-                    let hit = ["Release", "Carousel", "SectionHeading", "Pick", "Card"]
-                        .contains { cls.localizedCaseInsensitiveContains($0) }
-                    if hit {
-                        let innerText = eeveeControlText(of: inner).prefix(30)
-                        interesting.append("\(cls) [\(innerText)]")
-                    }
-                    innerQueue.append(contentsOf: inner.subviews)
-                }
-                if !interesting.isEmpty {
-                    writeDebugLog(
-                        "[ArtistPageProbe] matches y=\(Int(frame.minY)) — \(interesting.joined(separator: " | "))"
-                    )
-                }
-            }
-            queue.append(contentsOf: view.subviews)
-        }
-
-        cells.sort { $0.y < $1.y }
-        let shown = Array(cells.prefix(14))
-        let signature = shown
-            .map { "\(Int($0.y))|\($0.text)|\($0.ids)" }
-            .joined(separator: "||")
-        guard !signature.isEmpty, signature != artistProbeSignature else { return }
-        artistProbeSignature = signature
-        artistProbeReports += 1
-
-        for cell in shown {
-            writeDebugLog(
-                "[ArtistPageProbe] cell y=\(Int(cell.y)) ids=[\(cell.ids)] text=\(cell.text)"
-            )
-        }
     }
 
     /// **点击之后重新读一次 Follow 的状态**。
@@ -1072,44 +842,6 @@ extension EntityPageHeaderManager {
         }
         artistStripState = nil
         writeDebugLog("[EntityPageHeader] artist page: the Music/Video/Merch strip is back (the hide-tabs switch is off)")
-    }
-
-    /// 把 Follow 那颗的**子树**打一次，看"已关注"到底画在哪个类上、状态挂在哪个属性上。
-    /// 只打一次，60 个节点以内。
-    ///
-    /// ⚠️ 不能靠猜：`Encore.Button.Secondary` 是 Spotify 自己的按钮，标题可能不是 `UILabel`
-    /// （SwiftUI 宿主 / 自绘都见过），状态也可能既不在 `isSelected` 也不在无障碍特征上。
-    /// 这一行日志一次性把"类名 / id / label / value / 文字 / 选中特征"全列出来。
-    static func probeFollowSubtree(_ follow: UIView?) {
-        guard UserDefaults.detailedLogProbes else { return }
-        guard !didProbeFollow, let follow else { return }
-        didProbeFollow = true
-
-        var lines: [String] = []
-        var queue: [(view: UIView, depth: Int)] = [(follow, 0)]
-        var visited = 0
-        while !queue.isEmpty, visited < 60 {
-            let (view, depth) = queue.removeFirst()
-            visited += 1
-            let kind = NSStringFromClass(type(of: view))
-            let id = view.accessibilityIdentifier ?? "-"
-            let label = view.accessibilityLabel ?? "-"
-            let value = view.accessibilityValue ?? "-"
-            let selected = view.accessibilityTraits.contains(.selected)
-            var text = "-"
-            if let asLabel = view as? UILabel { text = asLabel.text ?? "-" }
-            if let asButton = view as? UIButton {
-                text = asButton.title(for: .normal) ?? asButton.title(for: .selected) ?? "-"
-            }
-            lines.append(
-                "\(depth):\(kind) id=\(id) label=\(label) value=\(value) text=\(text) sel=\(selected)"
-            )
-            guard depth < 3 else { continue }
-            for sub in view.subviews { queue.append((sub, depth + 1)) }
-        }
-        writeDebugLog(
-            "[EntityPageHeader] follow subtree (\(visited) node(s)): \(lines.joined(separator: " | "))"
-        )
     }
 
 }

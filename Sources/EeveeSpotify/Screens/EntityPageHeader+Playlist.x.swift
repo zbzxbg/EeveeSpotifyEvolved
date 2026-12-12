@@ -49,8 +49,6 @@ extension EntityPageHeaderManager {
     static var cachedFindField: UIView?
     /// 上一拍认下的那四个标签（见 `TextViews`）。
     static var cachedTextViews: TextViews?
-    /// 「Follow 那颗的子树」只打一次（见 `probeFollowSubtree`）。
-    static var didProbeFollow = false
     /// 简介卡是**懒加载**的（页面滚到"关于"那一段才建），所以某一拍找不到它**不能**就退回
     /// shuffle —— 那样的就永远是 shuffle。这里把**找到过的那颗控件**用 weak 记住
     /// （上一页释放后自动失效，下一页找到就替换），于是"只要见过一次 Info，之后每拍都还是 Info"。
@@ -65,8 +63,7 @@ extension EntityPageHeaderManager {
     static var didReportPinnedMoreGeometry = false
     /// 歌单页「在此页面上查找」那一行的容器/滚动几何，只报一次（治"进入后还能往上划"）。
     static var didReportPlaylistMetrics = false
-    /// 艺人页 section / cell 的文字探针（找「最新发行 / 艺人之选」，不用转储视图树）。
-    static weak var artistProbePage: UIView?
+
     static func applyOnce(in layout: UIView) {
         guard isEnabled, !applying else { return }
         guard layout.bounds.width > 120, layout.bounds.height > 40 else { return }
