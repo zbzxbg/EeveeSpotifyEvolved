@@ -71,6 +71,10 @@ struct AppleMusicInterludeRow: View {
                 Color.clear
             }
         }
+        // **布局宽度必须含峰值那一截**（见 `dots`）：`scaleEffect` 不参与布局，只把预留
+        // 写成 padding 的话，父容器一压缩就把那截吃掉、外侧两点照样露到框外。
+        // `fixedSize` 让这一行不被压扁；外层那个 `maxWidth` 帧只负责把它排到左边。
+        .fixedSize(horizontal: true, vertical: false)
         .frame(
             maxWidth: .infinity,
             minHeight: profile.viewHeight,
@@ -87,13 +91,16 @@ struct AppleMusicInterludeRow: View {
     /// 于是整排缩放时外两点朝外"展开"、而不是从中心一起鼓起来 ——
     /// 那一下冲峰的样子就是这么来的（把锚点改成 0.5 会明显不像 Apple Music）。
     ///
-    /// ⚠️ 越界锚点的代价是外两点会画出内容框：竖屏歌词区宽，看不出来；横屏右栏的宽度
-    /// 是按可用空间算出来的，放大那一拍就会顶出栏外（看起来像"呼吸符号溢出边界"）。
-    /// 所以这里按 `horizontalBleed` 预留左右空间，放大到峰值时也仍在行内。
+    /// ⚠️ 越界锚点的代价是外两点会画出内容框：峰值时向外那一截 = `点径 × (峰值 − 1) × 1.8`，
+    /// 是"绕中心缩放"的三倍多。`scaleEffect` 又不参与布局 ⇒ 这一截**必须算进行宽**：
+    /// 先按 `contentWidth` 摆点，向右 `offset` 出左侧那截预留，再把整个视图的宽度设成
+    /// `contentWidth + bleed.left + bleed.right`。只加 padding 不行 —— padding 会被
+    /// 父容器的宽度压掉，那时外侧两点又回到框外（横屏右栏那种"算出来的宽度"最先出问题）。
     private func dots(
         presentation: AppleMusicInterludeDotsPresentation
     ) -> some View {
         let bleed = profile.horizontalBleed
+        let peakWidth = profile.contentWidth + bleed.left + bleed.right
         return HStack(spacing: profile.dotMargin) {
             ForEach(presentation.dotOpacities.indices, id: \.self) { index in
                 Circle()
@@ -116,8 +123,13 @@ struct AppleMusicInterludeRow: View {
             height: profile.viewHeight,
             alignment: .leading
         )
-        .padding(.leading, bleed.left)
-        .padding(.trailing, bleed.right)
+        // `offset` 只挪绘制、不改布局 ⇒ 下一行的宽帧仍然从 0 起算，正好把左边那截框进去。
+        .offset(x: bleed.left)
+        .frame(
+            width: peakWidth,
+            height: profile.viewHeight,
+            alignment: .leading
+        )
         .opacity(presentation.opacity)
     }
 }
