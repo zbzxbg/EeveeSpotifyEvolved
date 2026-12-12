@@ -2413,7 +2413,7 @@ enum EntityPageAppearance {
     /// ⚠️ **`ContextMenuViewController` 那一类"面板"必须跳过**：`⋯` 打开的菜单就是一个
     /// presented VC，而它明显不是"另一页"——不跳过的话 `currentTarget()` 会在菜单开着的那几拍变 nil，
     /// `tick` 就当成"页面走了"：取色底 / hero / 顶纱全撤、`⋯` 也一起被收走，关掉菜单 0.6s 后才恢复
-    /// = 整页闪一下。（这与 `EntityPageHeaderManager.isHeaderOnScreen` 里那条豁免是同一条判据。）
+    /// = 整页闪一下。（这与 `EntityPageHeaderManager.isHeaderUncovered` 里那条豁免是同一条判据。）
     private static func frontController(in window: UIWindow) -> UIViewController? {
         var controller = window.rootViewController
         var rounds = 0

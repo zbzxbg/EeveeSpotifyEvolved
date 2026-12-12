@@ -35,7 +35,10 @@ extension EntityPageHeaderManager {
 
     /// 我们那一份页头是不是**还在最前面那一页上**（`refreshPinnedMore` 用的同一条判据）。
     /// `EntityPageAppearance` 拿它挡"换页动画里上一页的满幅图"。
-    static var isHeaderVisible: Bool { isHeaderOnScreen() }
+    ///
+    /// 只看"还在这一页上"（`isHeaderAlive`），**不看**"有没有被弹层盖住"：
+    /// 换页动画里要挡的是**上一页**的图，弹层开着不影响这件事。
+    static var isHeaderVisible: Bool { isHeaderAlive() }
 
     /// 页面级备用入口的节流（BFS 最多 1500 个节点，不能每帧跑）。
     static var lastPlaylistProbe: CFAbsoluteTime = 0
@@ -698,6 +701,8 @@ extension EntityPageHeaderManager {
         let more: EntityPageHeaderButton
         if let existing = pinnedMore {
             more = existing
+            // 被弹层按住过（`hidePinnedMore`）⇒ 这一拍重新露头。
+            if more.isHidden { more.isHidden = false }
         } else {
             more = EntityPageHeaderButton()
             more.accessibilityIdentifier = "eevee-pinned-more"
@@ -857,17 +862,54 @@ extension EntityPageHeaderManager {
         )
     }
 
-    /// 「我们那一份页头**现在真的在最前面那一页上**」—— `⋯` 的保活判据。
+    /// 弹层盖住页面时把 `⋯` **按下去**，而不是摘掉（见 `refreshPinnedMore`）。
     ///
-    /// 只看 `currentHeader.window != nil` 不够：设置页 / 其它弹层是**盖在同一个 window 上**的一层，
-    /// 页头的视图还留在窗口里（只是被盖住）⇒ 判成"还在"就会把那颗 `⋯` 一直提到弹层上面。
+    /// 摘掉之后只有**布局回合**能把它钉回来，而弹层关闭不一定会让下面的页面再布局一次
+    /// ⇒ 一开一关 `⋯` 就永久消失（点过 `i` 的艺人页上，页头右上角会一直空着，要退回再进一次
+    /// 才有）。藏起来则下一拍（0.6s）自己露头。
+    static func hidePinnedMore() {
+        guard let more = pinnedMore, !more.isHidden else { return }
+        more.isHidden = true
+        writeDebugLog(
+            "[EntityPageHeader] pinned ⋯ held back — another page or panel is in front of this one"
+                + " (it comes back on the next tick; the button itself is kept)"
+        )
+    }
+
+    /// 「我们那一份页头**还在这一页上**」—— `⋯` 保活的第一条判据。
+    ///
+    /// ⚠️ **不能拿 `header.alpha` 判**：艺人页的页头会随页头高度**渐隐让位**
+    /// （`EntityPageHeaderView.fadesWhenTight`），alpha 归零是**正常的收起状态**，
+    /// 拿它当"页头没了"会把 `⋯` 一起收走。要看的是**宿主**（`currentHeaderRoot`）还在不在、
+    /// 有没有被藏起来 —— 我们自己那一层的 alpha 不算。
+    static func isHeaderAlive() -> Bool {
+        guard let header = currentHeader, let root = currentHeaderRoot,
+              let window = header.window else { return false }
+        guard !root.isHidden, effectiveAlpha(of: root) > 0.01 else { return false }
+        guard header === root || header.isDescendant(of: root) else { return false }
+        return root.convert(root.bounds, to: window).intersects(window.bounds)
+    }
+
+    /// 这一层自己与所有祖先的 alpha 之积（我们自己给页头写的渐隐**不在**这条链上）。
+    private static func effectiveAlpha(of view: UIView) -> CGFloat {
+        var alpha: CGFloat = 1
+        var node: UIView? = view
+        var levels = 0
+        while let current = node, levels < 40 {
+            levels += 1
+            alpha *= current.alpha
+            node = current.superview
+        }
+        return alpha
+    }
+
+    /// 页头前面**有没有别的页面盖着**（设置页 / 我们自己的艺人介绍 / 别人的弹层）。
+    ///
+    /// 只看 `currentHeader.window != nil` 不够：设置页 / 弹层是**盖在同一个 window 上**的一层，
+    /// 页头的视图还留在窗口里（只是被盖住）⇒ 判成"没盖住"就会把那颗 `⋯` 一直提到弹层上面。
     /// 所以还要沿 responder chain 问一遍"这一页的哪个 VC 弹了东西"。
-    static func isHeaderOnScreen() -> Bool {
-        guard let header = currentHeader, let window = header.window else { return false }
-        guard !header.isHidden, header.alpha > 0.01 else { return false }
-        guard header.convert(header.bounds, to: window).intersects(window.bounds) else { return false }
-        // 盖着别的页面（设置页 / 弹层）时，`⋯` 不能浮上去。
-        //
+    static func isHeaderUncovered() -> Bool {
+        guard let header = currentHeader else { return false }
         // ⚠️ 只问 `window.rootViewController.presentedViewController` 不够：弹层可以由**任何一个**
         // VC 发起（设置页就是从它自己的 VC 弹的）⇒ 从页头往上走 responder chain，碰到每个 VC 都问一遍。
         var node: UIResponder? = header
@@ -896,12 +938,11 @@ extension EntityPageHeaderManager {
     /// 它认不出**生成歌单**（电台 / This Is / 音乐全览：页头是插件拼的、封面也没有那两个 id）
     /// ⇒ 每 0.6s 把 `⋯` 摘一次，只有布局回合才被 `apply` 重新钉回来。
     ///
-    /// 现在：页头还在屏上 ⇒ 留在 window 上并**重钉一次**（位置 / z 序 / 源控件都跟着最新状态，
-    /// 幂等）；页头走了（包括被弹层盖住）⇒ 收走。
+    /// 现在分三档：页头还在这一页上 ⇒ 重钉一次（位置 / z 序 / 源控件都跟着最新状态，幂等）；
+    /// 页头还在、只是被弹层盖住 ⇒ **按下去**（下一拍自己露头，见 `hidePinnedMore`）；
+    /// 页头真的走了（换页 / 退出）⇒ 收走。
     static func refreshPinnedMore() {
-        guard isHeaderOnScreen(),
-              let root = currentHeaderRoot, root.window != nil
-        else {
+        guard isHeaderAlive(), let root = currentHeaderRoot, root.window != nil else {
             removePinnedMore(reason: "the entity page is gone")
             return
         }
@@ -909,6 +950,10 @@ extension EntityPageHeaderManager {
         // 这一句能挡住"把上一页的页头当成这一页"。
         guard let header = currentHeader, header === root || header.isDescendant(of: root) else {
             removePinnedMore(reason: "our header is no longer in that root")
+            return
+        }
+        guard isHeaderUncovered() else {
+            hidePinnedMore()
             return
         }
         pinMoreButton(in: root)

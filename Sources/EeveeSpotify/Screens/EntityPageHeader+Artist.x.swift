@@ -500,6 +500,165 @@ extension EntityPageHeaderManager {
 
         // 把「最新发行 / 艺人之选」区块的 id 打进调试日志。
         probeArtistPageSections(in: page)
+        // 顶栏这一页用的是"透出页面底色"还是"一条实心栏"——只读，每页一次。
+        probeNavigationBarOnce(page: page, name: name)
+    }
+
+    // MARK: - 顶栏材质探针（只读、详细日志）
+
+    /// 艺人页的顶栏有两种长相，两种在真机上都不会报错：
+    ///
+    /// · **透出页面底色**：`_UIBarBackground` 下没有那条 `#121212` 的图，系统还给了
+    ///   `ScrollEdgeEffectView`（滚动边缘那层渐隐）；
+    /// · **一条实心栏**：`_UIBarBackground` 里多一张 `UIImageView`，底色正好是 `#121212`，
+    ///   同时 `ScrollEdgeEffectView` 的 alpha 是 0。
+    ///
+    /// 差别来自**页面自己要的那一格**（`SPTNavigationControllerNavigationBarState`：
+    /// `preferredNavigationBarState` / `prefersLiquidGlassNavigationBar` / `isTopEdgeEffectHidden`），
+    /// 不在我们这棵树里 —— 所以这里把"页面怎么回答"与"导航栏实际长什么样"各印一次，
+    /// 同一台机器上两页不一样时，一眼就能把那一格对上。
+    ///
+    /// ⚠️ **纯只读**：那几个选择器只调用、不替换；全部有界；只在「更详细的日志记录」打开时跑，
+    /// 每页一次。
+    static weak var navigationBarProbePage: UIView?
+
+    static func probeNavigationBarOnce(page: UIView, name: String) {
+        guard UserDefaults.detailedLogProbes else { return }
+        // 先看窗口再看"这页打过没有"：第一次调用可能还没上屏。
+        guard let window = page.window else { return }
+        guard navigationBarProbePage !== page else { return }
+        navigationBarProbePage = page
+
+        writeDebugLog("[EntityPageHeader] nav bar probe — page \(name)")
+
+        // ① 页面那条链：先从下往上把 VC 类名记成一行（那几个选择器可能一条都不实现，
+        //    链本身也要能对比"这一页是从哪种宿主打开的"），再逐层问那几条状态选择器。
+        var responder: UIResponder? = page
+        var hops = 0
+        var chain: [String] = []
+        var answering: [(hops: Int, className: String, answers: [String])] = []
+        while let current = responder, hops < 80 {
+            hops += 1
+            if let controller = current as? UIViewController {
+                let className = NSStringFromClass(type(of: controller))
+                if chain.count < 8 { chain.append(className) }
+                var answers: [String] = []
+                if let state = integerAnswer(controller, "preferredNavigationBarState") {
+                    answers.append("navigationBarState=" + String(state))
+                }
+                if let glass = boolAnswer(controller, "prefersLiquidGlassNavigationBar") {
+                    answers.append("liquidGlass=" + (glass ? "1" : "0"))
+                }
+                if let hidden = boolAnswer(controller, "isTopEdgeEffectHidden") {
+                    answers.append("topEdgeHidden=" + (hidden ? "1" : "0"))
+                }
+                if !answers.isEmpty {
+                    answering.append((hops, className, answers))
+                }
+            }
+            responder = current.next
+        }
+        writeDebugLog(
+            "[EntityPageHeader] nav bar vc chain — " + (chain.isEmpty ? "none" : chain.joined(separator: " < "))
+        )
+        for entry in answering {
+            writeDebugLog(
+                "[EntityPageHeader] nav bar state — " + entry.hops.description + ": "
+                    + entry.className + " " + entry.answers.joined(separator: " ")
+            )
+        }
+
+        // ② 导航栏实际长什么样
+        guard let bar = navigationBarView(in: window) else {
+            writeDebugLog("[EntityPageHeader] nav bar — no SPNavigationBar in the window")
+            return
+        }
+        let background = bar.subviews.first {
+            NSStringFromClass(type(of: $0)) == "_UIBarBackground"
+        }
+        var layers: [String] = []
+        for sub in (background?.subviews ?? []).prefix(4) {
+            var piece = NSStringFromClass(type(of: sub))
+            piece += " a=" + String(format: "%.2f", Double(sub.alpha))
+            if sub.isHidden { piece += " hidden" }
+            if let colour = sub.backgroundColor { piece += " bg=" + barColourText(colour) }
+            if let imageView = sub as? UIImageView { piece += " image=" + (imageView.image == nil ? "none" : "set") }
+            layers.append(piece)
+        }
+        let barFrame = bar.convert(bar.bounds, to: window)
+        writeDebugLog(
+            "[EntityPageHeader] nav bar — " + NSStringFromClass(type(of: bar))
+                + " " + barFrameText(barFrame)
+                + ", background " + (background == nil ? "missing" : "present")
+                + ", layers: " + (layers.isEmpty ? "none" : layers.joined(separator: " | "))
+        )
+
+        // ③ 滚动边缘效果（那一层是"内容在顶栏下面渐隐"的来源）
+        var edges: [String] = []
+        var queue: [UIView] = [window]
+        var visited = 0
+        while !queue.isEmpty, visited < 2500, edges.count < 3 {
+            let view = queue.removeFirst()
+            visited += 1
+            if NSStringFromClass(type(of: view)).contains("ScrollEdgeEffect") {
+                var piece = NSStringFromClass(type(of: view))
+                piece += " " + barFrameText(view.convert(view.bounds, to: window))
+                piece += " a=" + String(format: "%.2f", Double(view.alpha))
+                if view.isHidden { piece += " hidden" }
+                edges.append(piece)
+            }
+            queue.append(contentsOf: view.subviews)
+        }
+        writeDebugLog(
+            "[EntityPageHeader] scroll edge effect — "
+                + (edges.isEmpty ? "none" : edges.joined(separator: " | "))
+        )
+    }
+
+    /// 窗口里那把导航栏（先认 `SPNavigationBar`，没有再退到"类名以 NavigationBar 结尾"）。
+    private static func navigationBarView(in root: UIView) -> UIView? {
+        var fallback: UIView?
+        var queue: [UIView] = [root]
+        var visited = 0
+        while !queue.isEmpty, visited < 2500 {
+            let view = queue.removeFirst()
+            visited += 1
+            let className = NSStringFromClass(type(of: view))
+            if className == "SPNavigationBar" { return view }
+            if fallback == nil, className.hasSuffix("NavigationBar") { fallback = view }
+            queue.append(contentsOf: view.subviews)
+        }
+        return fallback
+    }
+
+    /// `NSInteger` 返回值的选择器（`preferredNavigationBarState`）。
+    private static func integerAnswer(_ object: NSObject, _ name: String) -> Int? {
+        let selector = NSSelectorFromString(name)
+        guard object.responds(to: selector),
+              let method = class_getInstanceMethod(type(of: object), selector) else { return nil }
+        typealias Answer = @convention(c) (AnyObject, Selector) -> Int
+        let implementation = unsafeBitCast(method_getImplementation(method), to: Answer.self)
+        return implementation(object, selector)
+    }
+
+    /// `BOOL` 返回值的选择器（`prefersLiquidGlassNavigationBar` / `isTopEdgeEffectHidden`）。
+    private static func boolAnswer(_ object: NSObject, _ name: String) -> Bool? {
+        let selector = NSSelectorFromString(name)
+        guard object.responds(to: selector),
+              let method = class_getInstanceMethod(type(of: object), selector) else { return nil }
+        typealias Answer = @convention(c) (AnyObject, Selector) -> Bool
+        let implementation = unsafeBitCast(method_getImplementation(method), to: Answer.self)
+        return implementation(object, selector)
+    }
+
+    private static func barFrameText(_ rect: CGRect) -> String {
+        String(format: "%.0f,%.0f %.0fx%.0f", rect.minX, rect.minY, rect.width, rect.height)
+    }
+
+    private static func barColourText(_ colour: UIColor) -> String {
+        var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0, alpha: CGFloat = 0
+        guard colour.getRed(&red, green: &green, blue: &blue, alpha: &alpha) else { return "-" }
+        return String(format: "#%02X%02X%02X@%.2f", Int(red * 255), Int(green * 255), Int(blue * 255), alpha)
     }
 
     /// （播放按键和热门歌曲中间塞个方框……最新发布歌曲 / 艺人之选）：
