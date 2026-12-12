@@ -13,8 +13,8 @@ import Translation
 /// ## 门槛是 iOS 26
 ///
 /// `TranslationSession(installedSource:target:)` 这个**公开初始化器**从 26.0 才有
-/// （编译期就会报 `only available in iOS 26.0 or newer`）。iOS 18~25 上框架的会话只能由
-/// SwiftUI 的 `.translationTask` 给，那是另一套写法；在它做出来之前，这里就是"不可用"。
+/// （编译期就会报 `only available in iOS 26.0 or newer`）。iOS 26 之前（17.4 / 18）框架的
+/// 会话只能由 SwiftUI 的 `.translationTask` 给，那是另一套写法；在它做出来之前，这里就是"不可用"。
 ///
 /// ## 几条自我约束
 ///
