@@ -84,9 +84,8 @@ A derivative work based on [EeveeSpotifyReincarnated](https://github.com/Sideloa
 | --- | --- | --- |
 | Jailbroken | `.deb` (rootless and roothide variants) | [Releases](https://github.com/zbzxbg/EeveeSpotifyEvolved/releases) |
 | TrollStore (iOS 16.1 – 17.0) | `.ipa` (no patch) | [side-load source](https://zbzxbg.github.io/EeveeSpotifyEvolved-AltSource/) |
-| Paid developer certificate (1 year) | `-patched.ipa` | [side-load source](https://zbzxbg.github.io/EeveeSpotifyEvolved-AltSource/) |
-| SideStore / AltStore / Sideloadly / free or enterprise certificate | `.ipa` (no patch) | [side-load source](https://zbzxbg.github.io/EeveeSpotifyEvolved-AltSource/) |
 | LiveContainer | `.ipa` (no patch) | [side-load source](https://zbzxbg.github.io/EeveeSpotifyEvolved-AltSource/) |
+| Anything a certificate signs — paid, free or enterprise, including SideStore, AltStore and Sideloadly | `-patched.ipa` | [side-load source](https://zbzxbg.github.io/EeveeSpotifyEvolved-AltSource/) |
 
 Releases carries the `.deb` packages — the tweak itself, with no Spotify binary inside (see [Legal](#legal)). The two IPAs are built around your own copy of Spotify, so they are served by the side-load source rather than attached here. Building it yourself — from your own decrypted Spotify IPA (9.2.2 or 9.2.6; either decrypted IPA builds), with GitHub Actions or on a Mac — is covered in **[docs/BUILDING.md](docs/BUILDING.md)**.
 
@@ -98,10 +97,10 @@ Side-load source (AltStore, SideStore, Sideloadly): <https://zbzxbg.github.io/Ee
 <details>
 <summary>Why two IPAs? (pick one, not both)</summary>
 
-- **`.ipa` (no patch)** — the plain build. Right for free and enterprise certificates, SideStore, AltStore and Sideloadly.
-- **`-patched.ipa`** — the same build plus `zxPluginsInject.dylib`, a sideload shim that rebinds the keychain access group, neuters iCloud entitlements and stubs app groups. Pick it when a re-signed app misbehaves around login or the keychain.
+- **`.ipa` (no patch)** — the plain build. Right for TrollStore and LiveContainer.
+- **`-patched.ipa`** — the same build plus `zxPluginsInject.dylib`, a sideload shim that rebinds the keychain access group, neuters iCloud entitlements and stubs app groups. Install this one whenever a certificate re-signs the app: signing replaces the entitlements with the profile's, so the build can lose the keychain group Spotify hardcodes and then the login does not survive a relaunch (`errSecMissingEntitlement` / `-34018`).
+- **TrollStore** — it re-signs with its own fake certificate but keeps the app's entitlements, so the keychain group and the app group stay valid and the shim has nothing to fix. `-patched.ipa` installs there too and behaves the same.
 - **LiveContainer** — it virtualises keychain, app groups and preferences itself, so the shim would conflict; use the unpatched `.ipa`.
-- **TrollStore** — it re-signs with its own fake certificate but keeps the app's entitlements, so Spotify's keychain group and app group stay valid and the shim has nothing to fix. Use the plain build; `-patched.ipa` also installs there and is the fallback if a TrollStore install ever misbehaves around login. TrollStore tops out at iOS 17.0, which the 16.1 floor now covers.
 
 Free profiles usually have no wildcard, so both builds ship without the Watch app and the native appex. How each file is produced: [docs/BUILDING.md](docs/BUILDING.md).
 
