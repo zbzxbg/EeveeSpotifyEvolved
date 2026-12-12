@@ -25,7 +25,7 @@ struct LyricsLineDto {
     /// （`LyricInterludeTimeline`）因此不用再靠 `LyricVocalDurationEstimator` 猜尾点。
     /// 锁屏同样按它切行（`LockScreenLyricsFetcher` 取 `line.endOffsetMs`，缺了才退回下一行起点）。
     ///
-    /// 只有 TTML 源会给这个字段（AMLL / Apple 官方 TTML / BiniLyrics / Unison /
+    /// 只有 TTML 源会给这个字段（AMLL / Apple 官方 TTML / LRC.RED / Unison /
     /// 用户导入的 `.ttml` 都走同一个 `AmllTtmlParser` + `AmllLyricsMapper`）；别的源一律 nil。
     var endOffsetMs: Int? = nil
     var words: [LyricsWordDto]? = nil

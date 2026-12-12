@@ -492,7 +492,7 @@ extension LyricsSource {
         case .musixmatch, .petit, .netease, .spicy, .amllTtml, .appleMusicOfficialTtml,
              .bini, .unison, .kugou, .qqMusic, .imported:
             // MxM 的 richsync、Petit 的逐字档、网易云的 yrc、Spicy 的 syllable、
-            // AMLL / Apple Music / BiniLyrics / Unison 的 TTML syllable、酷狗的 KRC、
+            // AMLL / Apple Music / LRC.RED / Unison 的 TTML syllable、酷狗的 KRC、
             // QQ 的 QRC —— 都能给到词级。
             return true
         }

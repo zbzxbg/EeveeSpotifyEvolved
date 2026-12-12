@@ -28,7 +28,7 @@ enum LyricsSource: Int, CaseIterable, CustomStringConvertible {
     /// rawValue 也永远不会被写进 `lyricsSource` 这个 UserDefault。
     case appleMusicOfficialTtml
     // 补上 Taurus 有、我们缺的四个源。同样**追加在末尾**，不改既有 rawValue。
-    // BiniLyrics：社区收的 Apple Music 逐字 TTML，按名字搜。
+    // LRC.RED：社区 TTML 歌词库，按 ISRC 或名字检索。
     case bini
     /// Unison：人工打轴的 TTML，曲库小、质量高。
     case unison
@@ -76,7 +76,7 @@ enum LyricsSource: Int, CaseIterable, CustomStringConvertible {
     case .amllTtml:
         return "AMLL"
     case .bini:
-        return "BiniLyrics"
+        return "LRC.RED"
     case .unison:
         return "Unison"
     case .qqMusic:
@@ -116,6 +116,8 @@ enum LyricsSource: Int, CaseIterable, CustomStringConvertible {
         case .autoSelect: return "multiLevel"
         case .amllTtml: return "amll"
         case .appleMusicOfficialTtml: return "appleMusic"
+        // 存档键与枚举 case 仍叫 `bini`（改了等于丢用户已存的偏移与排序）；
+        // 对外的名字是 LRC.RED，见 `description`。
         case .bini: return "bini"
         case .unison: return "unison"
         case .qqMusic: return "qqmusic"
@@ -166,7 +168,7 @@ enum LyricsSource: Int, CaseIterable, CustomStringConvertible {
     /// 「不展示部分歌词源的翻译」开着时，**这一家**的译文要不要隐藏。
     ///
     /// 名单只收译文基本都是中文的那几家 —— 这个开关存在的理由就是"非中文用户看到中文译文只是噪声"。
-    /// MxM 的译文往往是用户自己的语言；Bini 不下发译文轨；Unison 视文件而定。
+    /// MxM 的译文往往是用户自己的语言；LRC.RED 不下发译文轨；Unison 视文件而定。
     /// 三家都不在名单里。
     var hidesTranslationWhenToggled: Bool {
         switch self {

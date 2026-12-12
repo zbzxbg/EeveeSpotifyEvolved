@@ -2,7 +2,7 @@ import Foundation
 
 /// 新加的几个歌词源共用的一层薄 HTTP。
 ///
-/// 为什么单独抽：BiniLyrics / Unison / QQ 音乐 / 酷狗 每个都要 2 个请求（搜索 + 取词），
+/// 为什么单独抽：LRC.RED / Unison / QQ 音乐 / 酷狗 每个都要 2 个请求（搜索 + 取词），
 /// 四个源各抄一份 URLSession + 信号量 + 状态码判断，出错时的日志格式也会各飘一套。
 ///
 /// ⚠️ 全部是**同步**的：调用方（`CustomLyrics.autoSelectLyrics`）本来就在后台队列上
@@ -11,7 +11,7 @@ import Foundation
 enum LyricsSourceHTTP {
 
     /// 中文曲库（QQ / 酷狗）要浏览器 UA，否则有些接口直接 403。
-    /// BiniLyrics / Unison 不挑 UA，一并用它 —— 四个都是网页接口，浏览器身份最不容易被拦。
+    /// LRC.RED / Unison 不挑 UA，一并用它 —— 四个都是网页接口，浏览器身份最不容易被拦。
     /// 版本号跟着当前 iOS 写就行，不必与任何上游保持一致。
     static let browserUserAgent =
         "Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15"
@@ -20,24 +20,24 @@ enum LyricsSourceHTTP {
     /// 我们自己身份的 UA：应用名 + 版本 + 仓库地址。
     ///
     /// 谁要求它：lrc.red 的条款明写「每次请求都带标识性 User-Agent（应用名、仓库链接）」，
-    /// 而它的正文由 BiniLyrics 的 `lyricsUrl` 转交给我们
-    /// （`https://lrc.red/s/<isrc>.ttml`）—— 那条请求必须用这一个，不能伪装成浏览器。
+    /// 而这个源的两个请求都落在它那边 —— 检索打 `/api/v1`，正文打 `/s/<isrc>.ttml`。
+    /// 两条都必须用这一个，不能伪装成浏览器。
     ///
     /// 地址取自构建期的 `repoSlug`（见 `EeveeSpotify.identifyingUserAgent`），
     /// 所以 fork 出去的人发出去的也是他们自己的仓库地址，不是本仓库的。
     static var identifyingUserAgent: String { EeveeSpotify.identifyingUserAgent }
 
-    /// 正文站点对应的 UA：`lrc.red` 用标识性的，其余仍用浏览器的。
+    /// 主机站点对应的 UA：`lrc.red` 用标识性的，其余仍用浏览器的。
     ///
-    /// 判据按**主机名后缀**而不是包含：`lrc.red` 与 `lyrics-api.binimum.org` 是两家，
-    /// 前者要标识、后者要浏览器身份（Bini 的搜索接口不挑，但它自己那条也走浏览器最稳）。
+    /// 判据按**主机名后缀**而不是包含：只有 lrc.red 要标识身份；QQ / 酷狗 / Unison
+    /// 这些网页接口用浏览器身份最不容易被拦。
     static func userAgent(for host: String?) -> String {
         isLrcRed(host: host) ? identifyingUserAgent : browserUserAgent
     }
 
     /// 这个主机是不是 lrc.red（含它的镜像子域）。
     ///
-    /// 两个地方要它：UA 的选择（上面）与署名（Bini 的 `lyricsUrl` 指向这里时要写它的名字）。
+    /// 两个地方要它：UA 的选择（上面）与署名（`lyricsUrl` 指向这里时要写它的名字）。
     /// 判据只有一份 —— 两处各写一套的话，改了域名就会只剩一半生效。
     static func isLrcRed(host: String?) -> Bool {
         guard let host = host?.lowercased() else { return false }

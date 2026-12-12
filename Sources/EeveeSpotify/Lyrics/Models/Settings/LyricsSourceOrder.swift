@@ -42,7 +42,7 @@ enum LyricsSourceOrder {
         .qqMusic,      // qq
         .unison,       // un
         .musixmatch,   // mxm
-        .bini,         // bini
+        .bini,         // LRC.RED
         .lrclib,       // （不在原始列表里，见上）
         .genius        // gen
     ]

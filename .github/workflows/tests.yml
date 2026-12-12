@@ -361,7 +361,7 @@ jobs:
                  -o lrclib-line-splitting-tests
           ./lrclib-line-splitting-tests
 
-      # 新接的四个源（BiniLyrics / Unison / QQ 音乐 / 酷狗）都是"按名字搜、
+      # 新接的四个源（LRC.RED / Unison / QQ 音乐 / 酷狗）都是"按名字搜、
       # 自己在结果里挑一条"。挑错的代价是把**别人的词**配到这首歌上（翻唱 / Live / 同曲异名），
       # 而且用户看不出来 —— 所以那四条判据（归一化 / 主艺人 / 歌手互相包含 / 时长容差）
       # 必须钉死。`LyricsMatch.swift` 只依赖 Foundation，所以能进这里。

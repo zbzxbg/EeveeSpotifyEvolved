@@ -43,7 +43,7 @@ struct LyricsSearchQuery: Hashable {
     /// 这条录音的 ISRC（`external_ids.isrc`，按曲目 id 问 Web API 拿的）。
     ///
     /// 为什么值得多带一个字段：ISRC 是**录音**的全球标识，曲目 id 只是 Spotify 的。
-    /// 按 ISRC 建索引的源（lrc.red / Bini / Unison）用它一次就能落到那份词上，
+    /// 按 ISRC 建索引的源（LRC.RED / Unison）用它一次就能落到那份词上，
     /// 而按名字搜要过"标题 + 歌手 + 时长"三道闸、还常常因为一个后缀落空。
     ///
     /// 拿不到时是 nil —— 所有源都必须能退回按名字搜，**不许**把它当必需项。

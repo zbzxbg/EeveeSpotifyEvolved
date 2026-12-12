@@ -1,8 +1,11 @@
 import Foundation
 
-/// BiniLyrics（`lyrics-api.binimum.org`）—— 按名字搜 Apple Music 逐字 TTML 的社区库。
+/// LRC.RED（`lrc.red/api/v1`）—— 社区 TTML 歌词库，按 ISRC 或名字检索。
 ///
-/// GET /?track=<曲名>&artist=<艺人>[&duration=<秒>][&album=<专辑>]
+/// ⚠️ 类型名 `BiniLyricsRepository` 与枚举 case `.bini` 保持不变：来源排序与歌词偏移
+/// 按 `bini` 这个键存档（见 `LyricsSource.offsetStorageKey`），改名等于清掉用户的设置。
+///
+/// GET /api/v1?track=<曲名>&artist=<艺人>[&duration=<秒>][&album=<专辑>]
 /// → {"results": [{"track_name", "artist_name", "duration"(秒), "isrc",
 ///   "lyricsUrl", "timing_type": "word" | "line" | "none"}], "total": N}
 /// → 再 GET `lyricsUrl` 拿 TTML 正文（实际就是 `https://lrc.red/s/<isrc>.ttml`）
@@ -32,16 +35,20 @@ final class BiniLyricsRepository: LyricsRepository {
     static let shared = BiniLyricsRepository()
     private init() {}
 
-    private static let endpoint = "https://lyrics-api.binimum.org/"
+    private static let endpoint = "https://lrc.red/api/v1"
 
     /// 秒。翻唱/伴奏与原版通常差得比这多；同曲异名的不同母带差得比这少。
     private static let lengthToleranceSeconds = 4
 
-    /// 正文站点。Bini 只是索引，TTML 正文由 lrc.red 按 ISRC 直接给
-    /// （`https://lrc.red/s/<isrc>.ttml`）。
+    /// 正文站点。lrc.red 既给索引也给正文：`/api/v1` 回候选，TTML 正文按 ISRC 在
+    /// `/s/<isrc>.ttml`。
     ///
     /// lrc.red 的条款要求「凡是展示其数据的地方都要有可见的、带链接的署名」，
-    /// 所以正文来自它时要把署名换成它，见 `creditedForLyricsBody`。
+    /// 所以正文来自它时要署名成它，见 `creditedForLyricsBody`。
+    ///
+    /// ⚠️ 用它的数据还要求每次请求带**标识性 User-Agent**（应用名 + 仓库链接），
+    /// 由 `LyricsSourceHTTP.userAgent(for:)` 按主机名决定；所以 `endpoint` 必须是
+    /// lrc.red 自己的域名，走别的域名中转会把浏览器 UA 带到它那边。
     static let lyricsBodySiteURL = URL(string: "https://lrc.red")
     static let lyricsBodyProviderName = "lrc.red"
 
@@ -51,7 +58,7 @@ final class BiniLyricsRepository: LyricsRepository {
         let title = query.title.trimmingCharacters(in: .whitespacesAndNewlines)
         let artist = query.primaryArtist.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !title.isEmpty, !artist.isEmpty else {
-            writeDebugLog("[Bini] search skipped — empty title or artist")
+            writeDebugLog("[LRC] search skipped — empty title or artist")
             throw LyricsError.noSuchSong
         }
 
@@ -65,9 +72,9 @@ final class BiniLyricsRepository: LyricsRepository {
             throw LyricsError.decodingError
         }
 
-        guard let payload = LyricsSourceHTTP.getJSON(searchURL, tag: "Bini"),
+        guard let payload = LyricsSourceHTTP.getJSON(searchURL, tag: "LRC"),
               let rows = LyricsSourceHTTP.dig(payload, ["results"]) as? [Any] else {
-            writeDebugLog("[Bini] search returned no results array")
+            writeDebugLog("[LRC] search returned no results array")
             throw LyricsError.noSuchSong
         }
 
@@ -75,42 +82,42 @@ final class BiniLyricsRepository: LyricsRepository {
         let fittingCandidates = Self.fitting(candidates, for: query)
         guard let pick = fittingCandidates.first else {
             writeDebugLog(
-                "[Bini] \"\(title)\" — \(artist): \(candidates.count) candidate(s),"
+                "[LRC] \"\(title)\" — \(artist): \(candidates.count) candidate(s),"
                     + " none passed title / artist / length"
             )
             throw LyricsError.noSuchSong
         }
 
         writeDebugLog(
-            "[Bini] \"\(title)\" — \(artist): \(fittingCandidates.count)/\(candidates.count) passed,"
+            "[LRC] \"\(title)\" — \(artist): \(fittingCandidates.count)/\(candidates.count) passed,"
                 + " picking \(pick.label)"
         )
 
-        guard let ttml = LyricsSourceHTTP.getText(pick.url, tag: "Bini"), !ttml.isEmpty else {
-            writeDebugLog("[Bini] \(pick.label): TTML came back empty")
+        guard let ttml = LyricsSourceHTTP.getText(pick.url, tag: "LRC"), !ttml.isEmpty else {
+            writeDebugLog("[LRC] \(pick.label): TTML came back empty")
             throw LyricsError.noSuchSong
         }
 
         guard let dto = Self.makeDto(fromTTML: ttml) else {
-            writeDebugLog("[Bini] \(pick.label): TTML parsed to no lines")
+            writeDebugLog("[LRC] \(pick.label): TTML parsed to no lines")
             throw LyricsError.noSuchSong
         }
 
         let credited = Self.creditedForLyricsBody(dto, source: pick.url)
 
-        writeDebugLog("[Bini] \(pick.label): \(credited.lines.count) line(s)")
+        writeDebugLog("[LRC] \(pick.label): \(credited.lines.count) line(s)")
         return credited
     }
 
     /// 按**正文来自哪一家**写署名。
     ///
-    /// Bini 是索引服务：搜索结果里的 `lyricsUrl` 实际指向 lrc.red（`/s/<isrc>.ttml`）。
+    /// 搜索结果里的 `lyricsUrl` 指向 lrc.red 的 `/s/<isrc>.ttml` —— 索引与正文是同一家。
     /// lrc.red 的条款要求「凡是展示其数据的地方都要有可见的、带链接的署名」，
     /// 而署名位置只有两处（听歌页歌手行 / 注入 payload 的 `providedBy`），都读
     /// `providerName` 与 `providerURL` ⇒ 正文来自它时这两项必须写它，否则屏幕上
     /// 一个 lrc.red 的字都没有。
     ///
-    /// `lyricsUrl` 指向别处（Bini 自己或别的镜像）时保持原样：那种情况没有这条义务，
+    /// `lyricsUrl` 指向别的主机时保持原样：那种情况没有这条义务，
     /// 而把署名改写成 lrc.red 等于给一家没提供数据的站点署名。
     private static func creditedForLyricsBody(_ dto: LyricsDto, source: URL) -> LyricsDto {
         guard LyricsSourceHTTP.isLrcRed(host: source.host) else { return dto }
@@ -145,32 +152,32 @@ final class BiniLyricsRepository: LyricsRepository {
 
         guard let url = components.url else { throw LyricsError.decodingError }
 
-        guard let payload = LyricsSourceHTTP.getJSON(url, tag: "Bini"),
+        guard let payload = LyricsSourceHTTP.getJSON(url, tag: "LRC"),
               let rows = LyricsSourceHTTP.dig(payload, ["results"]) as? [Any] else {
-            writeDebugLog("[Bini] isrc \(isrc): search returned no results array")
+            writeDebugLog("[LRC] isrc \(isrc): search returned no results array")
             throw LyricsError.noSuchSong
         }
 
         let candidates = rows.compactMap { candidate(from: $0) }
         // 逐字优先，其次保持接口给的顺序 —— 同一份录音可能同时有逐字与逐行两条记录。
         guard let pick = candidates.first(where: { $0.wordTimed }) ?? candidates.first else {
-            writeDebugLog("[Bini] isrc \(isrc): no candidate")
+            writeDebugLog("[LRC] isrc \(isrc): no candidate")
             throw LyricsError.noSuchSong
         }
 
-        writeDebugLog("[Bini] isrc \(isrc): picking \(pick.label)")
+        writeDebugLog("[LRC] isrc \(isrc): picking \(pick.label)")
 
-        guard let ttml = LyricsSourceHTTP.getText(pick.url, tag: "Bini"), !ttml.isEmpty else {
-            writeDebugLog("[Bini] isrc \(isrc) \(pick.label): TTML came back empty")
+        guard let ttml = LyricsSourceHTTP.getText(pick.url, tag: "LRC"), !ttml.isEmpty else {
+            writeDebugLog("[LRC] isrc \(isrc) \(pick.label): TTML came back empty")
             throw LyricsError.noSuchSong
         }
 
         guard let dto = makeDto(fromTTML: ttml) else {
-            writeDebugLog("[Bini] isrc \(isrc) \(pick.label): TTML parsed to no lines")
+            writeDebugLog("[LRC] isrc \(isrc) \(pick.label): TTML parsed to no lines")
             throw LyricsError.noSuchSong
         }
 
-        writeDebugLog("[Bini] isrc \(isrc) \(pick.label): \(dto.lines.count) line(s)")
+        writeDebugLog("[LRC] isrc \(isrc) \(pick.label): \(dto.lines.count) line(s)")
         return creditedForLyricsBody(dto, source: pick.url)
     }
 
@@ -293,7 +300,7 @@ final class BiniLyricsRepository: LyricsRepository {
     // TTML → dto。解析与映射与 AMLL / Apple Music 官方那两条线**共用同一套**代码。
     private static func makeDto(fromTTML ttml: String) -> LyricsDto? {
         guard let parsed = try? AmllTtmlParser.parse(ttml) else { return nil }
-        let dto = AmllLyricsMapper.makeDto(parsed, logTag: "Bini")
+        let dto = AmllLyricsMapper.makeDto(parsed, logTag: "LRC")
         return dto.lines.isEmpty ? nil : dto
     }
 }

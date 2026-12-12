@@ -2,7 +2,7 @@ import Foundation
 
 /// `LyricsMatch` 的断言程序（纯逻辑，CI 跑；见 `.github/workflows/tests.yml`）。
 ///
-/// 为什么要钉这一份：QQ 音乐 / 酷狗 / BiniLyrics / Unison 四个源都是"按名字搜、自己在结果里挑"，
+/// 为什么要钉这一份：QQ 音乐 / 酷狗 / LRC.RED / Unison 四个源都是"按名字搜、自己在结果里挑"，
 /// 挑错的代价是把**别人的词**配到这首歌上（翻唱、Live 版、同曲异名），用户很难察觉。
 /// 这里把四条判据的实际行为固定下来，以后改判据时至少知道自己改了什么。
 
