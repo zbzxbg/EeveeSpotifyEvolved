@@ -204,9 +204,6 @@ struct SynchronizedLyricText: View {
             isFocused: false,
             focusStrength: focusStrength,
             translation: backgroundVocal.translation,
-            // 副唱**自己的**译文与主歌译文同进退：不传这一位，嵌套实例会吃默认值 true，
-            // 于是「隐藏翻译」开着时主歌译文没了、副唱译文还在。
-            showsTranslation: showsTranslation,
             constrainedWidth: constrainedWidth,
             alignment: alignment,
             typography: typography.scaled(
@@ -215,7 +212,10 @@ struct SynchronizedLyricText: View {
             ),
             fontWeight: fontWeight,
             primaryColor: primaryColor,
-            appliesTimingEffects: appliesTimingEffects
+            appliesTimingEffects: appliesTimingEffects,
+            // 副唱**自己的**译文与主歌译文同进退：不传这一位，嵌套实例会吃默认值 true，
+            // 于是「隐藏翻译」开着时主歌译文没了、副唱译文还在。
+            showsTranslation: showsTranslation
         )
         .scaleEffect(scale, anchor: alignment == .trailing ? .trailing : .leading)
         .padding(
