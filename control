@@ -6,4 +6,4 @@ Description: Spotify arranged like Apple Music — Apple Music–style pages, 12
 Maintainer: zbzxbg
 Author: Eevee
 Section: Tweaks
-Depends: ${ORION}, firmware (>= 17.4)
+Depends: ${ORION}, firmware (>= 16.1)

@@ -1,5 +1,5 @@
 # 最低部署版本跟随主工程（根目录 Makefile 的 `TARGET`），理由见那里顶上那段。
-TARGET := iphone:clang:latest:17.4
+TARGET := iphone:clang:latest:16.1
 ARCHS := arm64
 
 include $(THEOS)/makefiles/common.mk

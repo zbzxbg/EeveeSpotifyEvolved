@@ -1,21 +1,20 @@
-# ── 最低部署版本：17.4 ──────────────────────────────────────────────────────
-# README 的「System Requirements」写的是 **Minimum: iOS 17.4 / Recommended: iOS 26**。
+# ── 最低部署版本：16.1 ──────────────────────────────────────────────────────
+# README 的「System Requirements」写的是 **Minimum: iOS 16.1 / Recommended: iOS 26**。
 #
-# 为什么提到 17.4：
-#   · **歌词系统翻译**用的是 Apple 的 `Translation.framework`，它**从 17.4 才有**。
-#     最低版本低于它时，`import Translation` 的自动链接会让 iOS 16 / 17.0–17.3 的机器
-#     **一启动就崩**（dyld: Library not loaded），只能靠 `-weak_framework` + 关掉自动链接
-#     硬撑 —— 那套参数本身又是构建期的风险。把门槛提到 17.4，框架一定在，
-#     强链接就是安全的，构建参数也回到最朴素的样子。
-#   · 17.4 之前的系统占比已经很低，而本仓库的外观特性大量依赖 iOS 26 的新材质。
+# 16.1 不是随手挑的：它是 **Spotify 9.2.2 自己的 `MinimumOSVersion`**。宿主装得上哪一档
+# 系统，tweak 就不该比它高 —— 高出来的部分只会挡住本来能装的人，换不到任何安全。
+#
+# 唯一的硬约束是 `Translation.framework`（iOS 17.4 才有）：16 上框架根本不存在，所以
+# 它是**弱链接**，见下面「系统翻译」那一段。弱链接只保证启动不崩，不保证 API 能用。
 #
 # 连带后果，心里有数即可：
-#   · iOS 14 / 15 / 16 / 17.0–17.3 的机器装不了（`control` 的 `firmware` 会挡住）；
-#   · `EeveeSpotify.hookTarget` 里 `.lastAvailableiOS14`（Spotify 8.9.8）那一档事实上成了死路，
-#     留着无害，将来清理时一起删；
-#   · `#available(iOS 18.0, *)` / `#available(iOS 26.0, *)` 那些门禁**仍然必须留**
-#     （18 > 17.4，26 > 17.4）—— 尤其是 `TranslationSession` 的初始化器是 iOS 18 的。
-TARGET := iphone:clang:latest:17.4
+#   · `#available(iOS 18.0, *)` / `#available(iOS 26.0, *)` 那些门禁**仍然必须留**：
+#     弱链接解决的是 dyld，运行时调用还得自己挡；系统翻译的公开初始化器是 iOS 26 的。
+#   · iOS 26 以下的机器拿到的是核心功能（广告拦截、歌词、音频链）；依赖 26 新材质的
+#     界面部件（页内歌词宿主、锁屏歌词等）会自己关掉，界面退回更朴素的样子。
+#   · `EeveeSpotify.hookTarget` 里 `.lastAvailableiOS14`（Spotify 8.9.8）那一档仍然用不上，
+#     留着无害，将来清理时一起删。
+TARGET := iphone:clang:latest:16.1
 INSTALL_TARGET_PROCESSES = Spotify
 ARCHS = arm64
 
@@ -62,15 +61,15 @@ EeveeSpotify_EXTRA_FRAMEWORKS = EeveeSwiftProtobuf
 # 的符号指针（inline hook 这两个系统 framework 函数会被内核按 CODESIGNING 杀掉）。
 EeveeSpotify_CFLAGS = -fobjc-arc -ISources/EeveeSpotifyC/include -ISources/EeveeSpotifyC/MediaDecrypt -ISources/EeveeSpotifyC/Generated -Imodules/fishhook -Os
 
-# ── 系统翻译：Translation.framework 现在是**强链接**（最低版本 17.4 起它一定在）──
+# ── 系统翻译：Translation.framework 是**弱链接**（16.1 上框架不存在）──
 # `Sources/EeveeSpotify/Lyrics/OnDeviceLyricsTranslation.swift` 里有 `import Translation`。
-# 最低部署版本低于 17.4 时，这里曾经要 `-weak_framework Translation` +
-# `-Xfrontend -disable-autolink-framework`：否则 iOS 16 / 17.0–17.3 上 dyld 找不到
-# 这个框架，**App 一启动就崩**。门槛提上去之后那两行**故意删掉了** ——
-# 留着反而多一层构建期风险，而且弱链接会把"框架真的缺了"这件事藏起来。
-# ⚠️ 如果将来把 `TARGET` 调回 17.4 以下，这两行必须一起加回来：
-#     EeveeSpotify_SWIFTFLAGS += -Xfrontend -disable-autolink-framework -Xfrontend Translation
-#     EeveeSpotify_LDFLAGS += -weak_framework Translation
+# 自动链接会把它写成一条 LC_LOAD_DYLIB，于是 iOS 16 的机器在启动时由 dyld 去找这个框架，
+# 找不到就整个 App 起不来（`Library not loaded`）。所以关掉自动链接、改成弱链接：
+# 框架不在只等于"没有这个功能"，启动照常。
+# ⚠️ 弱链接不负责 API：所有调用点仍由 Swift 的 `#available(iOS 26.0, *)` 挡住
+#    （公开的 `TranslationSession(installedSource:target:)` 从 26 才有）。
+EeveeSpotify_SWIFTFLAGS += -Xfrontend -disable-autolink-framework -Xfrontend Translation
+EeveeSpotify_LDFLAGS += -weak_framework Translation
 
 # ── 越狱路径支持（libroot / roothide）───────────────────────────────────────
 # RootHide's compatibility implementation of libroot resolves jailbreak paths
@@ -109,7 +108,7 @@ endif
 # in build-ipa-local.sh and the GitHub workflow. No flags needed here.
 
 # ── 打包依赖：`control` 里的 ${ORION} 是 **theos 的占位符**，不是本仓库的变量 ──
-# `control` 结尾写的是 `Depends: ${ORION}, firmware (>= 17.4)`。这里的 ${ORION}
+# `control` 结尾写的是 `Depends: ${ORION}, firmware (>= 16.1)`。这里的 ${ORION}
 # **不由本 Makefile 定义**（全仓库 grep `ORION =` 会是零命中，那是正常的），
 # 它在 `make package` 时由 theos 自己替换：
 #
@@ -117,7 +116,7 @@ endif
 #     _THEOS_DEB_ORION_DEPENDS := dev.theos.orion (>= 1.0.0)
 #     sed -e 's/\${ORION}/$(_THEOS_DEB_ORION_DEPENDS)/g; …'
 #
-# ⇒ 最终 deb 的 Depends 是 `dev.theos.orion (>= 1.0.0), firmware (>= 17.4)`。
+# ⇒ 最终 deb 的 Depends 是 `dev.theos.orion (>= 1.0.0), firmware (>= 16.1)`。
 # 同一机制还有 ${LIBSWIFT} / ${LIBSWIFT_VERSION}。**不要**把 ORION 定义成本地
 # 变量 —— 那会变成普通 make 变量替换，反而绕过 theos 的版本约束。
 #

@@ -391,7 +391,7 @@ jobs:
           # -m 与工程的 iOS 底线保持一致（根目录 Makefile 的 `TARGET`），理由同未打补丁的那个工作流：
           # dylib 按 `TARGET` 编译，这里写低了就会出现"装得上、加载不了"的静默失效。
           cyan -i "${SPOTIFY_IPA:-${{ github.workspace }}/spotify.ipa}" -o "$OUT" \
-               -f "${INJECT[@]}" -c 9 -m 17.4 -du
+               -f "${INJECT[@]}" -c 9 -m 16.1 -du
           echo "OUT_IPA=$OUT" >> $GITHUB_ENV
 
       # ── 4. 断言：把静默失败变成显式失败 ──────────────────────────────────

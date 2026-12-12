@@ -4,7 +4,7 @@
 
 Spotify, arranged like Apple Music.
 
-[![iOS](https://img.shields.io/badge/iOS-17.4%2B-000000?style=for-the-badge&logo=ios&logoColor=white)](#requirements)
+[![iOS](https://img.shields.io/badge/iOS-16.1%2B-000000?style=for-the-badge&logo=ios&logoColor=white)](#requirements)
 [![Spotify](https://img.shields.io/badge/Spotify-9.2.2%20%7C%209.2.6-1ED760?style=for-the-badge&logo=spotify&logoColor=white)](#requirements)
 [![License](https://img.shields.io/badge/License-GPL--3.0-2C6EDB?style=for-the-badge)](LICENSE)
 
@@ -111,7 +111,12 @@ Common issues, a longer FAQ, and why some Premium features stay locked: **[commo
 
 ## Requirements
 
-- iOS 17.4 or later (iOS 26+ recommended for the liquid-glass look)
+- iOS **16.1** or later — the floor is Spotify 9.2.2's own `MinimumOSVersion`, so anything
+  the app installs on, the tweak installs on. iOS 26 is recommended: the liquid-glass look,
+  in-page lyrics and lock-screen lyrics are built on iOS 26 parts and simply do not appear
+  below it.
+- Karaoke vocal separation needs iOS 18 and a recent iPhone (the model only keeps up on
+  newer chips); everything else runs on the 16.1 floor.
 - Spotify **9.2.2** or **9.2.6** — releases are built from either decrypted IPA, and every
   layer that hooks Spotify resolves its class names at runtime, falling back to the other
   build's name when a class moved. Earlier 9.x builds still install, but they are not
