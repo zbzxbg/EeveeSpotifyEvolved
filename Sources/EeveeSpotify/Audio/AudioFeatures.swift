@@ -5,7 +5,7 @@ import os
 
 /// 只读音频特征层：在 RemoteIO 的 PostRender 回调里量包络，并给出 **onset 事件**。
 ///
-/// 这一层跑在 render 线程上，纪律与 `AudioTapProbe` 相同，且更严：
+/// 这一层跑在 render 线程上，纪律与 `AudioTapBridge` 相同，且更严：
 /// · 不分配、不建 Swift 集合、不拼字符串、不写日志、不取时间 —— 只做浮点运算；
 /// · 锁只 `trylock`，拿不到就丢掉这一拍（宁可少一拍，不能卡音频线程）；
 /// · 事件只写进一块**固定大小**的元组，不扩容。
@@ -248,7 +248,7 @@ enum AudioFeatures {
 
         os_unfair_lock_lock(lock)
         // 同一个 unit 上可能先来 Spotify 内部的中间格式、后来硬件格式：float32 的那份优先，
-        // 与 `AudioTapProbe` 收格式的判据一致。
+        // 与 `AudioTapBridge` 收格式的判据一致。
         if supported || !isSupported {
             sampleRate = rate
             isInterleaved = format.mFormatFlags & kAudioFormatFlagIsNonInterleaved == 0

@@ -9,8 +9,7 @@ import Combine
 /// 和用户真正的偏好（罗马字、逐词歌词、NetEase 显示方式…）混在一起，后果是：用户面对一堆
 /// "不该动"的东西，而"哪些是待清理的临时件"完全不可见。
 ///
-/// 现在只有两颗：一颗「更详细的日志记录」（视图树 + customize 响应体合并）与一颗
-/// 「音频输出探针」（只读诊断：RemoteIO 的格式与 RMS，见 `AudioTapProbe`）。
+/// 现在只有一颗「更详细的日志记录」（视图树 + customize 响应体合并）。
 ///
 /// ── 纪律
 ///
@@ -34,18 +33,11 @@ class EeveeDebugSettingsViewModel: ObservableObject {
         }
     }
 
-    /// 「音频输出探针」：只读诊断，确认能不能从 RemoteIO 的 PostRender 拿到 PCM。
-    /// 默认关；打开即装 hook（装的动作在 `AudioTapService` 的安装队列上跑，不会卡界面）。
-    @Published var audioTapProbe = AudioTapProbe.isEnabled {
-        didSet { AudioTapProbe.setEnabled(audioTapProbe) }
-    }
-
     /// 见 `EeveeLyricsSettingsViewModel.animationValues` 的用法：把开关本身列进去，
     /// 值一变页面就会重绘（少了它会出现"改了开关但界面不刷新"）。
     var animationValues: [AnyHashable] {
         [
             detailedLogging,
-            audioTapProbe,
         ]
     }
 
@@ -55,11 +47,9 @@ class EeveeDebugSettingsViewModel: ObservableObject {
         setupBindings()
     }
 
-    /// 见 `logBooleanSetting` 的说明。两颗开关单独铺开写（而不是泛型循环），
-    /// 让"到底记了哪些"在代码里一眼可数。
+    /// 见 `logBooleanSetting` 的说明。
     private func setupBindings() {
         logBooleanSetting($detailedLogging, "detailed logging")
-        logBooleanSetting($audioTapProbe, "audio output probe")
     }
 
     /// 照抄 `EeveeLyricsSettingsViewModel+setupBindings` 的实现与理由：

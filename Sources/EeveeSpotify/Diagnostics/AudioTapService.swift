@@ -7,16 +7,17 @@ import os
 ///
 /// 为什么要有这一层：fishhook 的 `rebind_symbols` 只改 `__la_symbol_ptr`（数据段）里的指针值，
 /// **一个进程只能装一次** —— 它把这一组 rebindings 记着给后加载的 image 复用，再装一次属于
-/// 未定义行为。而"谁要这份 PCM"现在有两个消费方，各有各的开关：
-/// · 只读诊断探针（`AudioTapProbe`，设置 → 调试）；
-/// · 音频驱动功能（`AudioFeatures`，封面律动 / 音乐触感）。
+/// 未定义行为。而"谁要这份 PCM"有几个消费方，各有各的开关：
+/// · 律动 / 触感（`AudioFeatures`，封面律动、音乐触感）；
+/// · 音频处理链（`AudioDSP`，人声消除等效果单元）；
+/// · 卡拉OK（`KaraokeEngine`，从 `AudioDSP.process` 拿 PCM）。
 ///
-/// ⇒ 安装从这里统一发起（谁先需要就装），渲染回调也从这里分发；两边的状态完全独立，
+/// ⇒ 安装从这里统一发起（谁先需要就装），渲染回调也从这里分发；各消费方的状态完全独立，
 /// 一个关掉不影响另一个。
 enum AudioTapService {
 
-    /// 日志 tag 沿用 `[AudioTap]`：这一族日志在排查时是同一件事的两个阶段。
-    static let logTag = AudioTapProbe.logTag
+    /// 日志 tag 沿用 `[AudioTap]`。
+    static let logTag = AudioTapBridge.logTag
 
     /// 装 hook 的串行队列。
     ///
@@ -50,8 +51,7 @@ enum AudioTapService {
     /// 卡拉OK也在其中：它不自己装音频钩子，而是从 `AudioDSP.process` 里拿 PCM ——
     /// 少列这一项，开人声消除时回调根本不会来，表现为「开了但一个窗都没算过」。
     static var isWanted: Bool {
-        AudioTapProbe.isEnabled || AudioReactiveEngine.isWanted || AudioDSP.isEnabled
-            || KaraokeEngine.isEnabled
+        AudioReactiveEngine.isWanted || AudioDSP.isEnabled || KaraokeEngine.isEnabled
     }
 
     /// 钩子装好了没有（调试页用来分开「没开」与「开了但没装钩子」）。
@@ -83,11 +83,9 @@ enum AudioTapService {
                 // 至少一个函数没重绑上：拿不到完整数据。**不能重试** —— 理由见类型说明。
                 // 三个开关一起关掉：留着"看起来开着"的开关只是个空转的 30Hz ticker。
                 disarmCrashGuard()
-                UserDefaults.container.set(false, forKey: AudioTapProbe.defaultsKey)
                 UserDefaults.coverPulseEnabled = false
                 UserDefaults.musicHapticsEnabled = false
                 UserDefaults.dspEnabled = false
-                AudioTapProbe.syncActiveWithSetting()
                 AudioFeatures.setActive(false)
                 AudioDSP.syncWithSettings()
                 AudioReactiveEngine.shared.refresh()
@@ -102,14 +100,11 @@ enum AudioTapService {
             hooksReady = true
             os_unfair_lock_unlock(lock)
             // 装 hook 这段里开关可能已经被关掉，所以让每个消费方自己去读它自己的状态。
-            AudioTapProbe.syncActiveWithSetting()
-            AudioTapProbe.startTimerIfNeeded()
             disarmCrashGuardAfterSurvival()
             let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
-            // **说清是谁要的**：这一层是三个消费方共用的（探针 / 律动 / 均衡器），只写 "armed"
-            // 会被读成"音频探针被打开了"—— 而最常见的现场恰恰相反（探针关着，均衡器在要数据）。
+            // **说清是谁要的**：这一层是三个消费方共用的（律动 / 均衡器 / 卡拉OK），只写
+            // "armed" 会被读成"某个开关被打开了"。
             var consumers: [String] = []
-            if AudioTapProbe.isEnabled { consumers.append("audio tap probe") }
             if AudioReactiveEngine.isWanted { consumers.append("audio reactive engine") }
             if AudioDSP.isEnabled { consumers.append("AudioDSP") }
             if KaraokeEngine.isEnabled { consumers.append("karaoke") }
@@ -121,7 +116,7 @@ enum AudioTapService {
         }
     }
 
-    /// `AudioOutputUnitStart` 之后（由 `AudioTapProbe.noteStarted` 转发）给这个 unit 挂一次渲染通知。
+    /// `AudioOutputUnitStart` 之后（由 `AudioTapBridge.noteStarted` 转发）给这个 unit 挂一次渲染通知。
     ///
     /// 一个 unit 只挂一次：`AudioUnitAddRenderNotify` 没有"去重"语义，挂两次同一个回调意味着
     /// 每块 PCM 会被算两遍。**挂成功之后**才记进 `renderUnits` —— 挂失败还记着的话，这个 unit
@@ -215,7 +210,6 @@ enum AudioTapService {
         UserDefaults.container.set(false, forKey: legacyLaunchMarkerKey)
         guard dirty else { return false }
 
-        UserDefaults.container.set(false, forKey: AudioTapProbe.defaultsKey)
         UserDefaults.coverPulseEnabled = false
         UserDefaults.musicHapticsEnabled = false
         UserDefaults.dspEnabled = false
@@ -234,9 +228,7 @@ private let audioServiceRefCon: UnsafeMutableRawPointer = {
     return pointer
 }()
 
-/// render notify 的 C 回调：先给探针、再给特征层，两者各自判自己的开关（关着就立刻返回）。
-///
-/// 顺序无所谓，也不共享任何状态；两次调用加起来是两次 `trylock` + 一次分支，可以忽略。
+/// render notify 的 C 回调：只喂特征层，它自己判自己的开关（关着就立刻返回）。
 private func audioServiceRenderCallback(
     _ refCon: UnsafeMutableRawPointer,
     _ actionFlags: UnsafeMutablePointer<AudioUnitRenderActionFlags>,
@@ -245,12 +237,6 @@ private func audioServiceRenderCallback(
     _ numberFrames: UInt32,
     _ ioData: UnsafeMutablePointer<AudioBufferList>?
 ) -> OSStatus {
-    _ = AudioTapProbe.handleRender(
-        actionFlags: actionFlags,
-        busNumber: busNumber,
-        numberFrames: numberFrames,
-        ioData: ioData
-    )
     _ = AudioFeatures.handleRender(
         actionFlags: actionFlags,
         busNumber: busNumber,

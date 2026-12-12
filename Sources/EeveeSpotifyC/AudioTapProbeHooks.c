@@ -14,10 +14,10 @@
 // `VM_PROT_COPY` 私有化），代码页一个字节都不动。
 //
 // 代价：只能拦到**走符号指针**的调用。Spotify 自己对这些函数的调用是这种，所以够用；
-// 系统 framework 内部的直接调用拦不到，那部分本来也不是探针要看的。
+// 系统 framework 内部的直接调用拦不到，那部分本来也不在观察范围内。
 
-// 记录点由 Swift 侧实现（`AudioTapProbeHooks.swift` 里的 `@_cdecl` 函数）：去重、格式解析、
-// 日志都在那一侧，这里只负责转发并调原实现。
+// 记录点由 Swift 侧实现（`AudioTapProbeHooks.swift` 里的 `@_cdecl` 函数）：格式解析与分发
+// 都在那一侧（见 `AudioTapBridge`），这里只负责转发并调原实现。
 void EeveeAudioTapNoteSetProperty(
     void *unit,
     UInt32 propertyID,
@@ -39,19 +39,6 @@ static OSStatus (*EeveeOrigAudioUnitSetProperty)(
     UInt32
 ) = NULL;
 static OSStatus (*EeveeOrigAudioOutputUnitStart)(AudioUnit) = NULL;
-
-// 调用计数：只做诊断用，给 Swift 侧定时器读，判断这两个 API 到底有多热。
-static uint64_t EeveeAudioTapSetPropertyCalls = 0;
-static uint64_t EeveeAudioTapStartCalls = 0;
-
-void EeveeAudioTapReadCounters(uint64_t *setPropertyCalls, uint64_t *startCalls) {
-    if (setPropertyCalls != NULL) {
-        *setPropertyCalls = EeveeAudioTapSetPropertyCalls;
-    }
-    if (startCalls != NULL) {
-        *startCalls = EeveeAudioTapStartCalls;
-    }
-}
 
 // ── DSP：包住源单元的 render callback ────────────────────────────────────────
 //
@@ -151,9 +138,7 @@ static OSStatus EeveeAudioUnitSetPropertyReplacement(
     const void *data,
     UInt32 size
 ) {
-    EeveeAudioTapSetPropertyCalls++;
-
-    // 这个替换函数挂在音频控制线程上，每次跨到 Swift 都有成本，而探针只关心三种属性 ——
+    // 这个替换函数挂在音频控制线程上，每次跨到 Swift 都有成本，而我们只关心三种属性 ——
     // 其余的直接放行，不白跨。
     //
     // `SetRenderCallback` 是给 DSP 那条线留的判据：它出现（且 `inputProc` 非空）说明
@@ -182,7 +167,6 @@ static OSStatus EeveeAudioUnitSetPropertyReplacement(
 }
 
 static OSStatus EeveeAudioOutputUnitStartReplacement(AudioUnit unit) {
-    EeveeAudioTapStartCalls++;
     if (EeveeOrigAudioOutputUnitStart == NULL) {
         return -50; // paramErr
     }

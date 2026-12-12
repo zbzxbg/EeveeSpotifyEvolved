@@ -2,7 +2,7 @@ import AudioToolbox
 import EeveeSpotifyC
 import Foundation
 
-/// 音频输出域探针的 hook（见 `AudioTapProbe`）。
+/// 音频输出域 hook 的 Swift 侧接线（转发目标见 `AudioTapBridge`）。
 ///
 /// 装法用 fishhook **重绑符号指针**，不是 inline hook：
 /// · `AudioUnitSetProperty` / `AudioOutputUnitStart` 在系统 framework `AudioToolboxCore` 里，
@@ -15,7 +15,7 @@ import Foundation
 /// C 侧（重绑 + 两个替换函数）见 `Sources/EeveeSpotifyC/AudioTapProbeHooks.c`。
 enum AudioTapProbeHooks {
 
-    /// 一个进程只能调一次（由 `AudioTapProbe` 的 `installed` 保证）：fishhook 把这一组
+    /// 一个进程只能调一次（由 `AudioTapService` 的 `installed` 保证）：fishhook 把这一组
     /// rebindings 记着给后加载的 image 复用，重复安装属于未定义行为。
     ///
     /// - Returns: 两个函数各自有没有被重绑上。
@@ -45,7 +45,7 @@ public func eeveeAudioTapNoteSetProperty(
     guard let unit else { return }
     // `AudioUnit` 是 C 的 `ComponentInstanceRecord *`，和 `void *` 同宽；用 `unsafeBitCast`
     // 直接取回，不走 `bitPattern:` 那组初始化器（它们在这条 SDK 上解析成可空类型）。
-    AudioTapProbe.noteSetProperty(
+    AudioTapBridge.noteSetProperty(
         unit: unsafeBitCast(unit, to: AudioUnit.self),
         id: propertyID,
         scope: scope,
@@ -58,7 +58,7 @@ public func eeveeAudioTapNoteSetProperty(
 @_cdecl("EeveeAudioTapNoteStarted")
 public func eeveeAudioTapNoteStarted(_ unit: UnsafeMutableRawPointer?, _ status: Int32) {
     guard let unit else { return }
-    AudioTapProbe.noteStarted(
+    AudioTapBridge.noteStarted(
         unit: unsafeBitCast(unit, to: AudioUnit.self),
         status: status
     )

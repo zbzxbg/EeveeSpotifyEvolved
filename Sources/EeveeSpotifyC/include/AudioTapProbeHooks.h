@@ -1,6 +1,6 @@
 #import <stdint.h>
 
-// 音频输出探针的 hook 安装（实现见 `AudioTapProbeHooks.c`）。
+// 音频输出域 hook 的安装（实现见 `AudioTapProbeHooks.c`）。
 //
 // 用 fishhook 重绑 `AudioUnitSetProperty` / `AudioOutputUnitStart` 的符号指针 —— 只改数据段，
 // **不碰代码页**。inline hook 这两个系统 framework 函数会让代码页变成 invalid page，进程
@@ -11,6 +11,3 @@
 //
 // 一个进程只能调一次：fishhook 记着这一组 rebindings 给后加载的 image 复用，重复安装属于未定义。
 int EeveeAudioTapInstallHooks(void);
-
-// 两个被替换函数的累计调用次数（诊断用：判断它们有多热）。
-void EeveeAudioTapReadCounters(uint64_t *setPropertyCalls, uint64_t *startCalls);

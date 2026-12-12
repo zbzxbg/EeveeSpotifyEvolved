@@ -43,9 +43,6 @@ struct EeveeDebugSettingsView: View {
             // 「更详细的日志记录」：视图树 + customize 响应体两条转储合并成一颗。
             detailedLoggingSection()
 
-            // 「音频输出探针」：只读诊断，确认 9.2.0 的 RemoteIO 能不能拿到 PCM。
-            audioTapProbeSection()
-
             // 「测试 Apple Music 令牌」：把令牌 / storefront / 搜索 / 取词四步各跑一遍。
             appleMusicSelfTestSection()
 
@@ -112,22 +109,6 @@ struct EeveeDebugSettingsView: View {
             Toggle(
                 "detailed_logging".localized,
                 isOn: $viewModel.detailedLogging
-            )
-        }
-    }
-
-    /// 「音频输出探针」—— 只读：记录 RemoteIO 的格式 + PostRender 的 RMS，
-    /// 用来确认 9.2.0 上能不能拿到解码后的 PCM（见 `AudioTapProbe`）。
-    ///
-    /// 默认关；打开即装 hook，不需要重启 —— 第一次拿到数据要等下一次
-    /// `AudioOutputUnitStart`（开始播放 / 换歌 / 暂停再播）。
-    ///
-    /// 页脚说明已删掉（这一页只留开关与顶部那一句警示）。
-    @ViewBuilder private func audioTapProbeSection() -> some View {
-        Section {
-            Toggle(
-                "audio_tap_probe".localized,
-                isOn: $viewModel.audioTapProbe
             )
         }
     }
