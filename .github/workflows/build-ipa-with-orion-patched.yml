@@ -50,7 +50,8 @@ name: Build IPA — patched (Orion.framework + zxPluginsInject)
 #      缺了就补上并重新签名（cyan 同样会静默失败的那一步）；
 #   6. 构建 zxPluginsInject.dylib 并 LC 注入 —— 侧载兼容垫片
 #      (keychain 重定向 / group container / CloudKit stub)。
-#      TrollStore / Sideloadly / AltStore 装**这一份**。
+#      **换团队重签**（Sideloadly / AltStore / SideStore / 各种证书）装这一份；
+#      TrollStore 保留 App 自己的 entitlements，无 patch 那份就够。
 
 on:
   workflow_dispatch:
@@ -592,7 +593,7 @@ jobs:
             echo ""
             echo "| File | Contents | Notes |"
             echo "|---|---|---|"
-            echo "| \`$(basename "$PATCHED_OUT")\` | the tweak itself (Orion + EeveeSpotify.dylib + bundle + EeveeSwiftProtobuf) **+ LC-injected zxPluginsInject.dylib** (keychain redirect / group container / CloudKit stub) | **install this one on TrollStore / Sideloadly / AltStore** |"
+            echo "| \`$(basename "$PATCHED_OUT")\` | the tweak itself (Orion + EeveeSpotify.dylib + bundle + EeveeSwiftProtobuf) **+ LC-injected zxPluginsInject.dylib** (keychain redirect / group container / CloudKit stub) | **install this one where a certificate re-signs the app (Sideloadly / AltStore / SideStore)** |"
             echo ""
             echo "No jailbreak-path dependency (the build passes \`NO_JBROOT=1\`, and CI asserts the dylib carries no \`libroot\` / \`/var/jb\`)."
             echo "RootHide jailbreaks should use the roothide .deb instead."

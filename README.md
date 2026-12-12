@@ -101,7 +101,7 @@ Side-load source (AltStore, SideStore, Sideloadly): <https://zbzxbg.github.io/Ee
 - **`.ipa` (no patch)** — the plain build. Right for free and enterprise certificates, SideStore, AltStore and Sideloadly.
 - **`-patched.ipa`** — the same build plus `zxPluginsInject.dylib`, a sideload shim that rebinds the keychain access group, neuters iCloud entitlements and stubs app groups. Pick it when a re-signed app misbehaves around login or the keychain.
 - **LiveContainer** — it virtualises keychain, app groups and preferences itself, so the shim would conflict; use the unpatched `.ipa`.
-- **TrollStore** — it installs the IPA as it is instead of re-signing it, so the plain build is the normal choice. The shim only matters when a certificate rewrites the entitlements, so try `-patched.ipa` there if login or the keychain misbehaves. TrollStore tops out at iOS 17.0, which the 16.1 floor now covers.
+- **TrollStore** — it re-signs with its own fake certificate but keeps the app's entitlements, so Spotify's keychain group and app group stay valid and the shim has nothing to fix. Use the plain build; `-patched.ipa` also installs there and is the fallback if a TrollStore install ever misbehaves around login. TrollStore tops out at iOS 17.0, which the 16.1 floor now covers.
 
 Free profiles usually have no wildcard, so both builds ship without the Watch app and the native appex. How each file is produced: [docs/BUILDING.md](docs/BUILDING.md).
 

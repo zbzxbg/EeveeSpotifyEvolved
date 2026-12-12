@@ -564,7 +564,7 @@ jobs:
             echo ""
             echo "| File | Contents | Notes |"
             echo "|---|---|---|"
-            echo "| \`$(basename "$OUT_IPA")\` | the tweak itself: Orion + EeveeSpotify.dylib + bundle + EeveeSwiftProtobuf | **no** zxPluginsInject - use the patched workflow's artifact for TrollStore / sideloading |"
+            echo "| \`$(basename "$OUT_IPA")\` | the tweak itself: Orion + EeveeSpotify.dylib + bundle + EeveeSwiftProtobuf | **no** zxPluginsInject - the build for TrollStore, which keeps the app's entitlements; a re-signing certificate wants the patched workflow's artifact instead |"
             echo ""
             echo "No jailbreak-path dependency (the build passes \`NO_JBROOT=1\`, and CI asserts the dylib carries no \`libroot\` / \`/var/jb\`)."
             echo "RootHide jailbreaks should use the roothide .deb instead."
