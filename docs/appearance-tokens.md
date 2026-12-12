@@ -152,6 +152,15 @@ are excluded, and the token file is not counted at all.
 - The scan refuses to report when it sees fewer than 60 layer files, so moving or
   renaming a layer directory fails loudly instead of reporting "all clean".
 
+Not every literal in these files is an appearance decision. The diagnostic probes
+behind the detailed-log switch carry scan budgets, hop and depth caps, loop
+counters and colour-component arithmetic (`visited < 2500`, `red * 255`). Those
+are bounds on a read-only walk: no token would mean anything for them, and they
+cannot be written without literals, so they never migrate. A change that adds
+such a probe raises the caps of exactly the files it touched in the same commit
+and says so in the commit message; deleting the probe reruns `--write-baseline`
+so those caps come back down.
+
 ## 9. Next steps
 
 1. Build an IPA and confirm the 44 migrations are pixel-identical (header glass
