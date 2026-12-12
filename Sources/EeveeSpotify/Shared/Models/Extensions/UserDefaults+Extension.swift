@@ -26,7 +26,6 @@ extension UserDefaults {
     private static let blockRatingPromptsKey = "blockRatingPrompts"
     private static let lockScreenArtworkEnabledKey = "lockScreenAnimatedArtwork"
     private static let lockScreenArtworkCanvasKey = "lockScreenAnimatedArtworkCanvas"
-    private static let lockScreenArtworkFillKey = "lockScreenAnimatedArtworkFill"
     /// 锁屏全屏封面区的逐行歌词（独立于动态封面：它自己就是一对动画键的使用者）。
     private static let lockScreenLyricsKey = "lockScreenLyrics"
     private static let lockScreenWordByWordKey = "lockScreenWordByWord"
@@ -146,7 +145,6 @@ extension UserDefaults {
         blockRatingPromptsKey,
         lockScreenArtworkEnabledKey,
         lockScreenArtworkCanvasKey,
-        lockScreenArtworkFillKey,
         lockScreenLyricsKey,
         lockScreenWordByWordKey,
         sleepTimerMinutesKey,
@@ -447,20 +445,6 @@ extension UserDefaults {
         }
         set {
             container.set(newValue, forKey: lockScreenArtworkCanvasKey)
-        }
-    }
-
-    /// 前两条源都拿不到时，用专辑封面本地渲一段循环短片。
-    ///
-    /// **默认关**。它与上面两条不是一类东西：那两条是这首歌
-    /// 本来就有的短片，这一条只是把静态封面慢慢推近、再拉回来，为"动起来"而生。锁屏出现
-    /// 时才现编一段（后台限频，一首要跑几秒），所以默认不打扰；要的人自己打开。
-    static var lockScreenAnimatedArtworkFill: Bool {
-        get {
-            container.object(forKey: lockScreenArtworkFillKey) as? Bool ?? false
-        }
-        set {
-            container.set(newValue, forKey: lockScreenArtworkFillKey)
         }
     }
 

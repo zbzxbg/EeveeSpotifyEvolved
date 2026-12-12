@@ -19,23 +19,6 @@ final class LockScreenArtworkResolver {
         static let empty = Sources(canvas: nil, apple: .empty)
     }
 
-    private enum Candidate {
-        case remote(AnimatedArtworkAsset)
-        case fill
-
-        var label: String {
-            switch self {
-            case .remote(let asset): return asset.source.rawValue
-            case .fill: return "fill"
-            }
-        }
-
-        var alwaysExport: Bool {
-            if case .remote(let asset) = self { return asset.isHLS }
-            return false
-        }
-    }
-
     private let session: URLSession
     private let lock = NSLock()
     /// 一首歌的目录查询结果。
@@ -147,8 +130,7 @@ final class LockScreenArtworkResolver {
         album: String,
         duration: Double,
         aspect: LockScreenArtwork.Aspect,
-        size: CGSize,
-        still: UIImage?
+        size: CGSize
     ) async -> URL? {
         let key = AnimatedArtworkCache.key(
             title: title,
@@ -181,8 +163,7 @@ final class LockScreenArtworkResolver {
                 album: album,
                 duration: duration,
                 aspect: aspect,
-                size: size,
-                still: still
+                size: size
             )
         }
         running[key] = task
@@ -245,8 +226,7 @@ final class LockScreenArtworkResolver {
                 album: album,
                 duration: duration,
                 aspect: aspect,
-                size: aspect.renderSize,
-                still: still
+                size: aspect.renderSize
             )
         }
     }
@@ -261,22 +241,19 @@ final class LockScreenArtworkResolver {
         album: String,
         duration: Double,
         aspect: LockScreenArtwork.Aspect,
-        size: CGSize,
-        still: UIImage?
+        size: CGSize
     ) async -> URL? {
-        // 系统给视频 handler 的预算约 30 秒；整条"目录查询 + 下载 + 转码"压在 22 秒内，
-        // 剩下的时间给本地 Fill 和转码。每个 await 之后都再看一眼，别把预算耗在一条
-        // 走不通的源上。
+        // 系统给视频 handler 的预算约 30 秒；整条"目录查询 + 下载 + 转码"压在 22 秒内。
+        // 每个 await 之后都再看一眼，别把预算耗在一条走不通的源上。
         let deadline = Date().addingTimeInterval(22)
         guard isCurrent(stamp) else { return nil }
 
         // 目录查询（Apple Music 专辑搜索 / 歌曲搜索 / 专辑详情 / 宽松匹配的曲目核对）
-        // 单独压一个上限：它一道超时就把后面本地 Fill 的时间也吃掉，用户看到的就是
-        // "什么都没有"。
+        // 单独压一个上限：它一道超时就把后面的下载也吃掉，用户看到的就是"什么都没有"。
         //
         // ⚠️ 最坏情况下这条链是 7 个请求（①专辑搜索 → ②搜歌+专辑+详情 → ③专辑搜索+
         // 曲目核对 → ④回退店面），单请求另有 4 秒上限，所以**真正兜底的是这个 12 秒**：
-        // 到点就停。12 秒之后还剩约 10 秒给本地 Fill 和转码，别按"几步"估预算。
+        // 到点就停。12 秒之后还剩约 10 秒给下载和转码，别按"几步"估预算。
         let resolved = await resolveSources(
             title: title,
             artist: artist,
@@ -286,31 +263,16 @@ final class LockScreenArtworkResolver {
         )
         guard isCurrent(stamp), !Task.isCancelled else { return nil }
 
-        let attempts = candidates(
-            for: aspect,
-            from: resolved,
-            hasCover: still != nil
-        )
+        let attempts = candidates(for: aspect, from: resolved)
 
-        for candidate in attempts {
+        for asset in attempts {
             guard isCurrent(stamp), !Task.isCancelled, Date() < deadline else { return nil }
 
             let temporary = FileManager.default.temporaryDirectory
                 .appendingPathComponent("eevee-lockart-\(UUID().uuidString).mp4")
 
             do {
-                switch candidate {
-                case .remote(let asset):
-                    try await download(asset, to: temporary, deadline: deadline)
-                case .fill:
-                    guard let still else { continue }
-                    guard Date() < deadline else { return nil }
-                    try await FillArtworkRenderer.render(
-                        cover: still,
-                        aspect: aspect,
-                        to: temporary
-                    )
-                }
+                try await download(asset, to: temporary, deadline: deadline)
 
                 guard isCurrent(stamp), !Task.isCancelled else {
                     try? FileManager.default.removeItem(at: temporary)
@@ -320,7 +282,7 @@ final class LockScreenArtworkResolver {
                 let ready = try await AnimatedArtworkVideo.cropped(
                     temporary,
                     to: aspect,
-                    alwaysExport: candidate.alwaysExport
+                    alwaysExport: asset.isHLS
                 )
                 if ready != temporary {
                     try? FileManager.default.removeItem(at: temporary)
@@ -337,7 +299,7 @@ final class LockScreenArtworkResolver {
 
                 let bytes = (try? stored.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
                 writeDebugLog(
-                    "[\(LockScreenArtwork.logTag)] \(candidate.label) ready —"
+                    "[\(LockScreenArtwork.logTag)] \(asset.source.rawValue) ready —"
                         + " \(aspect.rawValue), \(bytes / 1024) KB,"
                         + " asked \(Int(size.width))x\(Int(size.height)), \"\(title)\""
                 )
@@ -345,7 +307,7 @@ final class LockScreenArtworkResolver {
             } catch {
                 try? FileManager.default.removeItem(at: temporary)
                 writeDebugLog(
-                    "[\(LockScreenArtwork.logTag)] \(candidate.label) failed —"
+                    "[\(LockScreenArtwork.logTag)] \(asset.source.rawValue) failed —"
                         + " \(aspect.rawValue), \(error.localizedDescription)"
                 )
             }
@@ -519,18 +481,14 @@ final class LockScreenArtworkResolver {
 
     private func candidates(
         for aspect: LockScreenArtwork.Aspect,
-        from sources: Sources,
-        hasCover: Bool
-    ) -> [Candidate] {
-        var result: [Candidate] = []
+        from sources: Sources
+    ) -> [AnimatedArtworkAsset] {
+        var result: [AnimatedArtworkAsset] = []
         if let canvas = sources.canvas {
-            result.append(.remote(canvas))
+            result.append(canvas)
         }
         if let asset = sources.apple.asset(for: aspect) {
-            result.append(.remote(asset))
-        }
-        if hasCover, LockScreenArtwork.wantsFill {
-            result.append(.fill)
+            result.append(asset)
         }
         return result
     }
@@ -691,7 +649,7 @@ final class LockScreenArtworkResolver {
         guard first else { return }
         writeDebugLog(
             "[\(LockScreenArtwork.logTag)] Canvas skipped — the player exposes no track metadata;"
-                + " Apple Music and the local loop still apply"
+                + " Apple Music still applies"
         )
     }
 

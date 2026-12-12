@@ -315,8 +315,7 @@ enum LockScreenArtworkInjector {
                         album: album,
                         duration: duration,
                         aspect: aspect,
-                        size: aspect.renderSize,
-                        still: still
+                        size: aspect.renderSize
                     )
                     noteClipServedOnce(
                         identifier: identifier,

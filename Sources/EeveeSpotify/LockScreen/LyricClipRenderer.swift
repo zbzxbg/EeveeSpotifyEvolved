@@ -292,8 +292,7 @@ enum LyricClipRenderer {
         return ciContext.createCGImage(blurred, from: input.extent)
     }
 
-    /// 与 `FillArtworkRenderer` 同一套取色/缩放：软件渲染在后台任务里会拖慢整机，
-    /// 这里沿用仓库里已经在用的默认 CIContext。
+    /// 软件渲染在后台任务里会拖慢整机，这里沿用仓库里已经在用的默认 CIContext。
     private static let ciContext = CIContext(options: [.useSoftwareRenderer: false])
 
     private static func drawFilling(_ image: CGImage, in rect: CGRect, context: CGContext) {

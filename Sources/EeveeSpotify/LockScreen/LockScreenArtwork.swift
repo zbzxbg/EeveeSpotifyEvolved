@@ -52,9 +52,6 @@ enum LockScreenArtwork {
     /// Canvas 那条源要不要参与。总开关关着时它也不该去动账号属性。
     static var wantsCanvas: Bool { isEnabled && UserDefaults.lockScreenAnimatedArtworkCanvas }
 
-    /// 前两条源都没有时要不要本地渲染一段。关掉它不影响 Canvas / Apple Music。
-    static var wantsFill: Bool { isEnabled && UserDefaults.lockScreenAnimatedArtworkFill }
-
     /// 缓存上限。锁屏短片都是十几秒的循环，单条通常 2–6 MB；给到 120 MB 是为了
     /// 让"最近听的一批歌"都能秒开，同时不至于把用户的 Caches 吃掉。
     static let cacheByteLimit: Int64 = 120 * 1024 * 1024
