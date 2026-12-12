@@ -35,4 +35,6 @@ If you are contributing or updating a localization, run the checker and include 
 
 ## Pull requests
 
-It wouldn’t be a bad idea to add a bit of your own content to this project. Wouldn’t it?
+- Keep each PR to one behaviour, and say which Spotify build you tested against.
+- Run what CI runs before pushing: `python3 Tools/l10n_lint.py` for any localization change, and `bash Scripts/syntax_gate.sh` for Swift.
+- Write the commit message in English — one line for what changed, more only where the reason is not obvious from the diff.

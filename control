@@ -1,8 +1,8 @@
 Package: com.eevee.spotify
 Name: EeveeSpotify
-Version: 2.5.0-beta.1
+Version: 2.5.0
 Architecture: iphoneos-arm
-Description: A tweak to get Spotify Premium for free, just like Spotilife
+Description: Spotify arranged like Apple Music — Apple Music–style pages, 12 lyrics sources and lock screen lyrics
 Maintainer: zbzxbg
 Author: Eevee
 Section: Tweaks

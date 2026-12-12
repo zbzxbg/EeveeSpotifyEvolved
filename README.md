@@ -43,7 +43,7 @@ A derivative work based on [EeveeSpotifyReincarnated](https://github.com/Sideloa
 - Apple Music–style album, playlist and artist pages. The artist page swaps the plain name for Apple Music's designed wordmark when the catalogue carries one, and keeps the name for every other artist; Settings → Interface → Pages & library → Artist page (Artist logo).
 - A single cover for playlists instead of the four-up mosaic.
 - Liquid-glass tab bar and mini player.
-- **Animated lock screen** (iOS 26+) — a short looping video in place of the still cover: Spotify's Canvas when the track has one, Apple Music's editorial video otherwise. A third source, rendering a loop from the cover itself, is a separate switch and off by default. Settings → Interface → Lock screen artwork.
+- **Animated lock screen** (iOS 26+) — a short looping video in place of the still cover: Spotify's Canvas when the track has one, Apple Music's editorial video otherwise. With neither, the lock screen keeps the still cover. Settings → Interface → Lock screen artwork.
 - **Lock screen lyrics** (iOS 26+) — the line being sung takes over the lock screen's full-screen artwork, with the next line dimmed under it. Every line is drawn once as a short clip and cached per track, so changes cost no network. Uses the same lyrics source as the in-app views. Settings → Interface → Lock screen lyrics.
 - **Listening stats** — plays and listening time are recorded on the device, with 7-day, 30-day, 1-year and all-time views plus top songs and artists. A play counts after 30 seconds; history starts when the feature first runs. Settings → Premium & playback → Listening stats.
 
@@ -56,7 +56,7 @@ A derivative work based on [EeveeSpotifyReincarnated](https://github.com/Sideloa
 - The order only decides **who is asked first**; it never decides who wins. A word-by-word answer always beats a line-by-line one, which always beats plain text. Among answers with the same timing tier, the one that also carries a translation, official romanization, or word-level romanization (whichever switch asks for it) wins; a tie keeps the first arrival.
 - With word-by-word lyrics on, Auto Select may keep asking until 4 seconds after the chain started — to upgrade a line-timed answer to a word-timed one, or to find one that also has the translation / romanization the current settings ask for. That cap exists so the lyrics card is not delayed past the point where it can still be built. It stops earlier when the best answer so far is line-timed and no source left in the chain can produce word timing.
 - Auto Select is only offered when the now-playing style is **Apple Music**. With Spotify's own layout the lyrics go straight into Spotify's card, so a single source is used instead.
-- Word-timed sources: Spicy Lyrics, AMLL, PetitLyrics, NetEase (yrc), QQ Music (QRC), KuGou (KRC), Unison, Musixmatch (richsync), LRC.RED, Apple Music TTML. LRCLIB is line-timed, Genius is plain text.
+- Word-timed sources: Spicy Lyrics, AMLL, PetitLyrics, NetEase (yrc), QQ Music (QRC), KuGou (KRC), Unison, Musixmatch (richsync), LRC.RED, Apple Music TTML. LRCLIB is line-timed unless its `lyricsfile` record carries word timings; Genius is plain text.
 - The Apple Music official TTML source is under Settings → Advanced → Experiments. It needs your own `media-user-token`, because Apple has no public lyrics API.
 
 </details>
@@ -80,16 +80,16 @@ A derivative work based on [EeveeSpotifyReincarnated](https://github.com/Sideloa
 
 ## Install
 
-| Your setup | Download |
-| --- | --- |
-| Jailbroken | `.deb` (rootless and roothide variants) |
-| Paid developer certificate (1 year) | `-patched.ipa` |
-| SideStore / AltStore / Sideloadly / free or enterprise certificate | `.ipa` (no patch) |
-| LiveContainer | `.ipa` (no patch) |
+| Your setup | File | Where |
+| --- | --- | --- |
+| Jailbroken | `.deb` (rootless and roothide variants) | [Releases](https://github.com/zbzxbg/EeveeSpotifyEvolved/releases) |
+| Paid developer certificate (1 year) | `-patched.ipa` | [side-load source](https://zbzxbg.github.io/EeveeSpotifyEvolved-AltSource/) |
+| SideStore / AltStore / Sideloadly / free or enterprise certificate | `.ipa` (no patch) | [side-load source](https://zbzxbg.github.io/EeveeSpotifyEvolved-AltSource/) |
+| LiveContainer | `.ipa` (no patch) | [side-load source](https://zbzxbg.github.io/EeveeSpotifyEvolved-AltSource/) |
 
-Get everything from [Releases](https://github.com/zbzxbg/EeveeSpotifyEvolved/releases). Building it yourself — from your own decrypted Spotify IPA (9.2.2 or 9.2.6; either decrypted IPA builds), with GitHub Actions or on a Mac — is covered in **[docs/BUILDING.md](docs/BUILDING.md)**.
+Releases carries the `.deb` packages — the tweak itself, with no Spotify binary inside (see [Legal](#legal)). The two IPAs are built around your own copy of Spotify, so they are served by the side-load source rather than attached here. Building it yourself — from your own decrypted Spotify IPA (9.2.2 or 9.2.6; either decrypted IPA builds), with GitHub Actions or on a Mac — is covered in **[docs/BUILDING.md](docs/BUILDING.md)**.
 
-AltStore and SideStore users can skip the file juggling and add the side-load source instead: <https://zbzxbg.github.io/EeveeSpotifyEvolved-AltSource/>. It carries the same two IPAs and updates the app in place. Every release is posted to the Telegram channel as a file too: <https://t.me/zbzxbg>.
+Side-load source (AltStore, SideStore, Sideloadly): <https://zbzxbg.github.io/EeveeSpotifyEvolved-AltSource/>. Every release is also posted to the Telegram channel as a file: <https://t.me/zbzxbg>.
 
 > [!IMPORTANT]
 > **Jailbroken users:** the `.deb` depends on `dev.theos.orion`. Add <https://repo.theos.dev/> to your package manager first, otherwise the install fails with an unmet dependency.
