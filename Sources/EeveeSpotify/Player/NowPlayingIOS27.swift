@@ -2856,19 +2856,38 @@ enum NowPlayingIOS27 {
         )
     }
 
-    /// 点艺人名：打开**当前曲目的艺人页**（同上，兜底转发原生标题行）。
+    /// 点艺人名：**先转发 Spotify 自己那一行艺人名**，它发不出东西才自己开 `artist_uri`。
+    ///
+    /// 为什么不直接开 `artist_uri`：多艺人的曲目，原生那一行会先让你**选艺人**；
+    /// 直接开 URI 就永远进第一个 —— 同一条曲目，点在原生行上（菜单）与点在我们的透明
+    /// 命中区上（直接进第一个）结果不同，横屏那两行也走这里。先转发，三处就一致了。
+    ///
+    /// ⚠️ 转发**发得出东西就算数**：原生行接住之后可能只是弹了个菜单、并不会 push，
+    /// 这时候再开一次 URI 会把菜单盖掉。
     static func openCurrentArtist() {
+        if forwardArtistLine() { return }
         let uri = currentTrackMetadata()["artist_uri"]
         if SpotifyURIOpener.isReady, let uri, !uri.isEmpty {
             writeDebugLog("[\(logTag)] artist tap → \(uri)")
             SpotifyURIOpener.open(uri)
             return
         }
-        forwardTitleTap(
-            reason: (uri?.isEmpty == false)
-                ? "the link dispatcher is not ready"
-                : "the track has no artist_uri"
-        )
+        writeDebugLog("[\(logTag)] artist tap — the native line fired nothing and there is no artist_uri")
+    }
+
+    /// 把这一下转发给**原生那一行艺人名**（不是标题行：那一行开的是专辑）。
+    @discardableResult
+    private static func forwardArtistLine() -> Bool {
+        guard let page = lastPage, let line = artistTapLine(in: page) else {
+            writeDebugLog("[\(logTag)] artist tap — the native artist line is not on screen")
+            return false
+        }
+        if let fired = eeveeFireWide(line) {
+            writeDebugLog("[\(logTag)] artist tap — forwarded to the native artist line (\(fired))")
+            return true
+        }
+        writeDebugLog("[\(logTag)] artist tap — the native artist line fired nothing")
+        return false
     }
 
     /// 兜底：把这一下转发给**原生标题行**（沉浸式里点它本来就有反应）。
