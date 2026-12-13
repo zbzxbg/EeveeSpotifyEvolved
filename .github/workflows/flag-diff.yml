@@ -1,0 +1,156 @@
+name: Spotify Flag Diff
+
+# 换一个新版 Spotify 后跑一次。两件事，都不需要仓库里存二进制：
+#
+# 1. **flag 表对比** —— 从新包里抽出 scope / flag 名 / scope.name 配对，跟仓库的
+#    基线 `docs/reverse-engineering/flag-*.txt` 比。设置页的每一行都指向一个
+#    flag key，Spotify 删掉那个 key 之后行还在、覆盖也写进去了，但服务端不再读
+#    → 用户看到的是"点了没反应"，整个过程不抛错、也不打任何一行。
+# 2. **hook 目标核对** —— `Tools/eevee-hookfinder/audit_stale_targets.py --ipa`
+#    把 `Sources/` 里每个 `targetName` / `NSClassFromString` 字面量当字节串在包里
+#    搜一遍，整个包里都没有的判"过时"。这条补的是 `diff-symbol-dumps.py` 的死角：
+#    后者只认 Swift 类，而且要有上一版的转储才能比。
+#
+# 符号转储（`Scripts/dump-spotify-symbols.py`）**不**放进 CI：那是几 MB 的文本，
+# 按 `docs/reverse-engineering/README.md` 的口径只留在本地的临时转储目录里。
+#
+# 这个工具能判的和不能判的
+# -----------------------
+# 能：flag key 消失、hook 目标的类名消失。
+# 不能：方法签名变化（Orion 按"类 + 选择器"解析，签名变了是注册期失败）、按无障碍
+# 标签/视图层级找控件的那些假设。那些只能装到设备上看日志。
+
+on:
+  workflow_dispatch:
+    inputs:
+      ipa_url:
+        description: "URL to a DECRYPTED Spotify IPA"
+        required: true
+        type: string
+      update_docs:
+        description: "Push the extracted tables over docs/reverse-engineering on branch flag-tables-<version>"
+        default: "false"
+        required: false
+        type: choice
+        options:
+          - "false"
+          - "true"
+
+permissions:
+  contents: write
+
+jobs:
+  flags:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Download IPA
+        run: |
+          wget "${{ inputs.ipa_url }}" --no-verbose -O spotify.ipa
+
+          # MIME 要两种都放行：`file` 对 .ipa 的判断取决于它的版本和内部魔数表，
+          # 同一份文件可能报 `application/zip` 或 `application/x-ios-app`。
+          file_type=$(file --mime-type -b spotify.ipa)
+          if [[ "$file_type" != "application/x-ios-app" && "$file_type" != "application/zip" ]]; then
+            echo "::error::Not a valid IPA: $file_type"; exit 1
+          fi
+
+          # MIME 只说明"像个包"。再确认里面真是 Spotify，挡掉"下到一半""URL 过期
+          # 返回 HTML 页面"这类 MIME 看不出来的情况。只读目录项，不解包。
+          if ! unzip -l spotify.ipa 'Payload/Spotify.app/Info.plist' > /dev/null 2>&1; then
+            echo "::error::spotify.ipa does not contain Payload/Spotify.app/Info.plist — truncated download or not a Spotify bundle"
+            unzip -l spotify.ipa 2>&1 | head -20
+            exit 1
+          fi
+          echo "IPA OK: $file_type, $(stat -c%s spotify.ipa) bytes"
+
+      - name: Read Spotify version
+        id: ver
+        run: |
+          # 用 python3 标准库 plistlib：Info.plist 很可能是二进制 plist，`plutil -`
+          # 走 stdin 在 Linux 上还依赖 libplist-utils 是否真的装了。
+          # ⚠️ 不要写成 `V=$(unzip -p ... | plutil ... || echo unknown)` —— `||` 给
+          # **整个管道**兜底，工具一失败，"unknown" 就成了版本号。
+          python3 - >> "$GITHUB_OUTPUT" <<'PY'
+          import plistlib, zipfile
+          version = "unknown"
+          try:
+              with zipfile.ZipFile("spotify.ipa") as z:
+                  names = [n for n in z.namelist()
+                           if n.startswith("Payload/") and n.endswith(".app/Info.plist")]
+                  if names:
+                      info = plistlib.loads(z.read(names[0]))
+                      version = str(info.get("CFBundleShortVersionString") or "unknown")
+          except Exception as exc:
+              print("::warning::version probe failed: %r" % (exc,))
+          print("version=%s" % version)
+          PY
+          echo "Spotify version: $(grep '^version=' "$GITHUB_OUTPUT" | tail -1 | cut -d= -f2)"
+
+      - name: Extract flags
+        run: |
+          python3 Tools/eevee-hookfinder/extract_flags.py spotify.ipa \
+            -o new-flags --context 600
+
+      - name: Diff against the committed tables
+        run: |
+          python3 Tools/eevee-hookfinder/diff_flag_tables.py \
+            --old docs/reverse-engineering \
+            --new new-flags \
+            --label-old "docs/reverse-engineering (committed)" \
+            --label-new "Spotify ${{ steps.ver.outputs.version }}" \
+            -o "flag-diff-${{ steps.ver.outputs.version }}.md"
+          grep -E '^## ' "flag-diff-${{ steps.ver.outputs.version }}.md"
+
+      - name: Audit hook targets against this build
+        run: |
+          # 不带 --flag-table 时它读仓库基线；这里显式指到新包抽出来的表，好让
+          # KnownFlagCatalog 那一段比的是"这一版真的有这些 key 吗"。
+          python3 Tools/eevee-hookfinder/audit_stale_targets.py \
+            --ipa spotify.ipa \
+            --flag-table new-flags/flag-table.txt \
+            | tee "audit-${{ steps.ver.outputs.version }}.txt"
+
+      - name: Job summary
+        run: |
+          {
+            echo "### Spotify ${{ steps.ver.outputs.version }}"
+            echo
+            echo '```'
+            grep -E '^## ' "flag-diff-${{ steps.ver.outputs.version }}.md"
+            echo '```'
+            echo
+            echo "<details><summary>hook 目标审计</summary>"
+            echo
+            echo '```'
+            grep -E '过时|待核|✗|—— 表里没有' "audit-${{ steps.ver.outputs.version }}.txt" || true
+            echo '```'
+            echo
+            echo "</details>"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload report
+        uses: actions/upload-artifact@v4
+        with:
+          name: flag-diff-${{ steps.ver.outputs.version }}
+          path: |
+            flag-diff-${{ steps.ver.outputs.version }}.md
+            audit-${{ steps.ver.outputs.version }}.txt
+            new-flags/
+          if-no-files-found: warn
+
+      - name: Refresh the committed baseline
+        if: ${{ inputs.update_docs == 'true' }}
+        run: |
+          SPOT="${{ steps.ver.outputs.version }}"
+          git config user.name "eevee-flags-bot"
+          git config user.email "actions@users.noreply.github.com"
+          git checkout -b "flag-tables-${SPOT}"
+          cp new-flags/flag-names.txt new-flags/flag-scopes.txt \
+             new-flags/flag-table.txt new-flags/flag-design.txt \
+             docs/reverse-engineering/
+          git add docs/reverse-engineering/
+          git commit -m "Flags: refresh the tables from Spotify ${SPOT}"
+          git push origin "flag-tables-${SPOT}"

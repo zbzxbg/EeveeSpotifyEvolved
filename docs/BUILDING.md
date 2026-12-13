@@ -39,6 +39,16 @@ ALLOW_LIQUID_GLASS=0 ./build-ipa-local.sh /path/to/Spotify-vanilla.ipa
 - **Free profiles** usually have no wildcard, so the Watch app and the native appex have to be stripped (`Tools/strip-ipa.sh`). That is also why the patched builds are smaller.
 - `ALLOW_LIQUID_GLASS` / `liquid_glass` only decides whether `UIDesignRequiresCompatibility` stays in the app's `Info.plist`.
 
+## Checking a new Spotify release
+
+Actions → **Spotify Flag Diff** → Run workflow, with the same `ipa_url` the build takes. It extracts the feature-flag tables from that build (`Tools/eevee-hookfinder/extract_flags.py`), diffs them against the committed `docs/reverse-engineering/flag-*.txt` (`Tools/eevee-hookfinder/diff_flag_tables.py`), and puts the differences in the job summary and an artifact. It then runs `Tools/eevee-hookfinder/audit_stale_targets.py --ipa`, which checks every `targetName` / `NSClassFromString` literal in `Sources/` against that build byte for byte.
+
+This is the check that matters for the settings pages: a row keeps rendering after Spotify drops its flag key, and writing an override for a key nobody reads does nothing visible.
+
+It cannot see two things, so a clean run is not a promise: a method signature change (Orion resolves "class + selector", so a renamed selector fails at registration) and a hook that finds its button by accessibility label or view hierarchy. Both only show up on a device.
+
+Set `update_docs` to true to push the freshly extracted tables over `docs/reverse-engineering` on a `flag-tables-<version>` branch; that is how the baseline moves forward.
+
 ## Symbol baseline
 
 `Scripts/dump-spotify-symbols.py` dumps the classes, selectors, methods and flags of a Spotify build; `Scripts/diff-symbol-dumps.py` diffs two dumps or a dump against a committed baseline (`Symbols/baseline-<version>.txt`; none is committed yet). Both are local tools with no workflow around them: run them by hand when a new Spotify version lands, because they catch "Spotify renamed a class and the tweak silently stopped hooking it" and nothing else can.
