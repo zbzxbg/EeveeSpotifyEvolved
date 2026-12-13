@@ -60,7 +60,7 @@ DECL = re.compile(
     r"(?P<value>[^\n]+)$"
 )
 
-NUM = re.compile(r"(?<![\w.])-?\d+(?:\.\d+)?(?![\w.])")
+NUM = re.compile(r"(?<![\w$.])-?\d+(?:\.\d+)?(?![\w.])")
 
 
 def strip_comments_and_strings(text: str) -> str:

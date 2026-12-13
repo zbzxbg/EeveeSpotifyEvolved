@@ -175,7 +175,10 @@ def type_body(src: str, start: int) -> str:
 
 DECL = re.compile(
     r"(?:^|\n)\s*(?:@\w+(?:\([^)]*\))?\s*)*"
-    r"(?:(?:public|internal|private|fileprivate|open|final|static|class|override|mutating|lazy|weak|unowned)\s+)*"
+    r"(?:(?:public|internal|private|fileprivate|open|final|static|class|override|mutating|lazy|weak|unowned)\s+"
+    # `private(set) static var`：访问级别里带 setter 限制的写法，Swift 里合法且本仓库在用。
+    # 漏掉这一支会把成员整条漏掉，跨文件引用就被误报成 "no member"。
+    r"|(?:public|internal|private|fileprivate)\s*\(\s*set\s*\)\s+)*"
     r"(?:var|let|func)\s+([A-Za-z_][A-Za-z0-9_]*)"
 )
 
