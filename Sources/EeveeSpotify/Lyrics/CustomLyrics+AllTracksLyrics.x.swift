@@ -3,6 +3,11 @@ import UIKit
 
 private var shouldOverrideLocalTrackURI = false
 
+/// 上一次打「本地曲目 URI 覆写」日志的 id。`URI()` 在渲染热路径上被反复调用
+/// （一次切歌几百次），同一条日志只该出现一次。
+private var lastLocalOverrideIdentifier: String?
+private let localOverrideLogLock = NSLock()
+
 class SPTPlayerTrackHook: ClassHook<NSObject> {
     typealias Group = BaseLyricsGroup
     static let targetName = EeveeSpotify.hookTarget == .latest
@@ -11,6 +16,20 @@ class SPTPlayerTrackHook: ClassHook<NSObject> {
 
     func metadata() -> [String: String] {
         var meta = orig.metadata()
+
+        // 本地文件在 Spotify 侧只有一份「文件名当标题」的元数据：补上文件里真实的标题、
+        // 艺人、专辑。标题与专辑只在**标签确实来自文件**时才覆盖（文件名拆分出来的是猜测，
+        // 不拿它改界面上的歌名）；艺人只填空位。
+        if LocalTrackMetadata.isLocal(metadata: meta),
+           let info = LocalTrackMetadata.shared.info(metadata: meta) {
+            if info.fromTags {
+                if let title = info.title { meta["title"] = title }
+                if let album = info.album { meta["album_title"] = album }
+            }
+            if let artist = info.artist, (meta["artist_name"] ?? "").isEmpty {
+                meta["artist_name"] = artist
+            }
+        }
 
         // 诊断日志已移除 —— 它的使命完成了：
         // · 确认了这条覆写**确实被调用**；
@@ -35,8 +54,21 @@ class SPTPlayerTrackHook: ClassHook<NSObject> {
             return uri
         }
 
-        writeDebugLog("[Lyrics] Overriding local track URI → spotify:track:")
-        return NSURL(string: "spotify:track:")!
+        // 覆写的目的是让 Spotify 去问 `/color-lyrics/...`（本地曲目它本来不问），我们的
+        // 拦截才有机会回自己的歌词。给的是一个**稳定的合成 id**：空 id 会让那条请求落在
+        // 一个残 URL 上（`/color-lyrics/v2/track/` 后面拼出别的段），也让歌词缓存、
+        // 封面缓存的键全部撞在一起。
+        let identifier = LocalTrackMetadata.shared.identifier(forLocalURI: absoluteString)
+
+        localOverrideLogLock.lock()
+        let first = lastLocalOverrideIdentifier != identifier
+        if first { lastLocalOverrideIdentifier = identifier }
+        localOverrideLogLock.unlock()
+        if first {
+            writeDebugLog("[Lyrics] local track → spotify:track:\(identifier)")
+        }
+
+        return NSURL(string: "spotify:track:\(identifier)")
     }
 }
 

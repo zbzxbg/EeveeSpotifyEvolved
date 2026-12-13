@@ -159,6 +159,16 @@ jobs:
                  -o listening-stats-tests
           ./listening-stats-tests
 
+      # 本地文件（导入的 m4a/mp3）在 Spotify 侧没有曲目信息：文件名拆分出来的「艺人」
+      # 决定歌词检索能不能命中，合成 id 是歌词/封面缓存的键。两个都是纯函数，所以在这里
+      # 真编真跑 —— 拆出空艺人或猜错分隔符，后果是"搜到别的歌"或所有本地文件共用一个缓存。
+      - name: Local track naming
+        run: |
+          swiftc Tests/LocalTrackNaming/main.swift \
+                 Sources/EeveeSpotify/LocalFiles/LocalTrackNaming.swift \
+                 -o local-track-naming-tests
+          ./local-track-naming-tests
+
       # 「导入流媒体历史」（2.4.0 的主功能）：ZIP 中央目录 + 裸 DEFLATE + 逐条 JSON 扫描
       # + 按本地日聚合 + 跨次去重。
       #

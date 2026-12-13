@@ -410,6 +410,20 @@ final class LockScreenArtworkResolver {
 
         Task { [weak self] in
             guard let self else { return }
+
+            // 本地文件：封面就在文件里（`local_file_path` 指向的那一份），不走 CDN。
+            if let local = await self.localCoverImage(title: title) {
+                self.keepStill(local, title: title, artist: artist)
+                writeDebugLog(
+                    "[\(LockScreenArtwork.logTag)] cover still from the local file —"
+                        + " \(Int(local.size.width))x\(Int(local.size.height)), \"\(title)\""
+                )
+                DispatchQueue.main.async {
+                    LockScreenArtworkInjector.refreshNowPlayingInfo(title: title, artist: artist)
+                }
+                return
+            }
+
             guard let url = await self.metadataCoverURL(title: title, artist: artist) else {
                 self.finishStillAttempt(key: key, title: title)
                 return
@@ -474,6 +488,31 @@ final class LockScreenArtworkResolver {
             let currentTitle = metadata["title"] ?? ""
             guard LockScreenArtwork.looksLikeSameSong(currentTitle, title) else { return nil }
             return LyricsArtworkResolver.artworkURL(for: track)
+        }
+    }
+
+    /// 本地文件的内嵌封面（没有 CDN 地址，只能从文件里读）。
+    ///
+    /// 比的是**两个**标题：now-playing 那一份可能仍带着文件名（Spotify 自己写的），
+    /// 而 metadata 里的标题在读到文件标签之后已经被换成真名 —— 只比一个会在换名之后
+    /// 永远对不上，锁屏就退回到没有静帧、动画键也放不进去。
+    private func localCoverImage(title: String) async -> UIImage? {
+        await MainActor.run { () -> UIImage? in
+            guard let track = eeveeCurrentTrack() else { return nil }
+            let metadata = track.metadata()
+            guard LocalTrackMetadata.isLocal(metadata: metadata) else { return nil }
+
+            let path = metadata["local_file_path"] ?? ""
+            let filename = path.isEmpty
+                ? ""
+                : ((path as NSString).lastPathComponent as NSString).deletingPathExtension
+
+            let matchesCurrentTitle = LockScreenArtwork.looksLikeSameSong(metadata["title"] ?? "", title)
+            let matchesFilename = !filename.isEmpty
+                && LockScreenArtwork.looksLikeSameSong(filename, title)
+            guard matchesCurrentTitle || matchesFilename else { return nil }
+
+            return LocalTrackMetadata.shared.info(metadata: metadata)?.artwork
         }
     }
 

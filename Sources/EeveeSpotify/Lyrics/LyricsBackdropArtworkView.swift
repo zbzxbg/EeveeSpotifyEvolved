@@ -403,9 +403,22 @@ final class LyricsBackdropView: UIView {
 
     private func loadArtworkIfNeeded() {
         let track = eeveeCurrentTrack()
-        let trackKey = track?.trackIdentifier ?? "unknown"
+        let local = LocalTrackMetadata.shared.info(for: track)
+        // 本地曲目没有 Spotify id：用合成 id 当键，否则所有本地文件共用 `""` 这一个键。
+        let trackKey = local?.identifier ?? track?.trackIdentifier ?? "unknown"
 
         guard !isLoading, lastLoadedTrackKey != trackKey else { return }
+
+        // 本地文件：封面在文件里，不必走 CDN。
+        if let artwork = local?.artwork {
+            lastLoadedTrackKey = trackKey
+            if let blurred = LyricsBackdropImageCache.shared.blurredImage(for: artwork, key: trackKey) {
+                blurredImageView.image = blurred
+            } else {
+                writeDebugLog("[Artwork] local artwork could not be blurred for \(trackKey)")
+            }
+            return
+        }
 
         guard let url = LyricsArtworkResolver.artworkURL(for: track) else {
             // 封面拿不到 —— 保持兜底色，不重试（避免每次 rebuild 都白试一遍）。
@@ -454,6 +467,8 @@ final class LyricsBackdropImageCache {
     private let maximumResponseBytes = 16 * 1024 * 1024
 
     private let cache = NSCache<NSURL, UIImage>()
+    /// 本地文件的内嵌封面没有 URL，另存一张表（键 = 合成曲目 id）。
+    private let localCache = NSCache<NSString, UIImage>()
     private let session: URLSession
     private let context = CIContext(options: [.useSoftwareRenderer: false])
     /// 同一 URL 并发请求合并。
@@ -470,6 +485,22 @@ final class LyricsBackdropImageCache {
 
     func blurredImage(for url: URL) -> UIImage? {
         cache.object(forKey: url as NSURL)
+    }
+
+    /// 本地文件的内嵌封面：同步缩图 + 模糊，结果按合成 id 缓存。
+    ///
+    /// 内嵌封面通常就是 500~1500 像素的一张 JPEG，缩到 96 再模糊只有几毫秒：
+    /// 这里**同步**算，省掉一次"先给纯色、图到了再换"的闪烁。
+    func blurredImage(for image: UIImage, key: String) -> UIImage? {
+        if let cached = localCache.object(forKey: key as NSString) {
+            return cached
+        }
+        guard let source = CIImage(image: image),
+              let blurred = makeBlurredImage(from: source) else {
+            return nil
+        }
+        localCache.setObject(blurred, forKey: key as NSString)
+        return blurred
     }
 
     /// 回调在主线程；失败时为 nil。
@@ -515,8 +546,12 @@ final class LyricsBackdropImageCache {
 
     /// 缩图 → 模糊 → 裁回原尺寸（模糊会外扩，不裁会带一圈透明边）。
     private func makeBlurredImage(from data: Data) -> UIImage? {
-        guard let source = CIImage(data: data),
-              let downscaled = downscale(source, maxSide: downscaleMaxSide) else {
+        guard let source = CIImage(data: data) else { return nil }
+        return makeBlurredImage(from: source)
+    }
+
+    private func makeBlurredImage(from source: CIImage) -> UIImage? {
+        guard let downscaled = downscale(source, maxSide: downscaleMaxSide) else {
             return nil
         }
 

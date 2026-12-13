@@ -170,7 +170,13 @@ private func loadCustomLyricsForCurrentTrack() throws -> Lyrics {
     }
 
     let metadata = track.metadata()
-    let title = track.trackTitle()
+    // 本地文件：Spotify 给的 `trackTitle()` 是**文件名整串**、`artistName()` 为空。
+    // 直接用会让按「标题 + 艺人」检索的源全部跳过（它们遇到空艺人根本不发请求），
+    // 只剩按标题硬配的两家，匹配到翻唱/卡拉 OK 版的概率很高。
+    let localInfo = LocalTrackMetadata.shared.info(metadata: metadata)
+    let title = localInfo?.title ?? track.trackTitle()
+    let primaryArtist = localInfo?.artist
+        ?? (EeveeSpotify.hookTarget == .lastAvailableiOS14 ? track.artistTitle() : track.artistName())
     let metadataTitle = metadata["title"]?.trimmingCharacters(in: .whitespacesAndNewlines)
     let metadataAlbum = metadata["album_title"]?.trimmingCharacters(in: .whitespacesAndNewlines)
 
@@ -183,22 +189,32 @@ private func loadCustomLyricsForCurrentTrack() throws -> Lyrics {
         titleVariants.append(metadataTitle)
     }
 
+    // 本地曲目的艺人来自文件标签（或文件名拆分），metadata 里那份 `artist_name` 是空的。
+    var artistNames = allArtistNames(from: track)
+    if let localArtist = localInfo?.artist, !artistNames.contains(localArtist) {
+        artistNames.insert(localArtist, at: 0)
+    }
+
     let searchQuery = LyricsSearchQuery(
         title: title,
-        primaryArtist: EeveeSpotify.hookTarget == .lastAvailableiOS14 ? track.artistTitle() : track.artistName(),
-        spotifyTrackId: track.trackIdentifier,
+        primaryArtist: primaryArtist,
+        spotifyTrackId: localInfo?.identifier ?? track.trackIdentifier,
         durationMs: track.trackDurationMilliseconds,
         // 全部艺人（`artist_name` / `artist_name:1` / …）—— 选歌判定要比对歌手，
         // 只靠 `primaryArtist` 会被同曲异名 / 翻唱骗过去。
-        artistNames: allArtistNames(from: track),
+        artistNames: artistNames,
         titleVariants: titleVariants,
         albumTitle: (metadataAlbum?.isEmpty == false) ? metadataAlbum : nil,
         // ISRC 只能按曲目 id 问 Web API（播放器 metadata 里没有这一栏）。
         // 这一首没有缓存时这里只挂一个后台请求，**本次不等**：取词链路有预算，
         // 多等一次往返会把本来够用的源挤出去。下一次（重播 / 切回来）就命中了。
-        isrc: TrackISRC.cached(for: track.trackIdentifier)
+        //
+        // 本地曲目没有 Spotify id（这里是合成 id），问那条接口只会 404。
+        isrc: localInfo == nil ? TrackISRC.cached(for: track.trackIdentifier) : nil
     )
-    TrackISRC.prefetch(for: track.trackIdentifier)
+    if localInfo == nil {
+        TrackISRC.prefetch(for: track.trackIdentifier)
+    }
 
     let options = UserDefaults.lyricsOptions
     lyricsState = LyricsLoadingState()
