@@ -269,6 +269,39 @@ require(
     "one record is capped at 12 h"
 )
 
+// MARK: - 聚合器性质：输入顺序不影响结果，且各桶总量守恒
+
+let accumulatorEvents: [(String, String, Double, Int)] = [
+    ("2026-06-01", "track-c", 12, 1),
+    ("2026-06-01", "track-a", 5, 0),
+    ("2026-06-02", "track-b", 30, 1),
+    ("2026-06-01", "track-a", 7, 2),
+    ("2026-06-02", "track-c", 3, 0),
+    ("2026-06-01", "track-c", 8, 1),
+]
+
+func aggregate(_ events: [(String, String, Double, Int)]) -> [ListeningStatsEntry] {
+    var accumulator = StreamingHistoryAccumulator()
+    for (dayKey, trackID, seconds, plays) in events {
+        accumulator.add(
+            dayKey: dayKey,
+            trackID: trackID,
+            title: trackID,
+            artist: "Artist",
+            seconds: seconds,
+            plays: plays
+        )
+    }
+    return accumulator.entries()
+}
+
+let forwardAggregate = aggregate(accumulatorEvents)
+let reverseAggregate = aggregate(Array(accumulatorEvents.reversed()))
+require(forwardAggregate == reverseAggregate, "reordering events preserves sorted aggregate entries")
+require(forwardAggregate.count == 4, "one entry exists per distinct day and track")
+require(forwardAggregate.reduce(0) { $0 + $1.seconds } == 65, "aggregated seconds equal input seconds")
+require(forwardAggregate.reduce(0) { $0 + $1.plays } == 5, "aggregated play counts equal input counts")
+
 // MARK: - 记账：空来源也要记住指纹
 
 var bookkeeping = ListeningStatsData()

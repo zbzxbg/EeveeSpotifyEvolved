@@ -993,14 +993,15 @@ struct StreamingHistoryAccumulator {
     ) {
         guard seconds > 0 || plays > 0 else { return }
 
-        var day = byDay[dayKey] ?? [:]
-        var track = day[trackID] ?? Track(title: title, artist: artist, seconds: 0, plays: 0)
-        if track.title.isEmpty { track.title = title }
-        if track.artist.isEmpty { track.artist = artist }
-        track.seconds += max(0, seconds)
-        track.plays += max(0, plays)
-        day[trackID] = track
-        byDay[dayKey] = day
+        let emptyTrack = Track(title: title, artist: artist, seconds: 0, plays: 0)
+        byDay[dayKey, default: [:]][trackID, default: emptyTrack].seconds += max(0, seconds)
+        byDay[dayKey, default: [:]][trackID, default: emptyTrack].plays += max(0, plays)
+        if byDay[dayKey]?[trackID]?.title.isEmpty == true {
+            byDay[dayKey, default: [:]][trackID]?.title = title
+        }
+        if byDay[dayKey]?[trackID]?.artist.isEmpty == true {
+            byDay[dayKey, default: [:]][trackID]?.artist = artist
+        }
     }
 
     /// 摊平成写进 store 的条目。顺序固定（天 → 曲目 id），同样输入永远产出同一份结果。
