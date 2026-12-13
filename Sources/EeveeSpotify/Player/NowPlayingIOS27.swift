@@ -1514,6 +1514,25 @@ enum NowPlayingIOS27 {
     /// `SPTPlayerTrack.metadata["image_url"]` 是这首曲目的专辑封面，
     /// `LyricsArtworkResolver` 已经把它翻译成 `i.scdn.co` 地址（歌词背景在用同一条链）。
     private static func refreshMetadataArtwork(trackId: String) {
+        // 本地文件没有曲目 id，也没有 CDN 地址：封面只能从导入的那份文件里读。
+        // 这一支必须走在 `trackId` 的空值判断之前 —— 本地曲目的 id 就是空串。
+        if let track = eeveeCurrentTrack(),
+           LocalTrackMetadata.isLocal(metadata: track.metadata()) {
+            let info = LocalTrackMetadata.shared.info(for: track)
+            let key = info?.identifier ?? trackId
+            if key != metadataArtworkTrackId {
+                metadataArtworkTrackId = key
+                metadataArtworkImage = nil
+                metadataArtworkLoading = false
+                metadataArtworkAttempts = 0
+            }
+            if metadataArtworkImage == nil, let artwork = info?.artwork {
+                metadataArtworkImage = artwork
+                rememberMetadataArtwork(artwork, for: key)
+            }
+            return
+        }
+
         if trackId != metadataArtworkTrackId {
             metadataArtworkTrackId = trackId
             metadataArtworkImage = nil
@@ -1551,6 +1570,15 @@ enum NowPlayingIOS27 {
                 }
             }
         }.resume()
+    }
+
+    /// 记住这一首的封面（按曲目键，超出上限先丢最早的）。
+    private static func rememberMetadataArtwork(_ image: UIImage, for key: String) {
+        metadataArtworkCache[key] = image
+        metadataArtworkOrder.append(key)
+        while metadataArtworkOrder.count > metadataArtworkCacheLimit {
+            metadataArtworkCache.removeValue(forKey: metadataArtworkOrder.removeFirst())
+        }
     }
 
     /// 把封面壳摆上去 —— 有图就画我们的、把原生的按下去；
@@ -3461,7 +3489,22 @@ enum NowPlayingIOS27 {
 
     /// 页内歌词"可以亮出来"的完整条件：标题已经在缩略图旁边 + 封面真的在当前页上。
     private static func lyricsSceneReady(in page: UIView) -> Bool {
-        titleRowPlaced(in: page) && artworkOnPage(in: page)
+        guard titleRowPlaced(in: page) else { return false }
+        if artworkOnPage(in: page) { return true }
+        // 没有封面的曲目（导入的本地文件常见，Spotify 也没有 image_url）：中间那块封面
+        // 永远不会就位。不能因此把歌词永久挡在门外 —— 那看起来就是"点了歌词没反应"。
+        return currentTrackHasNoArtwork()
+    }
+
+    /// 当前这一首是不是**压根没有封面可用**（本地文件且文件里没有内嵌图，metadata 里也没有地址）。
+    private static func currentTrackHasNoArtwork() -> Bool {
+        guard let track = eeveeCurrentTrack() else { return false }
+        let metadata = track.metadata()
+        guard LocalTrackMetadata.isLocal(metadata: metadata) else { return false }
+        if let info = LocalTrackMetadata.shared.info(for: track), info.artwork != nil {
+            return false
+        }
+        return (metadata["image_url"] ?? "").isEmpty
     }
 
     /// 工具行：分享键在 `npv.bottomStackView` 里的那一层祖先。

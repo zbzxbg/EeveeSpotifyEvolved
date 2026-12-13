@@ -45,9 +45,28 @@ final class LocalTrackMetadata {
     ///
     /// ⚠️ 不能在 `SPTPlayerTrackHook.metadata()` 里调这个：它内部会再调 `metadata()`，
     /// 那是同一个 hook，直接递归。hook 里用 `info(metadata:)` 传原始字典。
+    ///
+    /// 文件名兜底用的是 `trackTitle()` 而不是 metadata 里的 `title`：导入的曲目两者
+    /// 可能不同（前者是「艺人 - 歌名」整串，后者已经是干净歌名），拆错了就等于把
+    /// 一个不存在的艺人塞进检索。
     func info(for track: SPTPlayerTrack?) -> Info? {
         guard let track else { return nil }
-        return info(metadata: track.metadata())
+        guard var info = info(metadata: track.metadata()) else { return nil }
+        guard info.artist == nil, info.title == nil, !info.fromTags else { return info }
+
+        guard let split = LocalTrackNaming.splitArtistTitle(track.trackTitle()) else {
+            return info
+        }
+        info = Info(
+            path: info.path,
+            identifier: info.identifier,
+            title: split.title,
+            artist: split.artist,
+            album: info.album,
+            artwork: info.artwork,
+            fromTags: false
+        )
+        return info
     }
 
     /// 从 metadata 字典取；非本地曲目返回 nil。
@@ -88,6 +107,13 @@ final class LocalTrackMetadata {
     /// 文件名里的冒号会让手写解析错位。
     func identifier(forLocalURI uri: String) -> String {
         LocalTrackNaming.syntheticIdentifier(for: uri)
+    }
+
+    /// 本地文件路径的合成 id。`metadata["local_file_path"]` 与 URI 是两条来源，
+    /// 两边算出来的 id 必须一致，否则同一条曲目在"按路径缓存"和"按 URI 缓存"的地方
+    /// 会变成两首。
+    func identifier(forLocalPath path: String) -> String {
+        LocalTrackNaming.syntheticIdentifier(for: path)
     }
 
     /// 是不是本地文件。

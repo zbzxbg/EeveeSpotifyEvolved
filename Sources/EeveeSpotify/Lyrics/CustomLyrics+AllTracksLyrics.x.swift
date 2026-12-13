@@ -58,7 +58,13 @@ class SPTPlayerTrackHook: ClassHook<NSObject> {
         // 拦截才有机会回自己的歌词。给的是一个**稳定的合成 id**：空 id 会让那条请求落在
         // 一个残 URL 上（`/color-lyrics/v2/track/` 后面拼出别的段），也让歌词缓存、
         // 封面缓存的键全部撞在一起。
-        let identifier = LocalTrackMetadata.shared.identifier(forLocalURI: absoluteString)
+        //
+        // 优先按文件路径算：`metadata["local_file_path"]` 与曲目 URI 是两条来源，路径那种
+        // 在 `LocalTrackMetadata` 里也用，两边必须给同一个 id，否则同一首会变成两首。
+        let path = orig.metadata()["local_file_path"] ?? ""
+        let identifier = path.isEmpty
+            ? LocalTrackMetadata.shared.identifier(forLocalURI: absoluteString)
+            : LocalTrackMetadata.shared.identifier(forLocalPath: path)
 
         localOverrideLogLock.lock()
         let first = lastLocalOverrideIdentifier != identifier

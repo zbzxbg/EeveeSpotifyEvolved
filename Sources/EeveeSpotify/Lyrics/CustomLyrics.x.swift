@@ -173,7 +173,7 @@ private func loadCustomLyricsForCurrentTrack() throws -> Lyrics {
     // 本地文件：Spotify 给的 `trackTitle()` 是**文件名整串**、`artistName()` 为空。
     // 直接用会让按「标题 + 艺人」检索的源全部跳过（它们遇到空艺人根本不发请求），
     // 只剩按标题硬配的两家，匹配到翻唱/卡拉 OK 版的概率很高。
-    let localInfo = LocalTrackMetadata.shared.info(metadata: metadata)
+    let localInfo = LocalTrackMetadata.shared.info(for: track)
     let title = localInfo?.title ?? track.trackTitle()
     let primaryArtist = localInfo?.artist
         ?? (EeveeSpotify.hookTarget == .lastAvailableiOS14 ? track.artistTitle() : track.artistName())
