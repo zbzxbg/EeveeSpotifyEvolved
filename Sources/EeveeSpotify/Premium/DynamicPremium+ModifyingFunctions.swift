@@ -733,8 +733,17 @@ private func reportUserOverrideOutcomes(_ values: [AssignedValue]) {
         let key = "\(scope ?? "*").\(override.name)"
         guard reportedUserOverrideOutcomes.insert(key).inserted else { continue }
 
+        // 带上"想把它改成什么"：只写"有覆盖"的话，事后翻日志分不清这次钉的是开还是关。
+        let intent: String
+        switch override.mode {
+        case .set, .number:
+            intent = "\(override.mode.rawValue) \(override.value)"
+        default:
+            intent = override.mode.rawValue
+        }
+
         writeDebugLog(
-            "[Flags] override \(key) — \(hits) match(es)"
+            "[Flags] override \(key) = \(intent) — \(hits) match(es)"
                 + (hits == 0 ? " (server did not send it; we append our own)" : "")
         )
     }
