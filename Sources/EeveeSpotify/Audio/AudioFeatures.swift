@@ -10,17 +10,16 @@ import os
 /// · 锁只 `trylock`，拿不到就丢掉这一拍（宁可少一拍，不能卡音频线程）；
 /// · 事件只写进一块**固定大小**的元组，不扩容。
 ///
-/// 判据：**两路包络的上升沿**，不是"整块 RMS 够不够大"。
-/// · 每采样点维护 15ms 的平方包络（等价于幅度包络），按 **128 帧（≈2.9ms）** 读一次；
-///   包络先把相位抹平，低频鼓点不会因为 2.9ms 窗只覆盖半个周期而一记抖成两下；
-/// · `low` = 100Hz 二阶低通、`high` = 1200Hz 以上；`mid`（100–1200）**不触发**，
-///   只给"这一下是不是军鼓"当旁证 —— 人声的基频与辅音都在那一段，用它触发会把每个
-///   音节都变成一下震动；
-/// · 每一路对比一条慢包络（low/high ≈120ms、mid ≈40ms）：抬升要同时超过
-///   `floor × 0.5` 与 `慢包络 × (ratio − 1)`；
-/// · 低频还有一道**占优判据**：`low > high × 1.5`。军鼓的 190Hz 主体会漏进二阶低通，
-///   没有这一道时它会冒充底鼓；底鼓的能量本来就集中在 100Hz 以下，两者比值差得很开；
-/// · 每一路有自己的不应期（low 70ms / high 120ms），同一次敲击不会在相邻两窗各报一次。
+/// 这一层只负责**把声音变成两路能量**（每 hop 一次），判不判定由 `AudioOnsetDetector` 决定
+/// —— 那段是纯算术，所以能进 CI 真编真跑，而"拍准不准 / 丢不丢拍"的判据全在那里。
+///
+/// 分频：`low` = 100Hz 二阶低通（底鼓）；`high` = 1200Hz 以上（军鼓 / 拍手）；
+/// `mid` = 100–1200Hz，**不触发**，只给军鼓当旁证 —— 人声的基频与辅音都在那一段，
+/// 用它触发会把每个音节都变成一下震动。
+///
+/// 一个 hop = 128 帧（≈2.9ms @44.1k）。三路能量都是这一 hop 的均方值，直接交给判定器：
+/// 它按"比 1 秒平均高多少、比上一 hop 涨了多少"看起涨，并在回落时提交，时间戳取起涨的
+/// 第一个 hop —— 峰值那一刻已经晚了十几毫秒。
 ///
 /// 安装与生命周期都在 `AudioTapService` / `AudioReactiveEngine` 里；这里只被它们调用。
 enum AudioFeatures {
@@ -69,7 +68,7 @@ enum AudioFeatures {
 
     // MARK: - 参数
 
-    /// 检测窗：128 帧 ≈ 2.9ms（44.1k）。包络已经把相位抹平，这里只决定判定的节拍。
+    /// 检测窗：128 帧 ≈ 2.9ms（44.1k）。判定器按这个 hop 收能量。
     private static let windowFrames = 128
 
     /// 分频：100Hz 二阶低通（底鼓）、1200Hz 一阶低通（高频分界）。
@@ -78,33 +77,14 @@ enum AudioFeatures {
 
     /// 平方包络的时间常数（≈幅度包络）。15ms 对 55Hz 的鼓点只剩 ~9% 纹波。
     private static let envelopeSeconds = 0.015
-    /// 慢包络：比较"抬升"的基线。
-    private static let slowSeconds = 0.12
-    /// mid 只需要"有没有起来"当旁证，基线短一点，长段人声不会把军鼓的旁证压掉。
-    private static let midSlowSeconds = 0.04
 
-    /// 每一路的触发门槛：绝对地板、相对慢包络的倍数、不应期（毫秒）。
-    private static let lowFloor = 0.018
-    private static let highFloor = 0.035
-    private static let midFloor = 0.010
-    private static let lowRatio = 2.0
-    private static let highRatio = 3.0
-    private static let midRatio = 2.2
-    private static let lowRefractoryMs = 70.0
-    private static let highRefractoryMs = 120.0
-
-    /// 低频要"占优"：低/高比低于它就不算底鼓（军鼓会漏进低频）。
-    private static let lowDominance = 1.5
-
-    /// 峰值地板：整窗都没什么内容时不做 onset 判定。
-    private static let peakFloor = 0.02
+    /// 判定器每路的历史容量。512 个 hop 在 44.1k 下 ≈1.5s、48k 下 ≈1.37s：判定器要的是
+    /// "一秒多一点的现况"，固定容量比按采样率算一次更简单。
+    private static let historyCapacity = 512
 
     /// 低频 / 高频压成 0…1 的显示增益（只给包络与日志用）。
     private static let lowDisplayGain = 5.0
     private static let highDisplayGain = 8.0
-
-    /// 刚打开时头几块先看不动：那时的慢包络还是 0，任何内容都会被判成 onset。
-    private static let warmupBlocks: UInt64 = 4
 
     /// 每块最多分析的帧数。RemoteIO 的块通常 ≤ 1024，这里是上限而不是截断目标。
     private static let scratchCapacity = 8192
@@ -132,8 +112,6 @@ enum AudioFeatures {
     private static var alphaLow = 0.0
     private static var alphaHighCut = 0.0
     private static var alphaEnvelope = 0.0
-    private static var alphaSlow = 0.0
-    private static var alphaMidSlow = 0.0
     /// 上一次报过的"能不能读"。只在支持状态**变化**时写一行日志（同一格式会被设好几次）。
     private static var didLogFormat = false
     private static var didLogSupportedValue = false
@@ -145,17 +123,10 @@ enum AudioFeatures {
     private static var envLow = 0.0
     private static var envMid = 0.0
     private static var envHigh = 0.0
-    /// 三路慢包络。
-    private static var slowLow = 0.0
-    private static var slowMid = 0.0
-    private static var slowHigh = 0.0
-    /// 每一路上次 onset 的音频时间（毫秒），-1 = 还没有。
-    private static var lastLowMs = -1.0
-    private static var lastHighMs = -1.0
 
-    /// 时间只按"走过的帧数"换算：render 线程不取时间，也就不受系统时钟跳变影响。
-    private static var elapsedFrames: UInt64 = 0
-    private static var blocksSeen: UInt64 = 0
+    /// 两路判定器与它的历史缓冲（在 `setActive(true)` 里分配一次）。
+    private static var detector: AudioOnsetDetector?
+    private static var detectorStorage: UnsafeMutablePointer<Float>?
 
     private static var callbacks: UInt64 = 0
     private static var blockFrames: UInt32 = 0
@@ -183,6 +154,13 @@ enum AudioFeatures {
             // 主线程：分配一次，render 线程只写不扩容。
             scratch = UnsafeMutablePointer<Float>.allocate(capacity: scratchCapacity)
         }
+        if value, detectorStorage == nil {
+            // 两路各一段历史。主线程分配，render 线程只写不扩容。
+            let storage = UnsafeMutablePointer<Float>.allocate(capacity: historyCapacity * 2)
+            storage.initialize(repeating: 0, count: historyCapacity * 2)
+            detectorStorage = storage
+            detector = AudioOnsetDetector(storage: storage, historyCapacityPerBand: historyCapacity)
+        }
         if !value {
             low = 0
             high = 0
@@ -194,12 +172,7 @@ enum AudioFeatures {
             envLow = 0
             envMid = 0
             envHigh = 0
-            slowLow = 0
-            slowMid = 0
-            slowHigh = 0
-            lastLowMs = -1
-            lastHighMs = -1
-            blocksSeen = 0
+            detector?.reset()
             blockFrames = 0
             blockHostTime = 0
             onsets = (Onset(), Onset(), Onset(), Onset())
@@ -241,10 +214,7 @@ enum AudioFeatures {
         let alphaLow = supported ? 1 - exp(-2 * Double.pi * lowCutoffHz / rate) : 0
         let alphaHighCut = supported ? 1 - exp(-2 * Double.pi * highCutoffHz / rate) : 0
         let alphaEnvelope = supported ? 1 - exp(-1 / (rate * envelopeSeconds)) : 0
-        // 慢包络是**每窗**更新一次，所以系数按"一窗多少秒"算，不是按采样点。
-        let windowSeconds = Double(windowFrames) / rate
-        let alphaSlow = supported ? 1 - exp(-windowSeconds / slowSeconds) : 0
-        let alphaMidSlow = supported ? 1 - exp(-windowSeconds / midSlowSeconds) : 0
+        let rateChanged = abs(sampleRate - rate) > 0.5
 
         os_unfair_lock_lock(lock)
         // 同一个 unit 上可能先来 Spotify 内部的中间格式、后来硬件格式：float32 的那份优先，
@@ -256,8 +226,8 @@ enum AudioFeatures {
             self.alphaLow = alphaLow
             self.alphaHighCut = alphaHighCut
             self.alphaEnvelope = alphaEnvelope
-            self.alphaSlow = alphaSlow
-            self.alphaMidSlow = alphaMidSlow
+            // 采样率一换，hop 的长度就变了：历史里那些能量按旧 hop 算的，清掉重来。
+            if rateChanged { detector?.reset() }
         }
         let shouldLog = !didLogFormat || didLogSupportedValue != supported
         if shouldLog {
@@ -294,7 +264,6 @@ enum AudioFeatures {
             return noErr
         }
 
-        elapsedFrames &+= UInt64(numberFrames)
         let buffers = UnsafeMutableAudioBufferListPointer(ioData)
 
         // 把这一块统一成 mono：非交错是"一个 buffer 一个声道"，交错是"一个 buffer N 个声道"。
@@ -337,8 +306,6 @@ enum AudioFeatures {
         blockFrames = numberFrames
         blockHostTime = timeStamp?.pointee.mHostTime ?? 0
 
-        let blockStartMs = Double(elapsedFrames - UInt64(numberFrames)) * 1000 / sampleRate
-
         var totalAll2 = 0.0
         var blockPeak = 0.0
         var blockLowPeak = 0.0
@@ -347,7 +314,11 @@ enum AudioFeatures {
 
         while windowStart < frames {
             let windowEnd = min(windowStart + windowFrames, frames)
+            let windowLength = windowEnd - windowStart
             var windowPeak = 0.0
+            var windowLow2 = 0.0
+            var windowMid2 = 0.0
+            var windowHigh2 = 0.0
             var index = windowStart
             while index < windowEnd {
                 let mono = Double(scratch[index])
@@ -358,10 +329,16 @@ enum AudioFeatures {
                 let lowSignal = lpLow2
                 let midSignal = lpHighCut - lpLow1
                 let highSignal = mono - lpHighCut
-                // 15ms 平方包络：先把相位抹平，再拿幅度。
-                envLow += alphaEnvelope * (lowSignal * lowSignal - envLow)
-                envMid += alphaEnvelope * (midSignal * midSignal - envMid)
-                envHigh += alphaEnvelope * (highSignal * highSignal - envHigh)
+                let lowEnergy = lowSignal * lowSignal
+                let midEnergy = midSignal * midSignal
+                let highEnergy = highSignal * highSignal
+                // 15ms 平方包络：只给显示（封面律动 / 轰鸣）用，判定看的是 hop 均方。
+                envLow += alphaEnvelope * (lowEnergy - envLow)
+                envMid += alphaEnvelope * (midEnergy - envMid)
+                envHigh += alphaEnvelope * (highEnergy - envHigh)
+                windowLow2 += lowEnergy
+                windowMid2 += midEnergy
+                windowHigh2 += highEnergy
                 totalAll2 += mono * mono
                 let magnitude = abs(mono)
                 if magnitude > windowPeak { windowPeak = magnitude }
@@ -370,52 +347,38 @@ enum AudioFeatures {
             if windowPeak > blockPeak { blockPeak = windowPeak }
 
             let rmsLow = envLow.squareRoot()
-            let rmsMid = envMid.squareRoot()
             let rmsHigh = envHigh.squareRoot()
             if rmsLow > blockLowPeak { blockLowPeak = rmsLow }
             if rmsHigh > blockHighPeak { blockHighPeak = rmsHigh }
 
-            // 判定用的是**上一窗结束时**的慢包络；判完再让它追上来。
-            if blocksSeen > warmupBlocks, windowPeak > peakFloor {
-                let onsetMs = blockStartMs + Double(windowEnd) * 1000 / sampleRate
-                let offsetSeconds = Float(Double(windowEnd) / sampleRate)
-                // 军鼓的主体会漏进低频：没有"低频占优"这一道，它会冒充底鼓。
-                let lowDominant = rmsLow > rmsHigh * lowDominance
-                if rmsLow > lowFloor, lowDominant,
-                   rmsLow - slowLow > max(lowFloor * 0.5, slowLow * (lowRatio - 1)),
-                   onsetMs - lastLowMs > lowRefractoryMs {
-                    lastLowMs = onsetMs
+            if windowLength > 0, let hit = detector?.hop(
+                low: Float(windowLow2 / Double(windowLength)),
+                high: Float(windowHigh2 / Double(windowLength)),
+                mid: Float(windowMid2 / Double(windowLength)),
+                hostTime: blockHostTime,
+                offset: Float(Double(windowStart) / sampleRate),
+                hopSeconds: Double(windowLength) / sampleRate
+            ) {
+                if let kick = hit.kick {
                     emit(
                         band: 0,
-                        strength: Float(min(1, rmsLow / (lowFloor * 4))),
-                        hostTime: blockHostTime,
-                        offsetSeconds: offsetSeconds
+                        strength: kick.strength,
+                        hostTime: kick.hostTime,
+                        offsetSeconds: kick.offsetSeconds
                     )
                 }
-                // 高频要有 mid 的旁证（军鼓/拍手的身板），否则踩镲也会打一下。
-                let midRisen = rmsMid > midFloor
-                    && rmsMid - slowMid > max(midFloor * 0.5, slowMid * (midRatio - 1))
-                if rmsHigh > highFloor, midRisen,
-                   rmsHigh - slowHigh > max(highFloor * 0.5, slowHigh * (highRatio - 1)),
-                   onsetMs - lastHighMs > highRefractoryMs {
-                    lastHighMs = onsetMs
+                if let snare = hit.snare {
                     emit(
                         band: 1,
-                        strength: Float(min(1, rmsHigh / (highFloor * 4))),
-                        hostTime: blockHostTime,
-                        offsetSeconds: offsetSeconds
+                        strength: snare.strength,
+                        hostTime: snare.hostTime,
+                        offsetSeconds: snare.offsetSeconds
                     )
                 }
             }
 
-            slowLow += alphaSlow * (rmsLow - slowLow)
-            slowMid += alphaMidSlow * (rmsMid - slowMid)
-            slowHigh += alphaSlow * (rmsHigh - slowHigh)
-
             windowStart = windowEnd
         }
-
-        blocksSeen &+= 1
         let frameCount = Double(frames)
         // 显示值取这一块里包络的**峰值**：取块尾那一瞬的话，鼓点早衰减没了，封面律动会变弱。
         low = Float(min(1, blockLowPeak * lowDisplayGain))

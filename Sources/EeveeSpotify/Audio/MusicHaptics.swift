@@ -14,8 +14,15 @@ import UIKit
 /// `AVAudioSession.outputLatency`（蓝牙很大）再补 `lead`（Core Haptics 从排定时刻到
 /// 峰值的那一段）。**迟到超过 `latestTap` 的整记丢弃** —— 宁可少一下，也不打成 off-beat。
 ///
-/// 与界面触感（`HapticFeedback`）是两套开关：那边管"点界面回不回震"（`hapticsEnabled`），
-/// 这边管"跟不跟歌震"（`musicHapticsEnabled`）。
+/// 为什么有一条自己的 120Hz 泵，而不是跟着主线程的显示链接走：
+/// · 判定已经带了时间戳，但"读到它"越晚，能排的时刻越接近现在，甚至已经迟到；
+///   挂在主线程上时，歌词滚动、页面转场都会把这一拍推后几十毫秒，超过 `latestTap`
+///   就被丢掉 —— 用户听起来就是"丢拍"。8.3ms 的专用定时器把这段抖动压到可以忽略；
+/// · Core Haptics 的对象因此全部归 `queue` 所有，主线程只负责开关与"试一下"。
+///
+/// 每一记都是一个**预建的 player**（频带 × 三档强度），不是临时 `makePlayer`：
+/// 建 pattern/player 是毫秒级的分配，密鼓段落里它会同时拖后排程并偶发失败（`try?`
+/// 会把失败吞掉，表现为"这一下没了"）。强度档变了才重建这一套。
 ///
 /// 没有 Core Haptics 的机器（iPad、模拟器）退回 UIKit 的 `impactOccurred`：只有一下，
 /// 没有轰鸣 —— 但也不会因此什么都不震。
@@ -45,13 +52,26 @@ enum MusicHaptics {
     /// 单条 continuous 事件的长度；`loopEnabled` 让它在歌曲里接得上。
     private static let rumbleLength: TimeInterval = 30
 
-    /// 引擎起不来时的重试间隔（每拍重试等于自找卡顿）。
-    private static let startRetryAfter: CFTimeInterval = 2
+    /// 泵的节拍：120Hz（8.3ms）。
+    private static let pumpInterval: TimeInterval = 1.0 / 120
+    /// 引擎起不来时的重试间隔；健康启动会把它清零。
+    private static let startRetryAfter: CFTimeInterval = 1
 
-    /// 逐次诊断的预算：一首长歌最多这么多行，别把日志刷爆。
+    /// 每一记的强度分三档预建 player：档数再多只是多建几个对象，分辨率用户分不出来。
+    private static let bucketCount = 3
+    private static let bucketIntensity: [Float] = [0.40, 0.70, 1.0]
+
     private static let tapLogBudget = 400
 
-    // MARK: - 状态
+    // MARK: - 队列与泵
+
+    /// 触感的全部 Core Haptics 状态都在这个队列上；主线程只投递开 / 关 / 试一下。
+    private static let queue = DispatchQueue(label: "eevee.musicHaptics", qos: .userInteractive)
+
+    private static var pump: DispatchSourceTimer?
+    private static var didLogPump = false
+
+    // MARK: - 状态（只属于 queue）
 
     private static var engine: CHHapticEngine?
     private static var engineRunning = false
@@ -65,6 +85,12 @@ enum MusicHaptics {
     /// 低频包络第一次掉到 `rumbleStop` 之下的时刻（0 = 现在不在下面）。
     private static var rumbleQuietSince: CFTimeInterval = 0
 
+    /// 预建的 player：下标 = 频带 × `bucketCount` + 强度档。
+    private static var players: [CHHapticPatternPlayer] = []
+    /// 这一套 player 是按哪个强度建的（强度档改了要重建）。
+    private static var playersStrength: Float = -1
+
+    private static var lastCallbacks: UInt64 = 0
     private static var lastSeenSerial: UInt64 = 0
     private static var primed = false
 
@@ -87,56 +113,77 @@ enum MusicHaptics {
         }
     }
 
+    /// 前台且触感开着时由 `AudioReactiveEngine` 起；幂等。
+    static func startPump() {
+        guard pump == nil else { return }
+        let timer = DispatchSource.makeTimerSource(queue: queue)
+        timer.schedule(deadline: .now(), repeating: pumpInterval, leeway: .milliseconds(1))
+        timer.setEventHandler { tick() }
+        pump = timer
+        timer.resume()
+        if !didLogPump {
+            didLogPump = true
+            writeDebugLog(
+                "[\(logTag)] haptics pump on — \(Int(1 / pumpInterval))Hz on its own queue,"
+                    + " taps at hostTime + output latency + \(Int(lead * 1000))ms,"
+                    + " late ones (> \(Int(latestTap * 1000))ms) dropped"
+            )
+        }
+    }
+
+    /// 关开关 / 退到后台：先收轰鸣、再停引擎，最后取消定时器。
+    static func stopPump() {
+        guard let timer = pump else { return }
+        pump = nil
+        queue.async {
+            timer.setEventHandler {}
+            timer.cancel()
+            finishOnQueue()
+        }
+    }
+
     /// 设置页那颗「试一下」：走同一个引擎、同一档强度，能当场分辨"引擎没反应"和"设置没生效"。
     static func testTap() {
-        guard isForeground else { return }
-        guard let engine = ensureEngine() else {
-            HapticFeedback.musicKick(intensity: CGFloat(intensity))
-            return
+        queue.async {
+            if let engine = ensureEngine() {
+                playTransient(intensity: intensity, sharpness: kickSharpness, at: engine.currentTime, engine: engine)
+            } else {
+                DispatchQueue.main.async {
+                    HapticFeedback.musicKick(intensity: CGFloat(intensity))
+                }
+            }
         }
-        playTransient(
-            intensity: intensity,
-            sharpness: kickSharpness,
-            at: engine.currentTime,
-            engine: engine
-        )
     }
 
-    /// 关开关 / 音频停：轰鸣必须先收掉（不然静音之后还在嗡），引擎也停。
-    static func reset() {
-        if let player = rumblePlayer, let engine = engine {
-            _ = try? player.stop(atTime: engine.currentTime)
-        }
-        rumblePlayer = nil
-        rumbleLevel = 0
-        rumbleQuietSince = 0
-        lastRumbleCommandAt = 0
+    // MARK: - 泵
 
-        lastSeenSerial = 0
-        primed = false
-        loggedTaps = 0
-        didLogBudget = false
-
-        if let engine = engine, engineRunning {
-            engine.stop(completionHandler: nil)
-        }
-        engineRunning = false
-        lastStartAttempt = 0
-    }
-
-    /// 一拍：消费这一拍新到的 onset、再用低频包络驱动轰鸣。
-    ///
-    /// - Parameter isFresh: 这一拍有没有读到新的音频回调（false = 音频停了 / 暂停 / 切歌）。
-    static func consume(_ snapshot: AudioFeatures.Snapshot, isFresh: Bool, now: CFTimeInterval) {
-        guard UserDefaults.musicHapticsEnabled, isForeground else { return }
-
-        guard let engine = ensureEngine() else {
-            // 没有 Core Haptics：退回"每拍最多一下"的 UIKit 触感。
-            if isFresh { consumeWithoutCoreHaptics(snapshot) }
+    private static func tick() {
+        guard pump != nil, UserDefaults.musicHapticsEnabled else {
+            settleIfNeeded()
             return
         }
 
-        guard isFresh else {
+        let snapshot = AudioFeatures.snapshot()
+        let now = CACurrentMediaTime()
+        let fresh = snapshot.callbacks != lastCallbacks
+        lastCallbacks = snapshot.callbacks
+
+        guard let engine = ensureEngine() else {
+            if fresh, let onset = freshOnsets(snapshot).last {
+                // 没有 Core Haptics：退回"每拍最多一下"的 UIKit 触感（要回主线程）。
+                let level = CGFloat(intensity * (0.45 + 0.55 * min(max(onset.strength, 0), 1)))
+                DispatchQueue.main.async {
+                    if onset.band == 0 {
+                        HapticFeedback.musicKick(intensity: level)
+                    } else {
+                        HapticFeedback.musicSnare(intensity: level * 0.85)
+                    }
+                }
+            }
+            return
+        }
+
+        guard fresh else {
             // 音频停了：先让序号重新对齐（下一段不要补打上一段的旧事件），再把轰鸣收掉。
             primed = false
             settleRumble(now: now, engine: engine)
@@ -147,6 +194,43 @@ enum MusicHaptics {
             play(onset, now: now, engine: engine)
         }
         driveRumble(snapshot.low, now: now, engine: engine)
+    }
+
+    /// 开关关掉之后：把轰鸣收掉，引擎留着（下次打开立刻能用）。
+    private static func settleIfNeeded() {
+        guard let player = rumblePlayer, let engine = engine, engineRunning else { return }
+        _ = try? player.stop(atTime: engine.currentTime)
+        rumblePlayer = nil
+        rumbleLevel = 0
+        rumbleQuietSince = 0
+        lastRumbleCommandAt = 0
+        primed = false
+    }
+
+    /// 彻底停：收轰鸣、停引擎、清预建 player（下次打开按当时的强度重建）。
+    private static func finishOnQueue() {
+        if let player = rumblePlayer, let engine = engine {
+            _ = try? player.stop(atTime: engine.currentTime)
+        }
+        rumblePlayer = nil
+        rumbleLevel = 0
+        rumbleQuietSince = 0
+        lastRumbleCommandAt = 0
+
+        players = []
+        playersStrength = -1
+
+        if let engine, engineRunning {
+            engine.stop(completionHandler: nil)
+        }
+        engineRunning = false
+        lastStartAttempt = 0
+
+        lastCallbacks = 0
+        lastSeenSerial = 0
+        primed = false
+        loggedTaps = 0
+        didLogBudget = false
     }
 
     // MARK: - onset
@@ -172,18 +256,15 @@ enum MusicHaptics {
         .sorted { $0.serial < $1.serial }
     }
 
-    /// 打一下：频带决定脆度，强度由 onset 的绝对响度折算，时刻由 `hostTime` 决定。
+    /// 打一下：频带决定脆度，强度决定档位，时刻由 `hostTime` 决定。
     private static func play(_ onset: AudioFeatures.Onset, now: CFTimeInterval, engine: CHHapticEngine) {
         let hit = min(max(onset.strength, 0), 1)
-        let level = intensity * (0.45 + 0.55 * hit)
-        let sharpness = onset.band == 0 ? kickSharpness : snareSharpness
-
         guard let at = scheduledTime(onset, now: now, engine: engine) else {
-            logTap(onset, level: level, delay: nil)
+            logTap(onset, level: hit, delay: nil)
             return
         }
-        playTransient(intensity: level, sharpness: sharpness, at: at, engine: engine)
-        logTap(onset, level: level, delay: at - engine.currentTime)
+        playTransient(onset: onset, at: at, engine: engine)
+        logTap(onset, level: hit, delay: at - engine.currentTime)
     }
 
     /// 这一记应该排在哪一刻（引擎时基）。返回 nil = 太迟了，丢弃。
@@ -282,6 +363,87 @@ enum MusicHaptics {
         logOnce("[\(logTag)] rumble stopped")
     }
 
+    // MARK: - 输出
+
+    /// 预建的 player 打一下；player 失效时按同一套参数重建一个再试。
+    ///
+    /// 重启用的是 `start(atTime:)`：transient 的 player 可以反复启动，省掉每一下一次
+    /// pattern 构造与 player 分配。
+    private static func playTransient(
+        onset: AudioFeatures.Onset,
+        at time: TimeInterval,
+        engine: CHHapticEngine
+    ) {
+        let strength = intensity
+        if abs(strength - playersStrength) > 0.01 || players.isEmpty {
+            rebuildPlayers(strength: strength, engine: engine)
+        }
+        let hit = min(max(onset.strength, 0), 1)
+        let bucket = min(bucketCount - 1, Int(Float(bucketCount) * hit))
+        let index = Int(onset.band) * bucketCount + bucket
+        guard index < players.count else { return }
+
+        if (try? players[index].start(atTime: time)) != nil { return }
+
+        if let player = makePlayer(band: onset.band, bucket: bucket, strength: strength, engine: engine) {
+            players[index] = player
+            _ = try? player.start(atTime: time)
+        }
+    }
+
+    private static func rebuildPlayers(strength: Float, engine: CHHapticEngine) {
+        var built: [CHHapticPatternPlayer] = []
+        for band in 0..<2 {
+            for bucket in 0..<bucketCount {
+                guard let player = makePlayer(band: UInt8(band), bucket: bucket, strength: strength, engine: engine) else {
+                    continue
+                }
+                built.append(player)
+            }
+        }
+        // 建不全就整套留空：半套 player 的下标会和频带 × 档位错位。
+        players = built.count == 2 * bucketCount ? built : []
+        playersStrength = built.count == 2 * bucketCount ? strength : -1
+    }
+
+    private static func makePlayer(
+        band: UInt8,
+        bucket: Int,
+        strength: Float,
+        engine: CHHapticEngine
+    ) -> CHHapticPatternPlayer? {
+        let parameters = [
+            CHHapticEventParameter(
+                parameterID: .hapticIntensity,
+                value: min(max(bucketIntensity[min(bucket, bucketCount - 1)] * strength, 0), 1)
+            ),
+            CHHapticEventParameter(
+                parameterID: .hapticSharpness,
+                value: band == 0 ? kickSharpness : snareSharpness
+            ),
+        ]
+        let event = CHHapticEvent(eventType: .hapticTransient, parameters: parameters, relativeTime: 0)
+        guard let pattern = try? CHHapticPattern(events: [event], parameters: []) else { return nil }
+        return try? engine.makePlayer(with: pattern)
+    }
+
+    /// 一次性播放（预览用）：没有预建档位，直接建一个。
+    private static func playTransient(
+        intensity: Float,
+        sharpness: Float,
+        at time: TimeInterval,
+        engine: CHHapticEngine
+    ) {
+        let parameters = [
+            CHHapticEventParameter(parameterID: .hapticIntensity, value: min(max(intensity, 0), 1)),
+            CHHapticEventParameter(parameterID: .hapticSharpness, value: min(max(sharpness, 0), 1)),
+        ]
+        let event = CHHapticEvent(eventType: .hapticTransient, parameters: parameters, relativeTime: 0)
+        guard let pattern = try? CHHapticPattern(events: [event], parameters: []) else { return }
+        guard let player = try? engine.makePlayer(with: pattern) else { return }
+        _ = try? player.start(atTime: time)
+    }
+
     // MARK: - 引擎
 
     /// 拿到一个已经 start 过的引擎；起不来就返回 nil（退回 UIKit 那条路）。
@@ -306,15 +468,19 @@ enum MusicHaptics {
                 return nil
             }
             fresh.isAutoShutdownEnabled = true
-            // 被系统停掉 / 被要求重启时只把标记放下：下一拍由这里重新 start。
+            // 被系统停掉 / 被要求重启：清掉"运行中"标记，下一拍立刻重起（不留 2 秒空窗）。
             fresh.stoppedHandler = { _ in
                 engineRunning = false
                 rumblePlayer = nil
+                players = []
+                playersStrength = -1
                 lastStartAttempt = 0
             }
             fresh.resetHandler = {
                 engineRunning = false
                 rumblePlayer = nil
+                players = []
+                playersStrength = -1
                 lastStartAttempt = 0
             }
             engine = fresh
@@ -331,44 +497,9 @@ enum MusicHaptics {
         engineRunning = true
         if !didLogEngineRunning {
             didLogEngineRunning = true
-            writeDebugLog(
-                "[\(logTag)] Core Haptics engine running — taps are scheduled at"
-                    + " hostTime + output latency + \(Int(lead * 1000))ms,"
-                    + " late ones (> \(Int(latestTap * 1000))ms) dropped"
-            )
+            writeDebugLog("[\(logTag)] Core Haptics engine running")
         }
         return created
-    }
-
-    private static func playTransient(
-        intensity: Float,
-        sharpness: Float,
-        at time: TimeInterval,
-        engine: CHHapticEngine
-    ) {
-        let parameters = [
-            CHHapticEventParameter(parameterID: .hapticIntensity, value: min(max(intensity, 0), 1)),
-            CHHapticEventParameter(parameterID: .hapticSharpness, value: min(max(sharpness, 0), 1)),
-        ]
-        let event = CHHapticEvent(eventType: .hapticTransient, parameters: parameters, relativeTime: 0)
-        guard let pattern = try? CHHapticPattern(events: [event], parameters: []) else { return }
-        guard let player = try? engine.makePlayer(with: pattern) else { return }
-        _ = try? player.start(atTime: time)
-    }
-
-    // MARK: - 没有 Core Haptics 的那条路
-
-    /// 每拍最多一下：没有排程能力，至少不要糊成一片。
-    private static func consumeWithoutCoreHaptics(_ snapshot: AudioFeatures.Snapshot) {
-        let onsets = freshOnsets(snapshot)
-        guard let onset = onsets.last else { return }
-        let hit = min(max(onset.strength, 0), 1)
-        let level = CGFloat(intensity * (0.45 + 0.55 * hit))
-        if onset.band == 0 {
-            HapticFeedback.musicKick(intensity: level)
-        } else {
-            HapticFeedback.musicSnare(intensity: level * 0.85)
-        }
     }
 
     // MARK: - 日志
@@ -387,7 +518,6 @@ enum MusicHaptics {
         writeDebugLog(
             "[\(logTag)] tap \(onset.band == 0 ? "kick" : "snare")"
                 + " str=\(String(format: "%.2f", onset.strength))"
-                + " int=\(String(format: "%.2f", level))"
                 + " at=\(scheduled)"
         )
     }
@@ -401,10 +531,5 @@ enum MusicHaptics {
     private static func logOnce(_ message: String) {
         guard UserDefaults.detailedLogging else { return }
         writeDebugLog(message)
-    }
-
-    private static var isForeground: Bool {
-        // 本文件只编进 App 主体（不进 appex），`UIApplication.shared` 安全。
-        UIApplication.shared.applicationState == .active
     }
 }

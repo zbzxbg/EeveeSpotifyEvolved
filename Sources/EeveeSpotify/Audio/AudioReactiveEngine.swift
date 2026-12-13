@@ -3,14 +3,16 @@ import Foundation
 import QuartzCore
 import UIKit
 
-/// 音频驱动功能的 30Hz 驱动层：把 `AudioFeatures` 的快照变成两条现场指令。
+/// 音频驱动功能的驱动层：把 `AudioFeatures` 的快照变成封面律动，并在需要时把触感那条泵启动。
 ///
 /// 分工：
 /// · render 线程只往 `AudioFeatures` 里写（不分配、不加锁等待）；
-/// · 这里**在主线程**按 30Hz 读快照 → 一条包络（attack 快、release 慢）→ 分发给
-///   `CoverPulse`（封面律动）与 `MusicHaptics`（音乐触感）。
+/// · 封面律动在**主线程**按 30Hz 读快照 —— 它跟着屏幕刷新走，晚一两帧看不出来；
+/// · 音乐触感不走这条路：它有自己的 120Hz 定时器（`MusicHaptics.startPump`），
+///   不挂在主线程上。触感晚 30ms 就是"拍不准"，而在主线程读快照时，歌词滚动、页面转场
+///   都会把它推后，超过 50ms 的直接被丢掉 —— 那是"丢拍"。
 ///
-/// 前台用 CADisplayLink 对齐显示刷新；失去活跃状态时同时停止时钟与 PCM 分析，
+/// 前台用 CADisplayLink 对齐显示刷新；失去活跃状态时同时停止时钟、触感泵与 PCM 分析，
 /// 避免后台音频仍在播放时继续计算没有消费方的特征。
 final class AudioReactiveEngine: NSObject {
 
@@ -38,7 +40,6 @@ final class AudioReactiveEngine: NSObject {
     private var startedAt: CFTimeInterval = 0
     private var envelope: Double = 0
     private var pulseRunning = false
-    private var hapticsRunning = false
     private var tickRateHz = 30
     private var didLogStart = false
     private var didLogAudio = false
@@ -108,6 +109,7 @@ final class AudioReactiveEngine: NSObject {
         displayLink = link
         tickRateHz = 30
         updateTickRate()
+        MusicHaptics.startPump()
         if !didLogStart {
             didLogStart = true
             writeDebugLog(
@@ -134,18 +136,15 @@ final class AudioReactiveEngine: NSObject {
         )
     }
 
-    /// 触感开着时把这一拍提到 60Hz。
-    ///
-    /// onset 已经带了时间戳，但消费得越晚、打出去也越晚：30Hz 那档最多晚 33ms。
-    /// 只看封面律动时留在 30Hz 省电。
+    /// 显示链接固定 30Hz：它只驱动封面律动，触感已经移到自己的 120Hz 泵上，
+    /// 这里再提到 60Hz 只是多耗电。
     private func updateTickRate() {
-        let wanted = UserDefaults.musicHapticsEnabled ? 60 : 30
-        guard wanted != tickRateHz, let link = displayLink else { return }
-        tickRateHz = wanted
+        guard tickRateHz != 30, let link = displayLink else { return }
+        tickRateHz = 30
         link.preferredFrameRateRange = CAFrameRateRange(
             minimum: 20,
             maximum: 60,
-            preferred: Float(wanted)
+            preferred: 30
         )
     }
 
@@ -154,11 +153,10 @@ final class AudioReactiveEngine: NSObject {
         displayLink = nil
         envelope = 0
         pulseRunning = false
-        hapticsRunning = false
         // 关开关要**当场**把封面缩放 / field 透明度放回去：留着 1.02 的变换没人收，
         // 下次再开会对不上"当前幅度"。
         CoverPulse.reset()
-        MusicHaptics.reset()
+        MusicHaptics.stopPump()
     }
 
     /// 主线程一拍。**不碰音频线程**：`AudioFeatures.snapshot()` 只是把锁短暂拿一下。
@@ -212,14 +210,6 @@ final class AudioReactiveEngine: NSObject {
             // 只关掉律动、留触感时 ticker 不会停 ⇒ 这里必须当场把封面/field 写回静止值。
             pulseRunning = false
             CoverPulse.reset()
-        }
-        if UserDefaults.musicHapticsEnabled {
-            hapticsRunning = true
-            MusicHaptics.consume(snapshot, isFresh: fresh, now: now)
-        } else if hapticsRunning {
-            // 同上：关掉触感后要让 `primed` 归位，否则再打开时会用冻结的基准补打一下。
-            hapticsRunning = false
-            MusicHaptics.reset()
         }
     }
 }

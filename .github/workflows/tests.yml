@@ -668,6 +668,16 @@ jobs:
                  -o audio-dsp-tests
           ./audio-dsp-tests
 
+      # 音乐触感的 onset 判定（`AudioOnsetDetector`）。拍准不准、丢不丢拍全在这个纯算术层：
+      # 时刻必须取起涨的第一个 hop、长响段之后与稳定重音必须都成立、持续音与纯高频不许误报。
+      # 它跑在 render 线程上，本机没有 Swift 工具链，这里是它在打包之前唯一被编译并运行的地方。
+      - name: Music haptics onset detector (kick / snare)
+        run: |
+          swiftc Sources/EeveeSpotify/Audio/AudioOnsetDetector.swift \
+                 Tests/AudioOnsetDetector/main.swift \
+                 -o audio-onset-detector-tests
+          ./audio-onset-detector-tests
+
       - name: Imported lyrics parsers (LRC / SPL / YRC)
         run: |
           swiftc Sources/EeveeSpotify/Lyrics/Import/ImportedLyricsParser.swift \

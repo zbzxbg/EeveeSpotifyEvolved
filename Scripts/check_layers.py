@@ -34,6 +34,7 @@ SOURCES = ROOT / "Sources/EeveeSpotify"
 # Glob → why it is on the render thread.
 RENDER_GLOBS = {
     "Audio/AudioDSP*.swift": "wraps the source unit's render callback",
+    "Audio/AudioOnsetDetector.swift": "decides kick and snare hits on the render thread",
     "Audio/Karaoke/KaraokeEngine.swift": "runs before DSP on every render buffer",
 }
 
