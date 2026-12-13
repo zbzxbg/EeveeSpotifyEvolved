@@ -112,6 +112,15 @@ jobs:
       # 落后一处不会报错，只会让"装得上、启动加载不了"的静默失效重新出现。
       - name: Guard — iOS deploy target agreement
         run: python3 Scripts/check_deploy_target.py
+      # 两条边界（见 `docs/layers.md`）：
+      #   · **实时音频路径**（`Audio/AudioDSP*.swift`、`KaraokeEngine.swift`，按 glob 匹配 ⇒
+      #     新加的 `AudioDSP*.swift` 默认受管）只许 import Foundation / AudioToolbox /
+      #     CoreAudio / os / Darwin / Accelerate，且不许出现 FileManager / Bundle / NSLog /
+      #     print —— 这条线上分配一次、加一次锁，听感就是一次卡顿，严重时 watchdog 杀进程；
+      #   · `Privacy/` 与 `Flags/` 的判定层不许引入 UIKit / SwiftUI：它们要在后台控制器里
+      #     回答"拦不拦这条请求""这个 flag 是什么值"，一旦牵到设置页就不再是无 UI 的。
+      - name: Guard — layers (render path, privacy, flags)
+        run: python3 Scripts/check_layers.py
       - name: Guard — balanced braces / strings (Tests)
         run: python3 Tools/eevee-hookfinder/swift_brace_check.py Tests
       # The AltStore source is generated from an IPA: every value AltStore
@@ -654,6 +663,7 @@ jobs:
       - name: Audio DSP filters (biquad EQ + presets)
         run: |
           swiftc Sources/EeveeSpotify/Audio/AudioDSPFilters.swift \
+                 Sources/EeveeSpotify/Audio/AudioImpulse.swift \
                  Tests/AudioDSP/main.swift \
                  -o audio-dsp-tests
           ./audio-dsp-tests
