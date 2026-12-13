@@ -886,3 +886,7 @@ spotify_features_lyrics_lazy_fetch = "Lazy lyrics fetch";
 spotify_features_lyrics_lazy_fetch_note = "Let Spotify wait until the lyrics page opens before fetching. Handy for comparing it against the prefetch we do.";
 local_files_editing = "Editing";
 local_files_edit_now_playing = "Edit what is playing";
+local_files_import = "Import audio files";
+local_files_import_footer = "The file is copied into Spotify's own Documents folder, and its Local Files list picks it up right away.";
+local_files_import_done = "Imported.";
+local_files_import_failed = "Could not import that file.";

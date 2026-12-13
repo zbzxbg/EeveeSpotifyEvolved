@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// 「本地文件」页：给导入的本地音频补「艺人 / 歌名 / Spotify 曲目 id」。
 ///
@@ -19,9 +20,27 @@ struct EeveeLocalFilesSettingsView: View {
     @State private var spotifyID = ""
     @State private var saved: [(path: String, override: LocalTrackOverride)] = []
     @State private var errorText: String?
+    @State private var isImporting = false
+    @State private var importResult: String?
 
     var body: some View {
         List {
+            Section(
+                header: Text("local_files_import".localized),
+                footer: Text("local_files_import_footer".localized)
+            ) {
+                Button {
+                    isImporting = true
+                } label: {
+                    Label("local_files_import".localized, systemImage: "square.and.arrow.down")
+                }
+                if let importResult {
+                    Text(importResult)
+                        .font(.footnote)
+                        .foregroundColor(.secondary)
+                }
+            }
+
             Section(header: Text("local_files_now_playing".localized)) {
                 if let currentPath {
                     HStack {
@@ -109,6 +128,54 @@ struct EeveeLocalFilesSettingsView: View {
             }
         }
         .onAppear(perform: reload)
+        .fileImporter(
+            isPresented: $isImporting,
+            allowedContentTypes: [.mp3, .mpeg4Audio, .aiff, .wav, .audio],
+            allowsMultipleSelection: true
+        ) { result in
+            switch result {
+            case .success(let urls):
+                let copied = urls.filter { copyIntoDocuments($0) != nil }.count
+                importResult = copied > 0
+                    ? "local_files_import_done".localized
+                    : "local_files_import_failed".localized
+            case .failure:
+                importResult = "local_files_import_failed".localized
+            }
+        }
+    }
+
+    // MARK: - 导入
+
+    /// 把选中的文件拷进 Spotify 自己的 `Documents/`。
+    ///
+    /// 本地文件列表跟着这个目录走（拷进去就会出现在列表里），所以我们只做拷贝：
+    /// 不碰它自己的导入记录，也就不需要调它的私有导入管理器。
+    private func copyIntoDocuments(_ url: URL) -> URL? {
+        let accessed = url.startAccessingSecurityScopedResource()
+        defer { if accessed { url.stopAccessingSecurityScopedResource() } }
+
+        guard let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else {
+            return nil
+        }
+
+        var destination = documents.appendingPathComponent(url.lastPathComponent)
+        var suffix = 2
+        while FileManager.default.fileExists(atPath: destination.path) {
+            let base = url.deletingPathExtension().lastPathComponent
+            let ext = url.pathExtension
+            let name = ext.isEmpty ? "\(base) \(suffix)" : "\(base) \(suffix).\(ext)"
+            destination = documents.appendingPathComponent(name)
+            suffix += 1
+        }
+
+        do {
+            try FileManager.default.copyItem(at: url, to: destination)
+            return destination
+        } catch {
+            writeDebugLog("[LocalFiles] import failed: \(error.localizedDescription)")
+            return nil
+        }
     }
 
     // MARK: - 数据

@@ -869,3 +869,7 @@ spotify_features_lyrics_lazy_fetch = "歌词懒加载";
 spotify_features_lyrics_lazy_fetch_note = "让 Spotify 等到歌词页打开才去取词，方便和我们自己的预取做对照。";
 local_files_editing = "正在编辑";
 local_files_edit_now_playing = "编辑正在播放的";
+local_files_import = "导入音频文件";
+local_files_import_footer = "文件会拷进 Spotify 自己的 Documents 目录，本地文件列表会立刻出现它。";
+local_files_import_done = "已导入。";
+local_files_import_failed = "这个文件没能导入。";
