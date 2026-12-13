@@ -545,6 +545,13 @@ audio_effects_autoeq_footer = "Import AutoEq's ParametricEQ file for your headph
 audio_effects_autoeq_import = "Import AutoEq file";
 audio_effects_autoeq_remove = "Remove correction";
 audio_effects_autoeq_error = "That file has no readable AutoEq filters.";
+audio_effects_impulse = "Convolution";
+audio_effects_impulse_footer = "Runs an imported .wav impulse response over the chain, the way headphone correction files (DDC) are meant to be used. Only the first 1024 samples are used — about 21 ms at 48 kHz — so this is for short corrections, not reverb.";
+audio_effects_impulse_enabled = "Use the impulse response";
+audio_effects_impulse_mix = "Dry/wet";
+audio_effects_impulse_import = "Import .wav impulse";
+audio_effects_impulse_remove = "Remove impulse response";
+audio_effects_impulse_error = "That file is not a WAV we can read: 8/16/24/32-bit PCM or 32/64-bit float, mono or stereo.";
 
 
 hide_mini_player_bar = "Hide the mini player bar";

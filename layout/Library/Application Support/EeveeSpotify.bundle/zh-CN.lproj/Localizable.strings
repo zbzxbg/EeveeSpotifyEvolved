@@ -543,6 +543,13 @@ audio_effects_autoeq_footer = "导入 AutoEq 为这副耳机生成的 Parametric
 audio_effects_autoeq_import = "导入 AutoEq 文件";
 audio_effects_autoeq_remove = "移除校正";
 audio_effects_autoeq_error = "这个文件里没有可读的 AutoEq 滤波器。";
+audio_effects_impulse = "卷积";
+audio_effects_impulse_footer = "把导入的 .wav 脉冲响应跑在效果链上，耳机校正文件（DDC）就是按这个用法做的。只用文件的前 1024 个样本（48 kHz 下约 21 ms），所以这是短冲激校正，不是混响。";
+audio_effects_impulse_enabled = "使用脉冲响应";
+audio_effects_impulse_mix = "干湿比";
+audio_effects_impulse_import = "导入 .wav 脉冲";
+audio_effects_impulse_remove = "移除脉冲响应";
+audio_effects_impulse_error = "这个文件不是能读的 WAV：需要 8/16/24/32 位 PCM 或 32/64 位浮点，单声道或立体声。";
 
 
 hide_mini_player_bar = "隐藏迷你播放条";

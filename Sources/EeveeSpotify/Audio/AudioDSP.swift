@@ -68,6 +68,24 @@ enum AudioDSP {
     private static var companderParameters = AudioDSPCompander.Parameters.bypass
     private static var crossfeedSettings = AudioDSPCrossfeed.bypass
 
+    // MARK: - 脉冲响应（卷积）
+
+    /// 卷积写在逐样本链里（`convolve`），不在块上：链上其余每一段都是逐样本的，
+    /// 插在块上就得为它单独维护一套块边界与状态，而收益只有一次循环的外提。
+    private static let impulseCapacity = AudioDSPImpulseTaps.maximum
+    /// 主线程按"这份 IR + 这个采样率"算好的抽头，等 render 在块首取走。
+    private static var pendingImpulseTaps: UnsafeMutablePointer<Double> =
+        makeZeros(impulseCapacity * maxChannels)
+    private static var pendingImpulseTapCount = 0
+    private static var pendingImpulseStereo = false
+    /// `pendingImpulseTaps` 换过几次；render 发现它变了才做那一次拷贝。
+    private static var impulseGeneration: UInt32 = 0
+    /// 已经发布出去的抽头来自哪一份 IR（`AudioDSPImpulseLibrary.token`）与哪个采样率。
+    private static var publishedImpulseToken = -1
+    private static var publishedImpulseRate = 0.0
+    /// 湿/干比（0 = 直通，1 = 全湿）。开关只看 `AudioDSP.enabled`，这里只留比例。
+    private static var impulseMix = 0.0
+
     /// 被包装过回调的源单元（只为状态提示与日志：`nil` 说明这次启动还没接管）。
     private(set) static var wrappedUnit: AudioUnit?
 
@@ -110,6 +128,22 @@ enum AudioDSP {
     private static var renderLimiterGain = 1.0
     /// 只有 DSP 打开时限幅才生效：关闭时的淡出必须真的逐位回到原声。
     private static var renderLimiterActive = false
+
+    /// 卷积：抽头（每声道 `impulseCapacity` 个）与历史（每声道两倍长，见 `convolve`）。
+    private static var renderImpulseTaps: UnsafeMutablePointer<Double> =
+        makeZeros(impulseCapacity * maxChannels)
+    private static var renderImpulseHistory: UnsafeMutablePointer<Double> =
+        makeZeros(impulseCapacity * maxChannels * 2)
+    private static let renderImpulseCursors: UnsafeMutablePointer<Int> = {
+        let pointer = UnsafeMutablePointer<Int>.allocate(capacity: maxChannels)
+        pointer.initialize(repeating: 0, count: maxChannels)
+        return pointer
+    }()
+    private static var renderImpulseTapCount = 0
+    private static var renderImpulseStereo = false
+    private static var renderImpulseMix = 0.0
+    private static var renderImpulseTargetMix = 0.0
+    private static var renderImpulseSeen: UInt32 = 0
 
     /// 每个块（≈23ms）把“当前系数”往“目标系数”拉近的比例。
     ///
@@ -176,6 +210,7 @@ enum AudioDSP {
             AudioTapService.ensureInstalled()
         }
         AudioDSPAutoEq.applyStoredChain()
+        AudioDSPImpulseLibrary.loadStored()
         AudioDSPDeviceProfiles.start()
         reloadParameters()
         startTickerIfNeeded()
@@ -221,6 +256,7 @@ enum AudioDSP {
         balance = min(max(newBalance, -1), 1)
         if sampleRate > 0 {
             recomputeCoefficientsLocked()
+            recomputeImpulseLocked()
         }
         os_unfair_lock_unlock(lock)
     }
@@ -283,6 +319,7 @@ enum AudioDSP {
             sourceFormat = format
             sampleRate = format.mSampleRate
             recomputeCoefficientsLocked()
+            recomputeImpulseLocked()
             resetCounter &+= 1
             if !didLogFormat {
                 didLogFormat = true
@@ -304,6 +341,7 @@ enum AudioDSP {
         if let format = sourceFormat, format.mSampleRate > 0 {
             sampleRate = format.mSampleRate
             recomputeCoefficientsLocked()
+            recomputeImpulseLocked()
             resetCounter &+= 1
         }
         if !didLogWrapped {
@@ -340,6 +378,44 @@ enum AudioDSP {
         companderParameters = AudioDSPCompander.parameters(amount: companderAmount, speed: companderSpeed, sampleRate: sampleRate)
         crossfeedSettings = AudioDSPCrossfeed.settings(level: crossfeedLevel, sampleRate: sampleRate)
         limiterRelease = AudioDSPLimiter.releaseCoefficient(sampleRate: sampleRate)
+    }
+
+    /// 把当前这一份 IR 按现在的采样率算成抽头，交给 render 侧取用（持锁调用）。
+    ///
+    /// 只在"换了一份 IR"「采样率变了」时重算并发布：滑杆每动一下都会走到这里，而重采样
+    /// 1024 个抽头虽然不贵，也没有理由每次重做。
+    private static func recomputeImpulseLocked() {
+        guard let impulse = AudioDSPImpulseLibrary.current, sampleRate > 0 else {
+            // 没装 IR 时湿声比例必须是 0：抽头为 0 的卷积返回 0，混进去就是静音。
+            impulseMix = 0
+            return
+        }
+        impulseMix = min(max(UserDefaults.dspImpulseMix, 0), 1)
+
+        let alreadyPublished = publishedImpulseToken == AudioDSPImpulseLibrary.token
+            && abs(publishedImpulseRate - sampleRate) <= 0.5
+            && pendingImpulseTapCount > 0
+        guard !alreadyPublished else { return }
+
+        let taps = impulse.taps(sampleRate: sampleRate, limit: impulseCapacity)
+        guard let first = taps.first else {
+            impulseMix = 0
+            return
+        }
+        let stereo = taps.count > 1
+        for channel in 0..<maxChannels {
+            // 单声道 IR 两个声道共用同一条：两声道各用一半（右声道没有第二条）才是错的。
+            let source = stereo ? taps[min(channel, taps.count - 1)] : first
+            let base = channel * impulseCapacity
+            for index in 0..<impulseCapacity {
+                pendingImpulseTaps[base + index] = index < source.count ? source[index] : 0
+            }
+        }
+        pendingImpulseTapCount = min(first.count, impulseCapacity)
+        pendingImpulseStereo = stereo
+        publishedImpulseToken = AudioDSPImpulseLibrary.token
+        publishedImpulseRate = sampleRate
+        impulseGeneration &+= 1
     }
 
     private static func startTickerIfNeeded() {
@@ -402,6 +478,7 @@ enum AudioDSP {
                 renderCrossfeedSettings = crossfeedSettings
                 renderCrossfeedTargetMix = crossfeedSettings.isBypass ? 0 : 1
                 renderLimiterRelease = limiterRelease
+                renderImpulseTargetMix = impulseMix
             } else {
                 // 关闭时的目标 = 恒等：系数往恒等滑，信号就淡回原声。
                 setTargetsIdentity()
@@ -410,6 +487,16 @@ enum AudioDSP {
             renderLimiterActive = enabled
             if resetCounter != renderResetSeen {
                 renderResetSeen = resetCounter
+                statesResetRequested = true
+            }
+            if impulseGeneration != renderImpulseSeen {
+                renderImpulseSeen = impulseGeneration
+                renderImpulseTapCount = pendingImpulseTapCount
+                renderImpulseStereo = pendingImpulseStereo
+                for index in 0..<(impulseCapacity * maxChannels) {
+                    renderImpulseTaps[index] = pendingImpulseTaps[index]
+                }
+                // 换 IR 等于换了一条滤波器：历史里留着的是上一条的尾巴，不清会听到一段混响。
                 statesResetRequested = true
             }
             os_unfair_lock_unlock(lock)
@@ -475,6 +562,12 @@ enum AudioDSP {
             renderCrossfeedPreviousInput[channel] = 0
         }
         renderLimiterGain = 1
+        for index in 0..<(impulseCapacity * maxChannels * 2) {
+            renderImpulseHistory[index] = 0
+        }
+        for channel in 0..<maxChannels {
+            renderImpulseCursors[channel] = 0
+        }
     }
 
     /// 把"当前"系数摆成恒等（b0 = 1，其余 0），前置 1.0、压缩器与交叉馈送退到 0 ——
@@ -488,6 +581,7 @@ enum AudioDSP {
         renderBalanceRight = 1
         renderCompanderMix = 0
         renderCrossfeedMix = 0
+        renderImpulseMix = 0
     }
 
     private static func setTargetsIdentity() {
@@ -499,6 +593,7 @@ enum AudioDSP {
         renderTargetBalanceRight = 1
         renderCompanderTargetMix = 0
         renderCrossfeedTargetMix = 0
+        renderImpulseTargetMix = 0
     }
 
     private static func setIdentity(_ coefficients: UnsafeMutablePointer<Double>, index: Int) {
@@ -529,6 +624,7 @@ enum AudioDSP {
             && abs(renderBalanceRight - 1) <= 1e-6
             && abs(renderCompanderMix) <= 1e-6
             && abs(renderCrossfeedMix) <= 1e-6
+            && abs(renderImpulseMix) <= 1e-6
     }
 
     /// 逐块把"当前系数 / 前置 / 两个混入量"往目标推一步。
@@ -563,6 +659,11 @@ enum AudioDSP {
         renderCrossfeedMix = abs(crossfeedMixDifference) < 1e-6
             ? renderCrossfeedTargetMix
             : renderCrossfeedMix + crossfeedMixDifference * coefficientSmoothing
+
+        let impulseMixDifference = renderImpulseTargetMix - renderImpulseMix
+        renderImpulseMix = abs(impulseMixDifference) < 1e-6
+            ? renderImpulseTargetMix
+            : renderImpulseMix + impulseMixDifference * coefficientSmoothing
     }
 
     private static func smooth(_ current: UnsafeMutablePointer<Double>,
@@ -730,6 +831,11 @@ enum AudioDSP {
             value = y
         }
 
+        if renderImpulseTapCount > 0, renderImpulseMix > 1e-4 || renderImpulseTargetMix > 1e-4 {
+            let wet = convolve(channel: channel, input: value)
+            value += (wet - value) * renderImpulseMix
+        }
+
         if renderCompanderMix > 1e-4 || renderCompanderTargetMix > 1e-4 {
             var envelope = AudioDSPCompander.Envelope(magnitude: renderCompanderEnvelopes[channel])
             let gain = envelope.gain(for: value, parameters: renderCompanderParameters)
@@ -738,6 +844,32 @@ enum AudioDSP {
             value += (wet - value) * renderCompanderMix
         }
         return value
+    }
+
+    /// 一个声道做一次 FIR（参考实现的指针版，见 `AudioDSPFIR`）。
+    ///
+    /// 历史缓冲每声道 `2 × impulseCapacity`：写入时同一拍写两份，读第 `i` 个抽头用
+    /// `limit + cursor - i`，下标恒在 `1 … 2 × limit - 1`，每抽头省掉一次取模。
+    @inline(__always)
+    private static func convolve(channel: Int, input: Double) -> Double {
+        let limit = impulseCapacity
+        let historyBase = channel * limit * 2
+        let tapsBase = (renderImpulseStereo ? min(channel, maxChannels - 1) : 0) * limit
+
+        var cursor = renderImpulseCursors[channel]
+        if cursor >= limit { cursor = 0 }
+        renderImpulseHistory[historyBase + cursor] = input
+        renderImpulseHistory[historyBase + limit + cursor] = input
+
+        var accumulator = 0.0
+        let readBase = historyBase + limit + cursor
+        for index in 0..<renderImpulseTapCount {
+            accumulator += renderImpulseTaps[tapsBase + index] * renderImpulseHistory[readBase - index]
+        }
+
+        cursor += 1
+        renderImpulseCursors[channel] = cursor >= limit ? 0 : cursor
+        return accumulator
     }
 
     private static func markBroken() {

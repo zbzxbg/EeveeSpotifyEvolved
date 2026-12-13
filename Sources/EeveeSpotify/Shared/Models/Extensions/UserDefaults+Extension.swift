@@ -68,6 +68,10 @@ extension UserDefaults {
     private static let dspBalanceKey = "dspBalance"
     private static let dspAutoEqTextKey = "dspAutoEqText"
     private static let dspAutoEqNameKey = "dspAutoEqName"
+    /// 导入的脉冲响应（卷积）：开关、显示名、湿/干比。波形本身在容器里，不在键里。
+    private static let dspImpulseEnabledKey = "dspImpulseEnabled"
+    private static let dspImpulseNameKey = "dspImpulseName"
+    private static let dspImpulseMixKey = "dspImpulseMix"
     private static let dumpViewTreeKey = "dumpViewTree"
     /// 「更详细的日志记录」的总键：合并「转储视图树」与「转储 customize 响应体」两颗旧开关。
     private static let detailedLoggingKey = "detailedLogging"
@@ -807,6 +811,42 @@ extension UserDefaults {
             } else {
                 container.removeObject(forKey: dspAutoEqNameKey)
             }
+        }
+    }
+
+    /// 卷积（导入的脉冲响应）开关，默认关。
+    static var dspImpulseEnabled: Bool {
+        get {
+            container.object(forKey: dspImpulseEnabledKey) as? Bool ?? false
+        }
+        set {
+            container.set(newValue, forKey: dspImpulseEnabledKey)
+        }
+    }
+
+    /// 导入的 IR 文件名，只用来在设置页显示；波形在容器里（见 `AudioDSPImpulseStore`）。
+    static var dspImpulseName: String? {
+        get {
+            let value = container.string(forKey: dspImpulseNameKey)
+            return value?.isEmpty == false ? value : nil
+        }
+        set {
+            if let newValue, !newValue.isEmpty {
+                container.set(newValue, forKey: dspImpulseNameKey)
+            } else {
+                container.removeObject(forKey: dspImpulseNameKey)
+            }
+        }
+    }
+
+    /// 湿/干比：0 = 只留原声，1 = 只留卷积结果（校正类 IR 通常要 1）。
+    static var dspImpulseMix: Double {
+        get {
+            let raw = container.object(forKey: dspImpulseMixKey) as? Double ?? 1
+            return min(max(raw, 0), 1)
+        }
+        set {
+            container.set(min(max(newValue, 0), 1), forKey: dspImpulseMixKey)
         }
     }
 

@@ -10,6 +10,10 @@ import Foundation
 /// · 1 kHz 上 +6 dB / −6 dB 的稳态增益要贴近 10^(±6/20)；
 /// · 十段全 +12 dB 串联不许出 NaN、不许无界放大；
 /// · 预设形状正确（10 段、在范围内、前置留下余量）。
+///
+/// 卷积那一半（`AudioImpulse`）也钉在这里：WAV 的两条解码路径（PCM / float）与块对齐、
+/// 采样率不一致时的重采样与抽头截断、以及逐样本 FIR 的下标与分块不变性 —— 同一套下标在
+/// 渲染线程上以指针形式重写了一遍，抄错一位的症状只会是"声音变成噪声"，不是崩溃。
 
 var failures = 0
 
@@ -645,6 +649,147 @@ for c in pushedGraphicEQ.coefficients(sampleRate: sampleRate) {
     if abs(c.a2) >= 1 { graphicEQStable = false }
 }
 require(graphicEQStable, "the graphic curve designs finite, stable coefficients")
+
+// MARK: - 卷积：WAV 解析、重采样、逐样本 FIR
+
+/// 拼接小端字节。WAV 的每个字段都是小端，手写一遍比引 AVFoundation 更省事（也才能在 CI 跑）。
+func littleEndian<T: FixedWidthInteger>(_ value: T) -> [UInt8] {
+    var output: [UInt8] = []
+    var copy = value
+    for _ in 0..<MemoryLayout<T>.size {
+        output.append(UInt8(truncatingIfNeeded: copy))
+        copy >>= 8
+    }
+    return output
+}
+
+func wavChunk(_ identifier: String, _ body: [UInt8]) -> [UInt8] {
+    var output = Array(identifier.utf8) + littleEndian(UInt32(body.count)) + body
+    if body.count % 2 == 1 { output.append(0) }
+    return output
+}
+
+func makeWav(
+    format: UInt16,
+    channels: UInt16,
+    sampleRate: UInt32,
+    bits: UInt16,
+    payload: [UInt8],
+    extraChunk: [UInt8] = []
+) -> Data {
+    let blockAlign = UInt16(channels * (bits / 8))
+    var fmt: [UInt8] = []
+    fmt += littleEndian(format)
+    fmt += littleEndian(channels)
+    fmt += littleEndian(sampleRate)
+    fmt += littleEndian(sampleRate * UInt32(blockAlign))
+    fmt += littleEndian(blockAlign)
+    fmt += littleEndian(bits)
+    let body = wavChunk("fmt ", fmt) + extraChunk + wavChunk("data", payload)
+    let header: [UInt8] = Array("RIFF".utf8) + littleEndian(UInt32(4 + body.count)) + Array("WAVE".utf8)
+    return Data(header + body)
+}
+
+// 16 位单声道：峰值已经到 1，归一化不会改动值。
+let monoPayload = littleEndian(UInt16(bitPattern: 0))
+    + littleEndian(UInt16(bitPattern: 16384))
+    + littleEndian(UInt16(bitPattern: -16384))
+    + littleEndian(UInt16(bitPattern: 32767))
+let monoSixteen = AudioDSPImpulse.wav(
+    makeWav(format: 1, channels: 1, sampleRate: 44100, bits: 16, payload: monoPayload),
+    name: "mono-16.wav"
+)
+let monoSixteenValues = monoSixteen?.channels ?? []
+require(monoSixteenValues.count == 1, "a 16-bit mono WAV parses to one channel")
+require(abs((monoSixteen?.sampleRate ?? 0) - 44100) < 0.5, "the WAV keeps the file's own sample rate")
+let monoSamples = monoSixteenValues.first ?? []
+require(monoSamples.count == 4, "every frame of the data chunk becomes a sample")
+require(abs(monoSamples[1] - 0.5) < 1e-9 && abs(monoSamples[2] + 0.5) < 1e-9,
+        "16-bit PCM decodes sign-correctly")
+
+// 32 位 float 立体声 + 一个奇数长度的 LIST 块（块之间按字对齐，漏掉那一个补位就读到垃圾）。
+var floatPayload: [UInt8] = []
+for value in [Float(0.25), Float(-0.25), Float(0.5), Float(-0.5)] {
+    floatPayload += littleEndian(value.bitPattern)
+}
+let stereoFloat = AudioDSPImpulse.wav(
+    makeWav(
+        format: 3, channels: 2, sampleRate: 48000, bits: 32,
+        payload: floatPayload,
+        extraChunk: wavChunk("LIST", Array("abc".utf8))
+    ),
+    name: "stereo-float.wav"
+)
+let stereoChannels = stereoFloat?.channels ?? []
+require(stereoChannels.count == 2, "a float stereo WAV parses to two channels")
+let left = stereoChannels.first ?? []
+let right = stereoChannels.count > 1 ? stereoChannels[1] : []
+require(left.count == 2 && right.count == 2, "interleaved frames split into two channels")
+require(abs(left[0] - (0.25 / 0.5)) < 1e-9 && abs(right[0] + (0.25 / 0.5)) < 1e-9,
+        "stereo samples stay on their own channel")
+require(abs(left[0] / right[0] + 1) < 1e-9, "the two channels keep their relative gain")
+
+require(AudioDSPImpulse.wav(Data("not a riff".utf8), name: "x") == nil, "a non-RIFF blob is rejected")
+require(AudioDSPImpulse.wav(Data(), name: "x") == nil, "an empty file is rejected")
+let silent = AudioDSPImpulse.wav(
+    makeWav(format: 1, channels: 1, sampleRate: 44100, bits: 16,
+            payload: littleEndian(UInt16(bitPattern: 0)) + littleEndian(UInt16(bitPattern: 0))),
+    name: "silent.wav"
+)
+require(silent == nil, "an all-zero impulse is rejected instead of muting the chain")
+
+// 采样率不一致时重采样；长度按比例缩，抽头数有上限。
+let longImpulse = AudioDSPImpulse(
+    name: "long",
+    sampleRate: 48000,
+    channels: [[Double](repeating: 0.5, count: 4000)]
+)
+let resampledTaps = longImpulse.taps(sampleRate: 44100, limit: AudioDSPImpulseTaps.maximum)
+require(resampledTaps.count == 1, "a mono impulse stays mono")
+require(resampledTaps[0].count == AudioDSPImpulseTaps.maximum,
+        "the taps are truncated to the cap")
+let sameRateTaps = longImpulse.taps(sampleRate: 48000, limit: 4000)
+require(sameRateTaps[0].count == 4000, "a matching sample rate keeps every tap")
+let downsampled = AudioDSPImpulse.resampled([Double](repeating: 1, count: 1000), from: 48000, to: 44100)
+require(abs(downsampled.count - 918) <= 2, "48 kHz → 44.1 kHz shortens the impulse by the rate ratio")
+
+// 逐样本 FIR：单位冲激是直通，两个抽头的核等于一次直接卷积，分块喂与整段喂结果相同。
+var delta = AudioDSPFIR(taps: [1])
+var deltaOk = true
+for value in [-1.0, -0.25, 0, 0.5, 1.0] {
+    if abs(delta.process(value) - value) > 1e-12 { deltaOk = false }
+}
+require(deltaOk, "a unit impulse convolves to a passthrough")
+
+let taps = [0.5, 0.25, -0.125]
+let input = [1.0, 0.0, 0.0, 0.0, 2.0, -1.0]
+var onePass = AudioDSPFIR(taps: taps)
+let onePassOutput = input.map { onePass.process($0) }
+var expected: [Double] = []
+for index in 0..<input.count {
+    var accumulator = 0.0
+    for tap in 0..<taps.count where index - tap >= 0 {
+        accumulator += taps[tap] * input[index - tap]
+    }
+    expected.append(accumulator)
+}
+require(zip(onePassOutput, expected).allSatisfy { pair in abs(pair.0 - pair.1) < 1e-12 },
+        "the FIR matches a direct convolution")
+
+var split = AudioDSPFIR(taps: taps)
+let firstHalf = input.prefix(3).map { split.process($0) }
+let secondHalf = input.suffix(3).map { split.process($0) }
+require(zip(onePassOutput, firstHalf + secondHalf).allSatisfy { pair in abs(pair.0 - pair.1) < 1e-12 },
+        "splitting the input at a block boundary changes nothing")
+
+var reset = AudioDSPFIR(taps: taps)
+_ = reset.process(1)
+reset.reset()
+var resetOk = true
+for index in 0..<input.count {
+    if abs(reset.process(input[index]) - expected[index]) > 1e-12 { resetOk = false }
+}
+require(resetOk, "reset clears the history")
 
 // MARK: - 结果
 

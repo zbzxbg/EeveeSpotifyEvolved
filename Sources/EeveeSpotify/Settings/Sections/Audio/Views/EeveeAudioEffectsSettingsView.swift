@@ -34,6 +34,9 @@ struct EeveeAudioEffectsSettingsView: View {
         "dspAutoEqName",
         "dspGraphicEQEnabled",
         "dspGraphicEQGains",
+        "dspImpulseEnabled",
+        "dspImpulseName",
+        "dspImpulseMix",
     ]
 
     /// 「自己调过」不是 `AudioDSPPreset` 的档位，但选择器要能显示它。
@@ -56,6 +59,11 @@ struct EeveeAudioEffectsSettingsView: View {
     @State private var autoEqFailed = false
     @State private var graphicEQEnabled = UserDefaults.dspGraphicEQEnabled
     @State private var graphicEQGains = UserDefaults.dspGraphicEQGains
+    @State private var impulseEnabled = UserDefaults.dspImpulseEnabled
+    @State private var impulseName = UserDefaults.dspImpulseName
+    @State private var impulseMix = UserDefaults.dspImpulseMix
+    @State private var isImportingImpulse = false
+    @State private var impulseFailed = false
 
     var body: some View {
         List {
@@ -207,6 +215,57 @@ struct EeveeAudioEffectsSettingsView: View {
                 }
 
                 Section(
+                    header: Text("audio_effects_impulse".localized),
+                    footer: Text("audio_effects_impulse_footer".localized)
+                ) {
+                    Toggle("audio_effects_impulse_enabled".localized, isOn: $impulseEnabled)
+                        .disabled(impulseName == nil)
+                        .onChange(of: impulseEnabled) { value in
+                            UserDefaults.dspImpulseEnabled = value
+                            AudioDSP.reloadParameters()
+                        }
+
+                    if let impulseName {
+                        Text(verbatim: impulseName)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+
+                        HStack(spacing: 10) {
+                            Text("audio_effects_impulse_mix".localized)
+                                .font(.caption)
+                                .foregroundColor(.secondary)
+                            Slider(value: $impulseMix, in: 0...1, step: 0.05)
+                                .onChange(of: impulseMix) { value in
+                                    UserDefaults.dspImpulseMix = value
+                                    AudioDSP.reloadParameters()
+                                }
+                            Text(verbatim: "\(Int((impulseMix * 100).rounded()))%")
+                                .font(.caption)
+                                .monospacedDigit()
+                                .foregroundColor(.secondary)
+                                .frame(width: 40, alignment: .trailing)
+                        }
+
+                        Button("audio_effects_impulse_remove".localized, role: .destructive) {
+                            AudioDSPImpulseLibrary.removeProfile()
+                            self.impulseName = nil
+                            impulseEnabled = false
+                            impulseFailed = false
+                        }
+                    } else {
+                        Button("audio_effects_impulse_import".localized) {
+                            isImportingImpulse = true
+                        }
+                    }
+
+                    if impulseFailed {
+                        Text("audio_effects_impulse_error".localized)
+                            .font(.footnote)
+                            .foregroundColor(.secondary)
+                    }
+                }
+
+                Section(
                     header: Text("audio_effects_balance".localized),
                     footer: Text("audio_effects_balance_description".localized)
                 ) {
@@ -296,6 +355,18 @@ struct EeveeAudioEffectsSettingsView: View {
                 autoEqFailed = true
             }
         }
+        .fileImporter(
+            isPresented: $isImportingImpulse,
+            allowedContentTypes: [.wav],
+            allowsMultipleSelection: false
+        ) { result in
+            switch result {
+            case .success(let urls):
+                if let url = urls.first { importImpulse(from: url) }
+            case .failure:
+                impulseFailed = true
+            }
+        }
         .onAppear {
             // 备份导入 / 别处改过键时，显示与运行态都对齐一次。
             // 先同步再读影子：开启按设备记住时，同步会先把这台设备的设置装进来。
@@ -336,6 +407,28 @@ struct EeveeAudioEffectsSettingsView: View {
         let imported = AudioDSPAutoEq.importProfile(text: text, name: url.lastPathComponent)
         autoEqName = UserDefaults.dspAutoEqName
         autoEqFailed = !imported
+    }
+
+    /// 读一份 `.wav` 脉冲响应并接到链上；失败只留一行提示，不动现有那一份。
+    ///
+    /// 导入成功就顺带打开开关：用户挑了文件之后最不希望看到的是"什么都没变"。
+    private func importImpulse(from url: URL) {
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer {
+            if scoped { url.stopAccessingSecurityScopedResource() }
+        }
+        guard let data = try? Data(contentsOf: url) else {
+            impulseFailed = true
+            return
+        }
+        let imported = AudioDSPImpulseLibrary.importProfile(data: data, name: url.lastPathComponent)
+        impulseName = UserDefaults.dspImpulseName
+        impulseFailed = !imported
+        if imported {
+            UserDefaults.dspImpulseEnabled = true
+            impulseEnabled = true
+        }
+        AudioDSP.reloadParameters()
     }
 
     // MARK: - 行
@@ -443,6 +536,10 @@ struct EeveeAudioEffectsSettingsView: View {
         autoEqName = UserDefaults.dspAutoEqName
         graphicEQEnabled = UserDefaults.dspGraphicEQEnabled
         graphicEQGains = UserDefaults.dspGraphicEQGains
+        impulseEnabled = UserDefaults.dspImpulseEnabled
+        impulseName = UserDefaults.dspImpulseName
+        impulseMix = UserDefaults.dspImpulseMix
+        impulseFailed = false
         autoEqFailed = false
     }
 }
