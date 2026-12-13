@@ -4,29 +4,34 @@ import UIKit
 /// 本地文件的标签与内嵌封面。
 ///
 /// Spotify 对导入的本地曲目只给了 `local_file_path` / `is_local` 和一份**由文件名生成**的
-/// 元数据：没有艺人、没有封面、没有曲目 id。文件本身是带标签的（m4a 的 `©nam`/`©ART`/
-/// `covr`，mp3 的 ID3v2，flac 的 Vorbis comment），用 `AVURLAsset` 读一次就都有 ——
-/// 歌词检索、封面、锁屏、播放页都靠这一份。
+/// 元数据：没有艺人、没有封面、没有曲目 id。文件本身可能带标签（m4a 的 `©nam`/`©ART`/
+/// `covr`，mp3 的 ID3v2，flac 的 Vorbis comment），用 `AVURLAsset` 读一次就都有。
 ///
-/// 三条纪律：
+/// 三种来源的优先级（从高到低）：
+/// 1. **用户手填**（`LocalTrackOverrides`）—— 按文件路径存，可以只填歌名/艺人，
+///    也可以填一个 Spotify 曲目 id 让取词链路当成真正的曲目；
+/// 2. **文件标签**；
+/// 3. **文件名拆分**（`LocalTrackNaming.splitArtistTitle`，只在上面两样都没有时用）。
+///
+/// 两条纪律：
 /// · **每个路径只读一次**：`SPTPlayerTrack.metadata()` 在热路径上（一次会话几百次调用），
 ///   不能每次去解析文件头；
-/// · **读不到就当没有**：没有标签、路径不存在、格式不支持一律退回文件名拆分，
-///   不抛错、不阻塞；
-/// · **不猜艺人**：文件名里的 `A - B` 只在**完全没有标签**时才拆，拆出来的是
-///   「左=艺人、右=歌名」（见 `LocalTrackNaming.splitArtistTitle`）。
+/// · **读不到就当没有**：没有标签、路径不存在、格式不支持一律退回下一档，不抛错、不阻塞。
 final class LocalTrackMetadata {
 
     struct Info {
         let path: String
-        /// 合成 id（22 位 base64url）：本地曲目在 Spotify 侧没有 id，缓存与"同一首歌吗"
+        /// 合成 id（22 位 base62）：本地曲目在 Spotify 侧没有 id，缓存与"同一首歌吗"
         /// 的判定需要一个稳定键，见 `LocalTrackNaming.syntheticIdentifier`。
         let identifier: String
         let title: String?
         let artist: String?
         let album: String?
         let artwork: UIImage?
-        /// 标题与艺人来自文件自身的标签（而不是文件名拆分）。界面上的歌名只由这种覆盖。
+        /// 用户手填的 Spotify 曲目 id（22 位 base62）；没填为 nil。
+        let spotifyTrackID: String?
+        /// 标题与艺人是否**足够可信到可以覆盖界面上的歌名**（来自用户手填或文件标签，
+        /// 而不是文件名拆分）。
         let fromTags: Bool
     }
 
@@ -64,6 +69,7 @@ final class LocalTrackMetadata {
             artist: split.artist,
             album: info.album,
             artwork: info.artwork,
+            spotifyTrackID: info.spotifyTrackID,
             fromTags: false
         )
         return info
@@ -75,30 +81,27 @@ final class LocalTrackMetadata {
 
         let path = metadata["local_file_path"] ?? ""
         let rawTitle = metadata["title"] ?? ""
+        let identifier = LocalTrackNaming.syntheticIdentifier(for: path.isEmpty ? rawTitle : path)
 
-        if !path.isEmpty {
-            if let cached = cachedInfo(forPath: path) {
-                return cached
-            }
-            if let read = readTags(at: path) {
-                store(read)
-                if read.title != nil || read.artist != nil {
-                    return read
-                }
-                return read.addingFilenameFallback(rawTitle)
-            }
+        let file = fileInfo(forPath: path)
+        let manual = path.isEmpty ? nil : LocalTrackOverrides.override(for: path)
+
+        // 没有手填、文件标签也够用：直接沿用文件那一份（里面已经带封面）。
+        if manual == nil, let file, file.title != nil || file.artist != nil {
+            return file.addingFilenameFallback(rawTitle)
         }
 
-        // 没有可用路径（或文件已经不在了）：只能按文件名拆。
-        return Info(
+        let info = Info(
             path: path,
-            identifier: LocalTrackNaming.syntheticIdentifier(for: path.isEmpty ? rawTitle : path),
-            title: nil,
-            artist: nil,
-            album: nil,
-            artwork: nil,
-            fromTags: false
-        ).addingFilenameFallback(rawTitle)
+            identifier: identifier,
+            title: manual?.title.flatMap(Self.nonEmpty) ?? file?.title,
+            artist: manual?.artist.flatMap(Self.nonEmpty) ?? file?.artist,
+            album: file?.album,
+            artwork: file?.artwork,
+            spotifyTrackID: manual?.spotifyTrackID.flatMap(Self.nonEmpty),
+            fromTags: manual?.hasAnything ?? false
+        )
+        return info.addingFilenameFallback(rawTitle)
     }
 
     /// 本地曲目 URI（`spotify:local:…`）的合成 id。
@@ -130,7 +133,17 @@ final class LocalTrackMetadata {
         return false
     }
 
-    // MARK: - 读标签
+    // MARK: - 读文件
+
+    private func fileInfo(forPath path: String) -> Info? {
+        guard !path.isEmpty else { return nil }
+        if let cached = cachedInfo(forPath: path) {
+            return cached
+        }
+        guard let read = readTags(at: path) else { return nil }
+        store(read)
+        return read
+    }
 
     private func cachedInfo(forPath path: String) -> Info? {
         lock.lock()
@@ -148,7 +161,7 @@ final class LocalTrackMetadata {
     }
 
     private func readTags(at path: String) -> Info? {
-        guard FileManager.default.fileExists(atPath: path) else { return nil }
+        guard !path.isEmpty, FileManager.default.fileExists(atPath: path) else { return nil }
 
         let asset = AVURLAsset(url: URL(fileURLWithPath: path))
         var title: String?
@@ -179,6 +192,7 @@ final class LocalTrackMetadata {
             artist: artist,
             album: album,
             artwork: artwork,
+            spotifyTrackID: nil,
             fromTags: true
         )
     }
@@ -200,7 +214,8 @@ private extension LocalTrackMetadata.Info {
             artist: artist ?? split?.artist,
             album: album,
             artwork: artwork,
-            fromTags: false
+            spotifyTrackID: spotifyTrackID,
+            fromTags: fromTags
         )
     }
 }

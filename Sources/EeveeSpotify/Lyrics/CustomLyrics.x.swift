@@ -195,10 +195,15 @@ private func loadCustomLyricsForCurrentTrack() throws -> Lyrics {
         artistNames.insert(localArtist, at: 0)
     }
 
+    // 手填了真实 Spotify id 的本地曲目：取词链路把它当真正的曲目（只认 id 的源才有机会
+    // 命中），ISRC 也按这个 id 问。没填的话合成 id 只当缓存键，不去问那条接口。
+    let hasSpotifyID = (localInfo?.spotifyTrackID ?? "").isEmpty == false
+    let searchTrackID = localInfo?.spotifyTrackID ?? localInfo?.identifier ?? track.trackIdentifier
+
     let searchQuery = LyricsSearchQuery(
         title: title,
         primaryArtist: primaryArtist,
-        spotifyTrackId: localInfo?.identifier ?? track.trackIdentifier,
+        spotifyTrackId: searchTrackID,
         durationMs: track.trackDurationMilliseconds,
         // 全部艺人（`artist_name` / `artist_name:1` / …）—— 选歌判定要比对歌手，
         // 只靠 `primaryArtist` 会被同曲异名 / 翻唱骗过去。
@@ -209,11 +214,11 @@ private func loadCustomLyricsForCurrentTrack() throws -> Lyrics {
         // 这一首没有缓存时这里只挂一个后台请求，**本次不等**：取词链路有预算，
         // 多等一次往返会把本来够用的源挤出去。下一次（重播 / 切回来）就命中了。
         //
-        // 本地曲目没有 Spotify id（这里是合成 id），问那条接口只会 404。
-        isrc: localInfo == nil ? TrackISRC.cached(for: track.trackIdentifier) : nil
+        // 本地曲目没有 Spotify id（合成 id 问那条接口只会 404），除非用户手填了一个。
+        isrc: (localInfo == nil || hasSpotifyID) ? TrackISRC.cached(for: searchTrackID) : nil
     )
-    if localInfo == nil {
-        TrackISRC.prefetch(for: track.trackIdentifier)
+    if localInfo == nil || hasSpotifyID {
+        TrackISRC.prefetch(for: searchTrackID)
     }
 
     let options = UserDefaults.lyricsOptions

@@ -73,6 +73,15 @@ enum SettingsCatalog {
             destination: { _ in AnyView(EeveePatchingSettingsView()) }
         ),
         SettingsEntry(
+            id: "local_files",
+            group: .playback,
+            titleKey: "local_files",
+            iconName: "folder.badge.plus",
+            color: .teal,
+            aliases: ["local", "import", "本地", "导入", "音频"],
+            destination: { _ in AnyView(EeveeLocalFilesSettingsView()) }
+        ),
+        SettingsEntry(
             id: "sponsorblock",
             group: .playback,
             titleKey: "sponsorblock",
