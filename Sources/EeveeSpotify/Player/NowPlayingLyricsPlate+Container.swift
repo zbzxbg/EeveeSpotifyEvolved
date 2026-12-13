@@ -489,9 +489,12 @@ extension NowPlayingLyricsPlate {
     }
 
     static func currentTrackId() -> String? {
-        let id = (eeveeCurrentTrack())?
-            .trackIdentifier ?? ""
-        return id.isEmpty ? nil : id
+        guard let track = eeveeCurrentTrack() else { return nil }
+        let id = track.trackIdentifier
+        if !id.isEmpty { return id }
+        // 本地文件没有 Spotify id。空串会让"页内歌词"这一层当成没有曲目、整块跳过，
+        // 结果是歌词模式亮了、署名也在，但一行词都没有；用合成 id 当键。
+        return LocalTrackMetadata.shared.info(for: track)?.identifier
     }
 
     // MARK: - 日志与小工具
