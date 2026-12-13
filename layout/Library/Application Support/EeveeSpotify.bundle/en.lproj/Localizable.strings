@@ -884,3 +884,5 @@ reduce_interventions_flag_guest_books_ubi = "Guest-books card";
 reduce_interventions_flag_guest_books_ubi_description = "The audiobook card that points at books a podcast guest wrote.";
 spotify_features_lyrics_lazy_fetch = "Lazy lyrics fetch";
 spotify_features_lyrics_lazy_fetch_note = "Let Spotify wait until the lyrics page opens before fetching. Handy for comparing it against the prefetch we do.";
+local_files_editing = "Editing";
+local_files_edit_now_playing = "Edit what is playing";

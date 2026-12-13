@@ -6,10 +6,14 @@ import SwiftUI
 /// 元数据只有文件名（"艺人 - 歌名"整串、艺人为空）。只按标题去搜，最容易落到翻唱/卡拉
 /// OK 版上；补上艺人或者一个真实的 Spotify 曲目 id 之后，取词链路就能和普通曲目一样走。
 ///
-/// 填的条目按**文件路径**保存，只在本地文件上生效，不影响任何在线曲目。
+/// 填的条目按**文件路径**保存，只在本地文件上生效，不影响任何在线曲目。已保存的条目
+/// 可以再点开改（不必等那首歌重新播放）。
 struct EeveeLocalFilesSettingsView: View {
 
+    /// 正在播放的本地文件（进页面时算一次）。
     @State private var currentPath: String?
+    /// 当前正在编辑的那一条；默认就是正在播放的文件。
+    @State private var editingPath: String?
     @State private var title = ""
     @State private var artist = ""
     @State private var spotifyID = ""
@@ -18,15 +22,32 @@ struct EeveeLocalFilesSettingsView: View {
 
     var body: some View {
         List {
-            Section(
-                header: Text("local_files_now_playing".localized),
-                footer: Text("local_files_spotify_id_footer".localized)
-            ) {
+            Section(header: Text("local_files_now_playing".localized)) {
                 if let currentPath {
-                    Text(fileName(currentPath))
+                    HStack {
+                        Text(fileName(currentPath))
+                            .font(.footnote)
+                            .foregroundColor(.secondary)
+                        Spacer()
+                        Button("local_files_edit_now_playing".localized) {
+                            load(path: currentPath)
+                        }
+                        .font(.footnote)
+                    }
+                } else {
+                    Text("local_files_no_local_track".localized)
                         .font(.footnote)
                         .foregroundColor(.secondary)
+                }
+            }
 
+            if let editingPath {
+                Section(
+                    header: Text(
+                        "local_files_editing".localized + " · " + fileName(editingPath)
+                    ),
+                    footer: Text("local_files_spotify_id_footer".localized)
+                ) {
                     TextField("local_files_title".localized, text: $title)
                         .textInputAutocapitalization(.never)
                         .disableAutocorrection(true)
@@ -38,23 +59,19 @@ struct EeveeLocalFilesSettingsView: View {
                         .disableAutocorrection(true)
 
                     Button("local_files_save".localized) {
-                        save(path: currentPath)
+                        save(path: editingPath)
                     }
                     Button("local_files_clear".localized, role: .destructive) {
-                        LocalTrackOverrides.remove(for: currentPath)
-                        loadFields(for: currentPath)
+                        LocalTrackOverrides.remove(for: editingPath)
+                        load(path: editingPath)
                         reloadSaved()
                     }
-                } else {
-                    Text("local_files_no_local_track".localized)
-                        .font(.footnote)
-                        .foregroundColor(.secondary)
-                }
 
-                if let errorText {
-                    Text(errorText)
-                        .font(.footnote)
-                        .foregroundColor(.red)
+                    if let errorText {
+                        Text(errorText)
+                            .font(.footnote)
+                            .foregroundColor(.red)
+                    }
                 }
             }
 
@@ -68,16 +85,23 @@ struct EeveeLocalFilesSettingsView: View {
                         .foregroundColor(.secondary)
                 } else {
                     ForEach(saved, id: \.path) { item in
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(displayName(for: item))
-                            Text(fileName(item.path))
-                                .font(.caption)
-                                .foregroundColor(.secondary)
+                        Button {
+                            load(path: item.path)
+                        } label: {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(displayName(for: item))
+                                    .foregroundColor(.primary)
+                                Text(fileName(item.path))
+                                    .font(.caption)
+                                    .foregroundColor(.secondary)
+                            }
                         }
                     }
                     .onDelete { offsets in
                         for index in offsets {
-                            LocalTrackOverrides.remove(for: saved[index].path)
+                            let path = saved[index].path
+                            LocalTrackOverrides.remove(for: path)
+                            if path == editingPath { editingPath = nil }
                         }
                         reloadSaved()
                     }
@@ -91,10 +115,9 @@ struct EeveeLocalFilesSettingsView: View {
 
     private func reload() {
         currentPath = playingLocalPath()
-        if let currentPath {
-            loadFields(for: currentPath)
-        }
         reloadSaved()
+        if editingPath == nil { editingPath = currentPath }
+        if let editingPath { load(path: editingPath) }
     }
 
     private func reloadSaved() {
@@ -110,7 +133,9 @@ struct EeveeLocalFilesSettingsView: View {
         return path.isEmpty ? nil : path
     }
 
-    private func loadFields(for path: String) {
+    /// 把某一条（正在播放的或已保存的）读进编辑框。
+    private func load(path: String) {
+        editingPath = path
         let current = LocalTrackOverrides.override(for: path)
         title = current?.title ?? ""
         artist = current?.artist ?? ""
@@ -138,8 +163,8 @@ struct EeveeLocalFilesSettingsView: View {
         )
         LocalTrackOverrides.set(override, for: path)
         errorText = nil
-        loadFields(for: path)
         reloadSaved()
+        load(path: path)
     }
 
     private func trimmed(_ value: String) -> String? {

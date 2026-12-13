@@ -29,6 +29,17 @@ class SPTPlayerTrackHook: ClassHook<NSObject> {
             if let artist = info.artist, (meta["artist_name"] ?? "").isEmpty {
                 meta["artist_name"] = artist
             }
+
+            // 手填的曲目 id 一旦取到封面，就把它的图片 hash 写成 `spotify:image:` URI：
+            // 迷你播放条、库列表行、播放页壳都是 Spotify 自己的图片视图，只认这几个键，
+            // 不认我们手里的 UIImage。
+            if let trackID = info.spotifyTrackID,
+               let imageURI = LocalTrackArtwork.spotifyImageURI(for: trackID) {
+                meta["image_url"] = imageURI
+                meta["image_large_url"] = imageURI
+                meta["image_small_url"] = imageURI
+                meta["image_xlarge_url"] = imageURI
+            }
         }
 
         // 诊断日志已移除 —— 它的使命完成了：

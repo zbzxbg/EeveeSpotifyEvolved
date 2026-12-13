@@ -867,3 +867,5 @@ reduce_interventions_flag_guest_books_ubi = "嘉宾书推荐卡";
 reduce_interventions_flag_guest_books_ubi_description = "指向播客嘉宾所写书目的那张有声书卡。";
 spotify_features_lyrics_lazy_fetch = "歌词懒加载";
 spotify_features_lyrics_lazy_fetch_note = "让 Spotify 等到歌词页打开才去取词，方便和我们自己的预取做对照。";
+local_files_editing = "正在编辑";
+local_files_edit_now_playing = "编辑正在播放的";

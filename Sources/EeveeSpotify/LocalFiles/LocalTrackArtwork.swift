@@ -96,6 +96,28 @@ enum LocalTrackArtwork {
         )
     }
 
+    /// 封面地址里的 Spotify 图片 hash（`.../image/ab67616d…` 的最后一段）。
+    ///
+    /// 拿到它就能拼出 `spotify:image:<hash>`，写进曲目 metadata 的 `image_url` ——
+    /// Spotify 自己的图片视图（迷你播放条、库列表行、播放页壳）只认这几个键，
+    /// 不认我们手里的 UIImage。
+    static func imageID(for trackID: String) -> String? {
+        guard let url = coverURL(for: trackID) else { return nil }
+        let raw = url.lastPathComponent
+        let hexDigits = CharacterSet(charactersIn: "0123456789abcdefABCDEF")
+        guard raw.count >= 32,
+              raw.unicodeScalars.allSatisfy({ hexDigits.contains($0) }) else {
+            return nil
+        }
+        return raw
+    }
+
+    /// `spotify:image:` URI；还没取到封面时 nil。
+    static func spotifyImageURI(for trackID: String) -> String? {
+        guard let id = imageID(for: trackID) else { return nil }
+        return "spotify:image:\(id)"
+    }
+
     // MARK: - 没有封面时的占位
 
     /// 按「歌名 + 艺人」算一张渐变图。同一个键永远同一张，不同歌颜色不同。
