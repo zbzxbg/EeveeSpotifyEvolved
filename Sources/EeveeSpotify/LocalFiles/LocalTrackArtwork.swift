@@ -2,8 +2,8 @@ import UIKit
 
 /// 本地曲目的封面来源里，除了「文件内嵌图」之外的两档。
 ///
-/// 1. **用户填了 Spotify 曲目 id**：`/v1/tracks/<id>` 的 `album.images` 是公开 CDN 地址，
-///    取最大档交给现有封面管线（锁屏静帧、听歌页封面、歌词页模糊底用的是同一条链）。
+/// 1. **用户填了 Spotify 曲目 id**：公开的 oembed 接口按 id 返回一张 640 档 CDN 封面，
+///    取到之后交给现有封面管线（锁屏静帧、听歌页封面、歌词页模糊底用的是同一条链）。
 ///    没填 id 的文件拿不到这一档。
 /// 2. **什么都没有**：按「歌名 + 艺人」算一组确定的颜色画渐变，替代整块黑 ——
 ///    同一首歌每次都是同一组色，换歌会换色，不会出现随机闪烁。
@@ -37,7 +37,11 @@ enum LocalTrackArtwork {
         return hit
     }
 
-    /// 后台问一次 `/v1/tracks/<id>`；失败也记成"没有"，免得每首歌重打。
+    /// 后台问一次公开的 oembed 接口；失败也记成"没有"，免得每首歌重打。
+    ///
+    /// 为什么不是 Web API 的 `/v1/tracks/<id>`：那条要一个真正可用的 bearer，而播放器里
+    /// 能拿到的那个 token 对它回 404（同一个 id 在 oembed 上能正常取到封面）。oembed 不需要
+    /// 任何令牌，返回的头像就是 640 档的 CDN 地址。
     static func prefetch(trackID: String) {
         guard !trackID.isEmpty else { return }
         lock.lock()
@@ -48,33 +52,31 @@ enum LocalTrackArtwork {
         inFlight.insert(trackID)
         lock.unlock()
 
-        guard let token = spotifyAccessTokenSnapshot(), !token.isEmpty else {
+        guard let encoded = "https://open.spotify.com/track/\(trackID)"
+            .addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
+              let url = URL(string: "https://open.spotify.com/oembed?url=\(encoded)") else {
             finish(trackID, url: nil)
             return
         }
 
-        var request = URLRequest(url: URL(string: "https://api.spotify.com/v1/tracks/\(trackID)")!)
+        var request = URLRequest(url: url)
         request.httpMethod = "GET"
         request.timeoutInterval = 6
-        request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
 
         URLSession.shared.dataTask(with: request) { data, response, error in
             let status = (response as? HTTPURLResponse)?.statusCode ?? 0
             guard let data, error == nil, status == 200,
-                  let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                  let album = json["album"] as? [String: Any],
-                  let images = album["images"] as? [[String: Any]] else {
+                  let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
                 let reason = error.map { String(describing: $0) } ?? "-"
                 writeDebugLog("[LocalArt] \(trackID): lookup failed, status \(status), \(reason)")
                 finish(trackID, url: nil)
                 return
             }
 
-            // `images` 按面积从大到小排；第一张就是最大档。
-            let raw = images.compactMap { $0["url"] as? String }.first ?? ""
-            let url = raw.isEmpty ? nil : URL(string: raw)
-            finish(trackID, url: url)
+            let raw = (json["thumbnail_url"] as? String) ?? ""
+            let cover = raw.isEmpty ? nil : URL(string: raw)
+            finish(trackID, url: cover)
         }.resume()
     }
 
