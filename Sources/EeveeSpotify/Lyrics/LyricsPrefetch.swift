@@ -16,7 +16,8 @@ enum LyricsPrefetch {
     private static var finishedTrackId: String?
 
     static func consider(scrollsitaURL url: URL) {
-        guard !SpotifyResponsePatcher.isLyricsFeatureDisabled,
+        guard UserDefaults.lyricsPrefetchEnabled,
+              !SpotifyResponsePatcher.isLyricsFeatureDisabled,
               UserDefaults.lyricsSource.isReplacingLyrics,
               let trackId = trackId(fromScrollsitaURL: url) else { return }
 

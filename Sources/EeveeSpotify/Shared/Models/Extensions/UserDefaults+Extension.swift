@@ -12,6 +12,8 @@ extension UserDefaults {
     private static let lyricsOptionsKey = "lyricsOptions"
     /// 歌词系统翻译（Apple `Translation` 框架，纯本地），见 `LyricsAutoTranslation`。
     private static let lyricsAutoTranslateKey = "lyricsAutoTranslate"
+    /// 歌词预取（与 Spotify 同一次取词窗口里先取一步），见 `LyricsPrefetch`。
+    private static let lyricsPrefetchKey = "lyricsPrefetch"
     private static let hasShownCommonIssuesTipKey = "hasShownCommonIssuesTip"
     /// iPad 上的一次性回退跑过没有（见 `IPadFallback`）：跑过之后尊重用户后来重新打开的开关。
     private static let ipadFallbackHandledKey = "ipadFallbackHandled"
@@ -255,6 +257,17 @@ extension UserDefaults {
         }
         set (darkPopUps) {
             container.set(darkPopUps, forKey: darkPopUpsKey)
+        }
+    }
+
+    /// 在与 Spotify 同一次取词窗口里先取一步（`LyricsPrefetch`）。默认开：关掉只是回到
+    /// "等它的 `color-lyrics` 回来再算"，卡片第一次有内容会晚一拍。
+    static var lyricsPrefetchEnabled: Bool {
+        get {
+            container.object(forKey: lyricsPrefetchKey) as? Bool ?? true
+        }
+        set (enabled) {
+            container.set(enabled, forKey: lyricsPrefetchKey)
         }
     }
 

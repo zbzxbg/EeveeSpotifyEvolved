@@ -3,6 +3,7 @@ import SwiftUI
 
 struct EeveeLyricsSettingsView: View {
     @StateObject var viewModel = EeveeLyricsSettingsViewModel()
+    @State private var lyricsPrefetch = UserDefaults.lyricsPrefetchEnabled
 
     var body: some View {
         List {
@@ -33,6 +34,10 @@ struct EeveeLyricsSettingsView: View {
             // 补丁」那些并排。
             
             if viewModel.lyricsSource != .notReplaced {
+                // 「歌词预取」：在与 Spotify 同一次取词窗口里先取一步，
+                // 让歌词卡片第一次拿到内容就是真词（见 `LyricsPrefetch`）。
+                lyricsPrefetchSection()
+
                 // 译文行的开关放在通用区最前面：它对**所有源**生效
                 // （`showsTranslationNow` 不看 source），不是网易云专属。
                 lyricsHideTranslationSection()
@@ -108,6 +113,18 @@ struct EeveeLyricsSettingsView: View {
         .animation(.default, value: viewModel.animationValues)
     }
     
+    @ViewBuilder private func lyricsPrefetchSection() -> some View {
+        Section(
+            header: Text("lyrics_prefetch".localized),
+            footer: Text("lyrics_prefetch_footer".localized)
+        ) {
+            Toggle("lyrics_prefetch".localized, isOn: $lyricsPrefetch)
+                .onChange(of: lyricsPrefetch) { value in
+                    UserDefaults.lyricsPrefetchEnabled = value
+                }
+        }
+    }
+
     @ViewBuilder private func wordByWordLyricsSection() -> some View {
         Section(
             footer: Text("word_by_word_lyrics_description".localized)
