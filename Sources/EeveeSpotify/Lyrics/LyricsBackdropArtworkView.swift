@@ -41,7 +41,9 @@ enum LyricsArtworkResolver {
         guard let track else { return nil }
 
         let metadata = track.metadata()
-        let trackKey = track.trackIdentifier
+        let local = LocalTrackMetadata.shared.info(metadata: metadata)
+        // 本地文件没有 Spotify id：用合成 id 当键，否则所有本地文件共用 `""` 这一个键。
+        let trackKey = local?.identifier ?? track.trackIdentifier
 
         if !didLogMetadataDump {
             didLogMetadataDump = true
@@ -56,6 +58,12 @@ enum LyricsArtworkResolver {
         }
 
         if let url = urlFromMetadata(metadata) {
+            remember(url, for: trackKey)
+            return url
+        }
+
+        // 本地文件：文件里没内嵌封面时，用户手填的 Spotify 曲目 id 是唯一的封面来源。
+        if let id = local?.spotifyTrackID, let url = LocalTrackArtwork.coverURL(for: id) {
             remember(url, for: trackKey)
             return url
         }
@@ -421,8 +429,20 @@ final class LyricsBackdropView: UIView {
         }
 
         guard let url = LyricsArtworkResolver.artworkURL(for: track) else {
-            // 封面拿不到 —— 保持兜底色，不重试（避免每次 rebuild 都白试一遍）。
+            // 封面拿不到 —— 本地文件给一张按「歌名 + 艺人」算出来的渐变占位，别再整页死黑。
             lastLoadedTrackKey = trackKey
+            if let local,
+               let placeholder = LocalTrackArtwork.placeholder(
+                   title: local.title ?? "",
+                   artist: local.artist ?? ""
+               ),
+               let blurred = LyricsBackdropImageCache.shared.blurredImage(
+                   for: placeholder,
+                   key: trackKey
+               ) {
+                blurredImageView.image = blurred
+                return
+            }
             writeDebugLog("[Artwork] no artwork URL for \(trackKey) — keeping flat color")
             return
         }

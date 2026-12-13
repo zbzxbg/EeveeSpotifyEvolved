@@ -1529,6 +1529,25 @@ enum NowPlayingIOS27 {
             if metadataArtworkImage == nil, let artwork = info?.artwork {
                 metadataArtworkImage = artwork
                 rememberMetadataArtwork(artwork, for: key)
+                return
+            }
+            // 文件里没有内嵌封面：手填了 Spotify 曲目 id 的用户还有一档 CDN 封面。
+            if metadataArtworkImage == nil, let id = info?.spotifyTrackID,
+               let url = LocalTrackArtwork.coverURL(for: id) {
+                metadataArtworkLoading = true
+                URLSession.shared.dataTask(with: url) { data, _, _ in
+                    let image = data.flatMap { UIImage(data: $0) }
+                    DispatchQueue.main.async {
+                        guard metadataArtworkTrackId == key else { return }
+                        metadataArtworkLoading = false
+                        guard let image else { return }
+                        metadataArtworkImage = image
+                        rememberMetadataArtwork(image, for: key)
+                        if let page = lastPage, page.window != nil {
+                            _ = layout(in: page)
+                        }
+                    }
+                }.resume()
             }
             return
         }
@@ -1604,6 +1623,14 @@ enum NowPlayingIOS27 {
         }
         if image == nil {
             image = lastArtworkImage
+        }
+        // 本地文件没有内嵌封面、也还没填曲目 id：给一张按「歌名 + 艺人」算出来的渐变，
+        // 否则这一页的底（同一张图放大模糊）就是纯黑。手填 id 的 CDN 封面到了会覆盖它。
+        if image == nil, let local = LocalTrackMetadata.shared.info(for: eeveeCurrentTrack()) {
+            image = LocalTrackArtwork.placeholder(
+                title: local.title ?? "",
+                artist: local.artist ?? ""
+            )
         }
         if image == nil {
             if trackChanged {
