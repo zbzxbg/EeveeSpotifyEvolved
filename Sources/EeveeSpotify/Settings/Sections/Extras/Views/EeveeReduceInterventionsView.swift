@@ -221,10 +221,11 @@ struct EeveeReduceInterventionsView: View {
         "ios-feature-sleeptimer|nudge_on_audiobooks",
         // 设备提示（"智能控制"那套）。
         "ios-device-predictability|is_smart_control_nudge_enabled",
-        // 音乐库：Euterpe 气泡 + 新单集卡 + "置顶更多"横幅。
-        "ios-feature-yourlibaryx|enable_euterpe_tooltip",
-        "ios-feature-yourlibaryx|show_new_episodes_offboarding_card",
-        "ios-feature-yourlibaryx|pin_more_items_banner_enabled",
+        // 音乐库："保存一下"提示（独立 scope）+ 搜索兜底推荐 + 有声书的续作 / 嘉宾书推销。
+        "ios-feature-yourlibrary-nudge-to-save|enabled",
+        "ios-companion-catalyst-search-rescue|enable",
+        "ios-relatedcontentrecommendations-cardelement-impl|enable_next_in_series_ubi",
+        "ios-relatedcontentrecommendations-cardelement-impl|enable_guest_books_ubi",
     ]
 
     /// 见 `curatedHints`。这里做的是"白名单 + 保持目录里的顺序"。
@@ -279,8 +280,20 @@ struct EeveeReduceInterventionsView: View {
     /// 第二批每节的标题/脚注键。scope 里带 `-` 与 `.`，不能直接拼进键名 →
     /// 用 scope 的**最后一段**（`ios-feature-yourlibaryx` → `yourlibaryx`）。
     static func hintSectionTitleKey(for scope: String) -> String {
-        "reduce_interventions_scope_" + lastScopeSegment(scope)
+        if let overridden = scopeTitleOverrides[scope] { return overridden }
+        return "reduce_interventions_scope_" + lastScopeSegment(scope)
     }
+
+    /// 与 `check_reduce_interventions_l10n.py` 的 `SCOPE_TITLE_OVERRIDES` 一致。
+    /// 这几条 scope 的末段不足以当标题（`save` / `rescue` / `impl`）。
+    private static let scopeTitleOverrides: [String: String] = [
+        "ios-feature-yourlibrary-nudge-to-save":
+            "reduce_interventions_scope_nudge_to_save",
+        "ios-companion-catalyst-search-rescue":
+            "reduce_interventions_scope_search_rescue",
+        "ios-relatedcontentrecommendations-cardelement-impl":
+            "reduce_interventions_scope_related_recommendations",
+    ]
 
     private static func lastScopeSegment(_ scope: String) -> String {
         let parts: [Substring] = scope.split(separator: "-")
@@ -327,6 +340,22 @@ struct EeveeReduceInterventionsView: View {
     /// `enable_message_` 前缀。两张被合并进"演唱会 / 现场活动"那行的 flag 也走这里
     /// （所以它们的键与那一行相同，是有意的）。
     private static func shortName(of flag: KnownFlag) -> String {
+        // 新 scope 的末段（`save` / `rescue` / `impl`）单独拼键会撞车、也读不出意思，
+        // 这几条显式给名字。**与 `check_reduce_interventions_l10n.py` 的
+        // `SHORT_NAME_OVERRIDES` 必须一致**，否则那边算出来的键与界面对不上。
+        switch (flag.scope, flag.name) {
+        case ("ios-feature-yourlibrary-nudge-to-save", "enabled"):
+            return "nudge_to_save_enabled"
+        case ("ios-companion-catalyst-search-rescue", "enable"):
+            return "search_rescue_enable"
+        case ("ios-relatedcontentrecommendations-cardelement-impl", "enable_next_in_series_ubi"):
+            return "next_in_series_ubi"
+        case ("ios-relatedcontentrecommendations-cardelement-impl", "enable_guest_books_ubi"):
+            return "guest_books_ubi"
+        default:
+            break
+        }
+
         switch flag.name {
         case "enable_message_live_events_event_entity_safe_tooltip",
              "enable_message_live_events_event_entity_venuename_header_too":

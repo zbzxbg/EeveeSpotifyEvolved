@@ -134,6 +134,12 @@ enum SpotifyFeaturesCatalog {
                     noteKey: "spotify_features_vocal_removal_mask_v2_note",
                     minimumSpotifyVersion: "9.2.6"
                 ),
+                SpotifyFeatureFlag(
+                    key: "ios-feature-lyrics.lyrics_lazy_fetch_enabled",
+                    labelKey: "spotify_features_lyrics_lazy_fetch",
+                    noteKey: "spotify_features_lyrics_lazy_fetch_note",
+                    minimumSpotifyVersion: "9.2.8"
+                ),
             ]
         ),
         SpotifyFeatureSection(

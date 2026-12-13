@@ -230,10 +230,14 @@ enum KnownFlagCatalog {
                 // 设备提示（"智能控制"那套）。
                 KnownFlag("is_smart_control_nudge_enabled", "ios-device-predictability", observed: ""),
 
-                // 音乐库：Euterpe 提示 + 新单集引导卡 + "置顶更多"横幅。
-                KnownFlag("enable_euterpe_tooltip", "ios-feature-yourlibaryx", observed: ""),
-                KnownFlag("show_new_episodes_offboarding_card", "ios-feature-yourlibaryx", observed: ""),
-                KnownFlag("pin_more_items_banner_enabled", "ios-feature-yourlibaryx", observed: ""),
+                // 音乐库的"保存一下"提示（9.2.8 起是独立 scope）、搜索无结果时的兜底推荐，
+                // 以及有声书的续作 / 嘉宾书推销卡。
+                KnownFlag("enabled", "ios-feature-yourlibrary-nudge-to-save", observed: ""),
+                KnownFlag("enable", "ios-companion-catalyst-search-rescue", observed: ""),
+                KnownFlag("enable_next_in_series_ubi",
+                          "ios-relatedcontentrecommendations-cardelement-impl", observed: ""),
+                KnownFlag("enable_guest_books_ubi",
+                          "ios-relatedcontentrecommendations-cardelement-impl", observed: ""),
             ]
         ),
     ]

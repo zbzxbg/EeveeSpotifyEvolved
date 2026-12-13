@@ -38,9 +38,28 @@ CURATED_HINTS = {
     "ios-feature-connectnotifications|disable_connect_nudges",
     "ios-feature-sleeptimer|nudge_on_audiobooks",
     "ios-device-predictability|is_smart_control_nudge_enabled",
-    "ios-feature-yourlibaryx|enable_euterpe_tooltip",
-    "ios-feature-yourlibaryx|show_new_episodes_offboarding_card",
-    "ios-feature-yourlibaryx|pin_more_items_banner_enabled",
+    "ios-feature-yourlibrary-nudge-to-save|enabled",
+    "ios-companion-catalyst-search-rescue|enable",
+    "ios-relatedcontentrecommendations-cardelement-impl|enable_next_in_series_ubi",
+    "ios-relatedcontentrecommendations-cardelement-impl|enable_guest_books_ubi",
+}
+
+# 与 `EeveeReduceInterventionsView.shortName(of:)` / `hintSectionTitleKey(for:)` 一致：
+# 这几条 scope 的末段（save / rescue / impl）单独拼键会撞车、也读不出意思。
+SHORT_NAME_OVERRIDES = {
+    ("ios-feature-yourlibrary-nudge-to-save", "enabled"): "nudge_to_save_enabled",
+    ("ios-companion-catalyst-search-rescue", "enable"): "search_rescue_enable",
+    ("ios-relatedcontentrecommendations-cardelement-impl", "enable_next_in_series_ubi"):
+        "next_in_series_ubi",
+    ("ios-relatedcontentrecommendations-cardelement-impl", "enable_guest_books_ubi"):
+        "guest_books_ubi",
+}
+
+SCOPE_TITLE_OVERRIDES = {
+    "ios-feature-yourlibrary-nudge-to-save": "reduce_interventions_scope_nudge_to_save",
+    "ios-companion-catalyst-search-rescue": "reduce_interventions_scope_search_rescue",
+    "ios-relatedcontentrecommendations-cardelement-impl":
+        "reduce_interventions_scope_related_recommendations",
 }
 
 # 与 `EeveeReduceInterventionsView.shortName(of:)` 保持一致
@@ -115,6 +134,9 @@ def last_scope_segment(scope: str) -> str:
 
 
 def short_name(name: str, scope: str) -> str:
+    override = SHORT_NAME_OVERRIDES.get((scope, name))
+    if override:
+        return override
     if name in MERGED_INTO and scope == MAIN_SCOPE:
         base = MERGED_INTO[name]
     elif scope == MAIN_SCOPE and name.startswith("enable_message_"):
@@ -171,8 +193,11 @@ def main() -> int:
         s = short_name(name, scope)
         wanted += [f"reduce_interventions_flag_{s}", f"reduce_interventions_flag_{s}_description"]
     for scope in hint_scopes:
-        seg = last_scope_segment(scope)
-        wanted += [f"reduce_interventions_scope_{seg}"]
+        overridden = SCOPE_TITLE_OVERRIDES.get(scope)
+        if overridden:
+            wanted.append(overridden)
+        else:
+            wanted.append(f"reduce_interventions_scope_{last_scope_segment(scope)}")
 
     seen, ordered = set(), []
     for k in wanted:
