@@ -55,26 +55,28 @@ class SPTPlayerTrackHook: ClassHook<NSObject> {
         }
 
         // 覆写的目的是让 Spotify 去问 `/color-lyrics/...`（本地曲目它本来不问），我们的
-        // 拦截才有机会回自己的歌词。给的是一个**稳定的合成 id**：空 id 会让那条请求落在
-        // 一个残 URL 上（`/color-lyrics/v2/track/` 后面拼出别的段），也让歌词缓存、
-        // 封面缓存的键全部撞在一起。
+        // 拦截才有机会回自己的歌词。
         //
-        // 优先按文件路径算：`metadata["local_file_path"]` 与曲目 URI 是两条来源，路径那种
-        // 在 `LocalTrackMetadata` 里也用，两边必须给同一个 id，否则同一首会变成两首。
+        // ⚠️ 返回的必须是**没有 id** 的 `spotify:track:`。给一个格式合法的合成 id 会让
+        // Spotify 把它当真的曲目去用：Handoff / now-playing 那条 `NSUserActivity` 路径
+        // 从主队列里抛 ObjC 异常（`ObjC exception → abort`），整包被 SIGABRT 杀掉。
+        // 空 id 会被那些路径当成"没有这首"，安静跳过。歌词缓存要的稳定键由我们自己
+        // 维护（`LocalTrackMetadata` 的合成 id），不靠这个 URI。
         let path = orig.metadata()["local_file_path"] ?? ""
         let identifier = path.isEmpty
             ? LocalTrackMetadata.shared.identifier(forLocalURI: absoluteString)
             : LocalTrackMetadata.shared.identifier(forLocalPath: path)
 
+        // 日志按曲目去重：`URI()` 在渲染热路径上被反复调用。
         localOverrideLogLock.lock()
         let first = lastLocalOverrideIdentifier != identifier
         if first { lastLocalOverrideIdentifier = identifier }
         localOverrideLogLock.unlock()
         if first {
-            writeDebugLog("[Lyrics] local track → spotify:track:\(identifier)")
+            writeDebugLog("[Lyrics] local track (\(identifier)) → spotify:track:")
         }
 
-        return NSURL(string: "spotify:track:\(identifier)")
+        return NSURL(string: "spotify:track:")
     }
 }
 
