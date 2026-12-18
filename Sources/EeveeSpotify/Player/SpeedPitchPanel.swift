@@ -1,3 +1,4 @@
+import Foundation
 import SwiftUI
 
 /// 变速变调的控件本体：播放页 `⋯` 菜单里那一行点开的面板，和设置页那一行，用的是同一份。
@@ -15,9 +16,10 @@ struct SpeedPitchPanelContent: View {
     @State private var available: Bool
 
     init() {
-        _speed = State(initialValue: SpeedPitch.snapped(SpeedPitch.speed))
+        let follows = SpeedPitch.pitchFollowsSpeed
+        _speed = State(initialValue: SpeedPitch.snapped(SpeedPitch.speed, semitones: follows))
         _semitones = State(initialValue: SpeedPitch.rounded(SpeedPitch.semitones))
-        _follows = State(initialValue: SpeedPitch.pitchFollowsSpeed)
+        _follows = State(initialValue: follows)
         _available = State(initialValue: SpeedPitch.speedAvailable)
     }
 
@@ -95,8 +97,8 @@ struct SpeedPitchPanelContent: View {
             }
         }
         .onChange(of: speed) { value in
-            let snapped = SpeedPitch.snapped(value)
-            speed = snapped
+            let snapped = SpeedPitch.snapped(value, semitones: follows)
+            if snapped != speed { speed = snapped }
             SpeedPitch.speed = snapped
         }
         .onChange(of: semitones) { value in
@@ -106,6 +108,11 @@ struct SpeedPitchPanelContent: View {
         }
         .onChange(of: follows) { value in
             SpeedPitch.pitchFollowsSpeed = value
+            if value && speed != 1 {
+                let snapped = SpeedPitch.snapped(speed, semitones: true)
+                if snapped != speed { speed = snapped }
+                SpeedPitch.speed = snapped
+            }
         }
     }
 
@@ -114,6 +121,11 @@ struct SpeedPitchPanelContent: View {
     }
 
     private var pitchText: String {
+        if follows && speed != 1 {
+            let notch = (12 * log2(speed)).rounded()
+            let value = Int(notch)
+            return value > 0 ? "+\(value) st" : "\(value) st"
+        }
         let value = Int(semitones.rounded())
         return value > 0 ? "+\(value) st" : "\(value) st"
     }
@@ -210,7 +222,7 @@ enum SpeedPitchMenuRow {
 
     /// 行尾巴上那串值：1.00× 且 0 半音时留空，免得菜单里出现一排无意义的默认值。
     private static func summary() -> String {
-        let speed = SpeedPitch.snapped(SpeedPitch.speed)
+        let speed = SpeedPitch.snapped(SpeedPitch.speed, semitones: SpeedPitch.pitchFollowsSpeed)
         let semitones = Int(SpeedPitch.semitones.rounded())
         var parts: [String] = []
         if speed != 1 { parts.append(String(format: "%.2f×", speed)) }

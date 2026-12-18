@@ -339,11 +339,23 @@ def storage_layout_header(profile: dict) -> str:
 def sites_header(profile: dict, points) -> str:
     """运行时要用、但只能从窗口字节推出来的字段偏移。"""
     base = int(profile["preferred_address"], 16)
-    layout1 = _window(profile, "layout1")[1]
+    layout1_address, layout1 = _window(profile, "layout1")
     second = _word(layout1, 1)
-    # ldr x8,[x19,#imm] 必须是 add x1,x8,#4 之前那次所有者描述符读取。
-    if second & 0xFFC003FF != 0xF9400268 or _word(layout1, 4) != 0x91001101:
+    if _is_bl(second):
+        # 9.2.6 把描述符读取 outlining 成 helper：bl helper; ldr x9,[x9,#0x10]; add x2,x8,#4。
+        helper_address, helper = _window(profile, "layout1_helper")
+        delta = second & 0x3FFFFFF
+        if delta & (1 << 25):
+            delta -= 1 << 26
+        if (layout1_address + 4 + delta * 4 != helper_address
+                or _word(helper, 3) != 0xD65F03C0
+                or _word(layout1, 3) != 0x91001102):
+            raise ProfileError("layout1 里的 outlined 所有者描述符访问与预期不符")
+        second = _word(helper, 1)
+    elif _word(layout1, 4) != 0x91001101:
         raise ProfileError("layout1 里的所有者描述符访问与预期不符")
+    if second & 0xFFC003FF != 0xF9400268:
+        raise ProfileError("layout1 里的所有者描述符读取与预期不符")
     descriptor = ((second >> 10) & 0xFFF) * 8
 
     caller, caller_code = _window(profile, "unseal_caller")

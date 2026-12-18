@@ -1,5 +1,5 @@
 #import "NativeCacheMap.h"
-#import "ExportSites.h"
+#import "ExportTargets.h"
 #import <CommonCrypto/CommonDigest.h>
 #import <mach/mach.h>
 #import <os/lock.h>
@@ -48,10 +48,12 @@ static NSString *hex20(const uint8_t *bytes) {
 void SAPNativeCacheObserve(const uint64_t *registers, uintptr_t imageBase) {
     // 入口本身已被改写，所以拿入口之后**没被改过**的那几条指令当指纹，
     // 确认这份二进制确实是 profile 对应的那一版。对不上就不观察。
-    uint8_t code[sizeof(SAPExportCacheKeyBody)];
-    if (!registers || !imageBase || imageBase > UINTPTR_MAX - SAPExportCacheKeyBodyOffset ||
-        !readMemory(imageBase + SAPExportCacheKeyBodyOffset, code, sizeof(code)) ||
-        memcmp(code, SAPExportCacheKeyBody, sizeof(code))) {
+    const SAPExportTarget *target = SAPExportTargetForImage(imageBase);
+    uint8_t code[256];
+    if (!registers || !target || target->cacheKeyBodySize > sizeof(code) ||
+        imageBase > UINTPTR_MAX - target->cacheKeyBodyOffset ||
+        !readMemory(imageBase + target->cacheKeyBodyOffset, code, target->cacheKeyBodySize) ||
+        memcmp(code, target->cacheKeyBody, target->cacheKeyBodySize)) {
         os_unfair_lock_lock(&mappingLock);
         guardFailures++;
         os_unfair_lock_unlock(&mappingLock);
@@ -60,8 +62,8 @@ void SAPNativeCacheObserve(const uint64_t *registers, uintptr_t imageBase) {
     uint8_t material[44] = {0}, descriptor[24] = {0};
     uintptr_t owner = (uintptr_t)registers[0];
     // 命名空间在所有者对象里固定偏移处；描述符是 registers[1] 指向的 24 字节。
-    if (owner > UINTPTR_MAX - SAPExportCacheNamespaceOffset ||
-        !readMemory(owner + SAPExportCacheNamespaceOffset, material, 20) ||
+    if (owner > UINTPTR_MAX - target->cacheNamespaceOffset ||
+        !readMemory(owner + target->cacheNamespaceOffset, material, 20) ||
         !readMemory((uintptr_t)registers[1], descriptor, sizeof(descriptor))) {
         clearMemory(material, sizeof(material));
         clearMemory(descriptor, sizeof(descriptor));

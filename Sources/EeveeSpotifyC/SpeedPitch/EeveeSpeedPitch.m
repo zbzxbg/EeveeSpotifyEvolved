@@ -6,6 +6,7 @@
 // called from a realtime callback.
 #import "EeveeSpeedPitch.h"
 #import "SpeedPitchPrivate.h"
+#include <math.h>
 
 static BOOL sg_reachable, sg_clockHooked;
 static BOOL sg_verbose;
@@ -59,6 +60,7 @@ double EeveeSpeedPitchSpeed(void) {
 }
 
 void EeveeSpeedPitchSetSpeed(double speed) {
+    if (!isfinite(speed)) speed = 1.0;
     float next = (float)fmax(0.25, fmin(speed, 4));
     // A speed set while the engine has lost Spotify's output waits for it to come back; 1x can
     // always be put back.
@@ -73,6 +75,7 @@ float EeveeSpeedPitchSemitones(void) {
 
 void EeveeSpeedPitchSetSemitones(float semitones) {
     if (!EeveeSpeedPitchPitchAvailable()) return;
+    if (!isfinite(semitones)) semitones = 0.0f;
     SpeedPitchEngineSetSemitones(fmaxf(-24, fminf(semitones, 24)));
 }
 
@@ -82,4 +85,8 @@ BOOL EeveeSpeedPitchPitchFollowsSpeed(void) {
 
 void EeveeSpeedPitchSetPitchFollowsSpeed(BOOL follows) {
     SpeedPitchEngineSetFollows(follows);
+}
+
+double EeveeSpeedPitchSecondsSinceAudioRendered(void) {
+    return SpeedPitchEngineSecondsSincePlayed();
 }

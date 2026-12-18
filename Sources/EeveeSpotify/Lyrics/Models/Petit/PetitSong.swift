@@ -9,6 +9,12 @@ struct PetitSong: Codable {
     /// 而不是整个响应解码失败。
     var artist: String?
 
+    /// 这条录音的 ISRC（搜索回包带）。`key_isrc` 查询用它核对回包。
+    var isrc: String?
+
+    /// 这条录音的时长（毫秒，搜索回包带）。两侧都知道时用于核对。
+    var duration: Double?
+
     var availableLyricsType: PetitLyricsType
     var lyricsType: PetitLyricsType
     var lyricsData: String

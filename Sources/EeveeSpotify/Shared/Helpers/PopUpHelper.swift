@@ -3,6 +3,7 @@ import Orion
 
 struct PopUpHelper {
     private static var isPopUpShowing = false
+    private static var lastPresentedAt: TimeInterval = 0
     
     static let sharedPresenter = type(
         of: Dynamic.SPTEncorePopUpPresenter
@@ -20,7 +21,8 @@ struct PopUpHelper {
         onPresented: (() -> Void)? = nil
     ) {
         DispatchQueue.main.asyncAfter(deadline: delayed ? .now() + 3.0 : .now()) {
-            if isPopUpShowing {
+            let now = CACurrentMediaTime()
+            if isPopUpShowing && (now - lastPresentedAt) < 15.0 {
                 return
             }
 
@@ -48,10 +50,11 @@ struct PopUpHelper {
                 }
 
                 sharedPresenter.dismissPopupWithAnimate(true, clearQueue: false, completion: nil)
-                isPopUpShowing.toggle()
+                isPopUpShowing = false
             })
 
-            isPopUpShowing.toggle()
+            isPopUpShowing = true
+            lastPresentedAt = now
             sharedPresenter.presentPopUp(dialog)
             // 只有真的交给了 presenter 才回调；上面 `isPopUpShowing` 那道 guard 提前
             // return 时不会走到这里（调用方据此决定"这次算不算提示过"）。

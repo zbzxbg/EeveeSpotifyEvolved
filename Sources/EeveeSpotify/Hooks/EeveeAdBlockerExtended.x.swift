@@ -35,6 +35,8 @@ struct AdsInstrumentationServiceGroup: HookGroup {}
 struct AdsElementServiceGroup: HookGroup {}
 struct RewardedAdFetchControllerServiceGroup: HookGroup {}
 struct AdOnAppOpenServiceGroup: HookGroup {}
+struct AdOnAppOpenScreenGroup: HookGroup {}
+struct InterruptingVideoAdScreenGroup: HookGroup {}
 struct EmbeddedCTACardsServiceGroup: HookGroup {}
 struct EmbeddedPlaylistServiceGroup: HookGroup {}
 struct NativeAdsElementServiceGroup: HookGroup {}
@@ -156,6 +158,48 @@ class SponsoredPlaylistHeaderViewKill: ClassHook<UIView> {
             adlog("AdsSponsoredPlaylistHeaderCentralView")
             target.removeFromSuperview()
         }
+    }
+}
+
+// Full-screen ad pages are plain UIViewControllers, so they can be hidden and
+// dismissed even though the services behind them are Swift-only.
+private func dismissAdScreen(_ controller: UIViewController, _ name: String) {
+    controller.view.isHidden = true
+    controller.view.isUserInteractionEnabled = false
+    if controller.presentingViewController != nil || controller.isBeingPresented {
+        controller.dismiss(animated: false)
+    }
+    adlog(name)
+}
+
+class AdOnAppOpenScreenKill: ClassHook<UIViewController> {
+    typealias Group = AdOnAppOpenScreenGroup
+    static let targetName = "_TtC29AdsStandalone_AdOnAppOpenImpl25AdOnAppOpenViewController"
+
+    func viewWillAppear(_ animated: Bool) {
+        orig.viewWillAppear(animated)
+        target.view.isHidden = true
+    }
+
+    func viewDidAppear(_ animated: Bool) {
+        orig.viewDidAppear(animated)
+        dismissAdScreen(target, "AdOnAppOpenViewController")
+    }
+}
+
+class InterruptingVideoAdScreenKill: ClassHook<UIViewController> {
+    typealias Group = InterruptingVideoAdScreenGroup
+    static let targetName =
+        "_TtC41AdsStandalone_InterruptingVideoAdPageImpl42InterruptingVideoAdContainerViewController"
+
+    func viewWillAppear(_ animated: Bool) {
+        orig.viewWillAppear(animated)
+        target.view.isHidden = true
+    }
+
+    func viewDidAppear(_ animated: Bool) {
+        orig.viewDidAppear(animated)
+        dismissAdScreen(target, "InterruptingVideoAdContainerViewController")
     }
 }
 
@@ -400,6 +444,25 @@ func activateEeveeAdBlockerExtended() {
         NSLog("[EeveeSpotify][AdBlock] SponsoredPlaylistHeader view unavailable; skipping")
     }
 
+    let appearSelector = Selector(("viewDidAppear:"))
+    if let cls = NSClassFromString(AdOnAppOpenScreenKill.targetName) as? UIViewController.Type,
+       class_getInstanceMethod(cls, appearSelector) != nil {
+        AdOnAppOpenScreenGroup().activate()
+        activated += 1
+        NSLog("[EeveeSpotify][AdBlock] AdOnAppOpenViewController screen kill activated")
+    } else {
+        NSLog("[EeveeSpotify][AdBlock] AdOnAppOpenViewController unavailable; skipping")
+    }
+
+    if let cls = NSClassFromString(InterruptingVideoAdScreenKill.targetName) as? UIViewController.Type,
+       class_getInstanceMethod(cls, appearSelector) != nil {
+        InterruptingVideoAdScreenGroup().activate()
+        activated += 1
+        NSLog("[EeveeSpotify][AdBlock] InterruptingVideoAdContainerViewController screen kill activated")
+    } else {
+        NSLog("[EeveeSpotify][AdBlock] InterruptingVideoAdContainerViewController unavailable; skipping")
+    }
+
     // 播放器 core 的语音广告：类在、且真的实现了那个 delegate 方法才装。
     // 只给类名不够 —— 9.1.x 上 delegate 的签名改过名的先例有过，这里用 runtime 探一次。
     let responseSelector = Selector(("URLSession:dataTask:didReceiveResponse:completionHandler:"))
@@ -418,5 +481,5 @@ func activateEeveeAdBlockerExtended() {
     }
 
     NSLog("[EeveeSpotify][AdBlock] activated %d/%d compatible extended hooks",
-          activated, loadTargets.count + 3)
+          activated, loadTargets.count + 5)
 }

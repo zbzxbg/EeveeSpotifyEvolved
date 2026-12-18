@@ -9,8 +9,13 @@ class UITableViewHook: ClassHook<UITableView> {
         atScrollPosition scrollPosition: UITableView.ScrollPosition,
         animated: Bool
     ) {
-        if target.numberOfRows(inSection: indexPath.section) == 0 {
-            writeDebugLog("[Lyrics] Skip scrollToRow (empty section) — crash fix")
+        let section = indexPath.section
+        let row = indexPath.row
+        guard section >= 0,
+              section < target.numberOfSections,
+              row >= 0,
+              row < target.numberOfRows(inSection: section) else {
+            writeDebugLog("[Lyrics] Skip scrollToRow (section \(section), row \(row) out of range) — crash fix")
             return
         }
         

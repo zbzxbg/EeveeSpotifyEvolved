@@ -307,12 +307,15 @@ jobs:
       - name: Install the observation points into the host binary
         run: |
           set -euo pipefail
-          PROFILE=Tools/karaoke/targets/spotify-9.2.2.json
-          [ -f "$PROFILE" ] || { echo "::error::missing target profile $PROFILE"; exit 1; }
-
-          PROFILE_VERSION=$(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['spotify_version'])" "$PROFILE")
           IPA_VERSION=$(unzip -p "${{ github.workspace }}/spotify.ipa" 'Payload/Spotify.app/Info.plist' \
               | plutil -extract CFBundleShortVersionString raw - 2>/dev/null || echo "unknown")
+
+          PROFILE=Tools/karaoke/targets/spotify-9.2.2.json
+          if [ "$IPA_VERSION" = "9.2.6" ] && [ -f Tools/karaoke/targets/spotify-9.2.6.json ]; then
+            PROFILE=Tools/karaoke/targets/spotify-9.2.6.json
+          fi
+          [ -f "$PROFILE" ] || { echo "::error::missing target profile $PROFILE"; exit 1; }
+          PROFILE_VERSION=$(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['spotify_version'])" "$PROFILE")
 
           # 版本对不上就整步跳过：这一步的第一件事是拿这个二进制去对 profile 的
           # UUID / 入口原指令 / cave，任何一处不符都会 exit 1，把整条打包流程拦死。
@@ -325,13 +328,11 @@ jobs:
           mkdir -p "$RUNNER_TEMP/patch"
           unzip -q "${{ github.workspace }}/spotify.ipa" 'Payload/Spotify.app/Spotify' -d "$RUNNER_TEMP/patch"
 
-          # 头文件必须与 profile 一致：C 侧的偏移与机器码都来自它。不一致说明
-          # 有人改了 profile 却没重新生成，那种状态打出来的包会读错内存。
+          # C 侧同时编进了 9.2.2 与 9.2.6 的观察清单（ExportTargets.h），
+          # 运行时按宿主 App 的 UUID 选择；这里只核对当前 profile 与二进制。
           python3 Tools/karaoke/patch_export.py \
               "$RUNNER_TEMP/patch/Payload/Spotify.app/Spotify" \
-              --profile "$PROFILE" \
-              --headers Sources/EeveeSpotifyC/Generated \
-              --check-headers
+              --profile "$PROFILE"
 
           PATCHED="$RUNNER_TEMP/spotify-patched.ipa"
           python3 Tools/karaoke/patch_ipa.py \

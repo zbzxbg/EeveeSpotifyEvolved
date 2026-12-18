@@ -71,8 +71,12 @@ enum SpeedPitch {
     static func rounded(_ value: Double) -> Double { (value * 100).rounded() / 100 }
 
     /// 吸附到滑杆步长。回到 1 时要精确等于 1 —— 引擎靠这个值判断能不能把自己摘出链路。
-    static func snapped(_ value: Double) -> Double {
-        rounded((value / speedStep).rounded() * speedStep)
+    /// 音高跟随速度时改为吸附到半音，界面显示的半音换算才和实际音高一致。
+    static func snapped(_ value: Double, semitones: Bool = false) -> Double {
+        if semitones, value > 0 {
+            return pow(2, (12 * log2(value)).rounded() / 12)
+        }
+        return rounded((value / speedStep).rounded() * speedStep)
     }
 
     static func reset() {

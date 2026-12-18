@@ -89,10 +89,6 @@ enum SpotifyFeaturesCatalog {
                     labelKey: "spotify_features_sort_playlists"
                 ),
                 SpotifyFeatureFlag(
-                    key: "ios-feature-yourlibaryx.denser_rows_enabled",
-                    labelKey: "spotify_features_denser_rows"
-                ),
-                SpotifyFeatureFlag(
                     key: "ios-feature-yourlibaryx.library_settings_enabled",
                     labelKey: "spotify_features_library_settings"
                 ),
@@ -147,6 +143,11 @@ enum SpotifyFeaturesCatalog {
                     key: "ios-feature-sleeptimer.enable_one_minute_option",
                     labelKey: "spotify_features_sleep_one_minute"
                 ),
+                SpotifyFeatureFlag(
+                    key: "ios-moments.sleep_timer_suggestion_enabled",
+                    labelKey: "spotify_features_sleep_suggestion",
+                    minimumSpotifyVersion: "9.2.10"
+                ),
             ]
         ),
         SpotifyFeatureSection(
@@ -164,6 +165,16 @@ enum SpotifyFeaturesCatalog {
                 SpotifyFeatureFlag(
                     key: "ios-feature-localfiles.documents_enabled",
                     labelKey: "spotify_features_local_files"
+                ),
+                SpotifyFeatureFlag(
+                    key: "ios-feature-settings-appearancepageplugin-impl.is_page_enabled",
+                    labelKey: "spotify_features_appearance_page",
+                    minimumSpotifyVersion: "9.2.10"
+                ),
+                SpotifyFeatureFlag(
+                    key: "ios-feature-userprofile.profile_v2_enabled",
+                    labelKey: "spotify_features_profile_v2",
+                    minimumSpotifyVersion: "9.2.10"
                 ),
             ]
         ),

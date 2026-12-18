@@ -1,6 +1,5 @@
 #import "CacheStorageKey.h"
-#import "CacheStorageLayout.h"
-#import "ExportSites.h"
+#import "ExportTargets.h"
 #import <CommonCrypto/CommonDigest.h>
 #import <mach/mach.h>
 #import <os/lock.h>
@@ -45,10 +44,12 @@ static BOOL readBytes(uintptr_t address, void *out, size_t size) {
 
 void SAPObserveCacheStorageKey(const uint64_t *registers, uintptr_t image) {
     if (!registers || !image) return;
+    const SAPExportTarget *target = SAPExportTargetForImage(image);
+    if (!target) return;
     uintptr_t caller = registers[30];
 
     // 24 字节媒体密钥：调用者是已验证的媒体上下文那一条。
-    if (registers[2] == 24 && caller >= image && caller - image == SAPExportMediaContextOffset) {
+    if (registers[2] == 24 && caller >= image && caller - image == target->mediaContextOffset) {
         uint8_t key[24];
         if (!readBytes(registers[1], key, sizeof(key))) {
             memset(key, 0, sizeof(key));
@@ -78,11 +79,12 @@ void SAPObserveCacheStorageKey(const uint64_t *registers, uintptr_t image) {
     // 16 字节缓存存储密钥：只有那两个已验证的返回地址算数。
     if (registers[2] != 16) return;
     if (caller < image ||
-        (caller - image != SAPCacheStorageOwnerReturnA && caller - image != SAPCacheStorageOwnerReturnB))
+        (caller - image != target->storageOwnerReturnA && caller - image != target->storageOwnerReturnB))
         return;
-    uint8_t code[sizeof(SAPCacheStorageOwnerCode)];
-    if (!readBytes(image + SAPCacheStorageOwnerOffset, code, sizeof(code)) ||
-        memcmp(code, SAPCacheStorageOwnerCode, sizeof(code))) {
+    uint8_t code[256];
+    if (target->storageOwnerCodeSize > sizeof(code) ||
+        !readBytes(image + target->storageOwnerOffset, code, target->storageOwnerCodeSize) ||
+        memcmp(code, target->storageOwnerCode, target->storageOwnerCodeSize)) {
         os_unfair_lock_lock(&storageLock);
         guardFailures++;
         os_unfair_lock_unlock(&storageLock);

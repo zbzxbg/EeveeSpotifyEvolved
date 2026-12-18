@@ -1,8 +1,6 @@
 #import "ExportKeyStore.h"
 #import "ExportRegisterFrame.h"
-#import "ExportMediaUnsealPatch.h"
-#import "ExportLayout.h"
-#import "ExportSites.h"
+#import "ExportTargets.h"
 #import <mach/mach.h>
 #import <os/lock.h>
 #include <stdatomic.h>
@@ -58,13 +56,20 @@ static void storeKeyWithOrigin(const uint8_t file[20], const uint8_t key[16], BO
 void SAPExportObserveUnsealedMediaKey(const SAPExportRegisterFrame *frame, uintptr_t imageBase) {
     if (!frame || !imageBase) return;
     atomic_fetch_add(&unsealCalls, 1);
+    const SAPExportTarget *target = SAPExportTargetForImage(imageBase);
+    if (!target) {
+        atomic_fetch_add(&unsealGuardFailures, 1);
+        return;
+    }
     // 两段指纹：解封函数自身，以及调用它的那条 native 密钥存储调用。
     // 后者是唯一能证明「x20 里确实是这个 file ID」的依据。
-    uint8_t code[sizeof(SAPMediaUnsealCallerCode)];
-    if (!readMemory(imageBase + SAPMediaUnsealCodeOffset, code, sizeof(SAPMediaUnsealCode)) ||
-        memcmp(code, SAPMediaUnsealCode, sizeof(SAPMediaUnsealCode)) ||
-        !readMemory(imageBase + SAPMediaUnsealCallerOffset, code, sizeof(SAPMediaUnsealCallerCode)) ||
-        memcmp(code, SAPMediaUnsealCallerCode, sizeof(SAPMediaUnsealCallerCode))) {
+    uint8_t code[256];
+    if (target->unsealCodeSize > sizeof(code) ||
+        target->unsealCallerCodeSize > sizeof(code) ||
+        !readMemory(imageBase + target->unsealCodeOffset, code, target->unsealCodeSize) ||
+        memcmp(code, target->unsealCode, target->unsealCodeSize) ||
+        !readMemory(imageBase + target->unsealCallerOffset, code, target->unsealCallerCodeSize) ||
+        memcmp(code, target->unsealCallerCode, target->unsealCallerCodeSize)) {
         atomic_fetch_add(&unsealGuardFailures, 1);
         return;
     }
@@ -82,7 +87,7 @@ void SAPExportObserveUnsealedMediaKey(const SAPExportRegisterFrame *frame, uintp
         atomic_fetch_add(&unsealReadFailures, 1);
         return;
     }
-    if (caller != imageBase + SAPExportUnsealCallerReturnOffset) {
+    if (caller != imageBase + target->unsealCallerReturnOffset) {
         // 这一项非零最值得注意：解封点确实被调用了，但调用者不是我们验证过的那条
         // native 密钥存储，所以拿不到可信的 file ID。
         atomic_fetch_add(&unsealCallerMismatch, 1);
@@ -100,12 +105,15 @@ void SAPExportObserveUnsealedMediaKey(const SAPExportRegisterFrame *frame, uintp
 }
 
 void SAPExportObserveStreamSuccess(const uint64_t *registers, uintptr_t imageBase) {
-    uint8_t body[12];
-    if (!imageBase ||
-        !readMemory(imageBase + SAPExportLayoutOffset2, body, sizeof(body)) ||
-        memcmp(body, SAPExportLayoutCode2, sizeof(body)) ||
-        !readMemory(imageBase + SAPExportLayoutOffset3, body, sizeof(body)) ||
-        memcmp(body, SAPExportLayoutCode3, sizeof(body)))
+    const SAPExportTarget *target = SAPExportTargetForImage(imageBase);
+    uint8_t body[64];
+    if (!target ||
+        target->layoutCode2Size > sizeof(body) ||
+        target->layoutCode3Size > sizeof(body) ||
+        !readMemory(imageBase + target->layoutOffset2, body, target->layoutCode2Size) ||
+        memcmp(body, target->layoutCode2, target->layoutCode2Size) ||
+        !readMemory(imageBase + target->layoutOffset3, body, target->layoutCode3Size) ||
+        memcmp(body, target->layoutCode3, target->layoutCode3Size))
         return;
     uintptr_t capture = 0;
     uint8_t file[20], key[16];

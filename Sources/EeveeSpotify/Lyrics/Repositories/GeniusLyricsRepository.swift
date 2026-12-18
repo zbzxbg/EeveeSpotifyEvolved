@@ -219,6 +219,20 @@ class GeniusLyricsRepository: LyricsRepository {
     /// 日志用：把 `lyrics.plain` 的开头压成**一行**（换行转义），空串给 `<empty>`。
     ///
     /// 只用于 `No usable lyrics` 那条诊断 —— 要能一眼看出是"空词"、"只有标注"还是"别的歌"。
+    private static func romanizationWanted(for language: String) -> Bool {
+        let defaults = UserDefaults.standard
+        if language == "ja" {
+            return defaults.bool(forKey: NgzhwmSettingsViewModel.japaneseRomanizationKey)
+        }
+        if language == "ko" {
+            return defaults.bool(forKey: NgzhwmSettingsViewModel.koreanRomanizationKey)
+        }
+        if language == "z1" || language.contains("zh") {
+            return defaults.bool(forKey: NgzhwmSettingsViewModel.chineseRomanizationKey)
+        }
+        return false
+    }
+
     private func plainHeadForLog(_ plain: String, limit: Int = 120) -> String {
         guard !plain.isEmpty else { return "<empty>" }
 
@@ -279,7 +293,22 @@ class GeniusLyricsRepository: LyricsRepository {
             throw LyricsError.noSuchSong
         }
 
-        let plainLines = songInfo.lyrics.plain.components(separatedBy: .newlines)
+        // When romanization is wanted, the fetched song's edition links name its
+        // romanization directly. The link comes from an already-verified song, so
+        // following it cannot attach another track's lyrics.
+        var lyricsInfo = songInfo
+        var hasFoundRomanizedLyrics = false
+        if Self.romanizationWanted(for: songInfo.language),
+           let link = songInfo.translationSongs?.first(where: {
+               $0.language == "romanization" && $0.lyricsState == "complete"
+           }),
+           let romanizedInfo = try? getSongInfo(link.id) {
+            lyricsInfo = romanizedInfo
+            hasFoundRomanizedLyrics = true
+            writeDebugLog("[Genius] Followed translation_songs to the romanized edition \(link.id) for \(query.title)")
+        }
+
+        let plainLines = lyricsInfo.lyrics.plain.components(separatedBy: .newlines)
         // 「更激进的删除歌词标注术语」（歌词页 Genius 一节的开关，默认关）：
         // 打开后凡是整行被 `[]` 包住的都删，不再要求括号里落在白名单上。
         // **只有这一处**传 true —— 别的源的 `[]` 是时间轴 / 转写标记。
@@ -296,15 +325,17 @@ class GeniusLyricsRepository: LyricsRepository {
             // · 匹配到的压根是另一首同名歌。
             // 原始字符数 / 原始行数 / 开头 120 字符一起打出来，一次复现就能定性。
             writeDebugLog(
-                "[Genius] No usable lyrics — plain \(songInfo.lyrics.plain.count) char(s),"
+                "[Genius] No usable lyrics — plain \(lyricsInfo.lyrics.plain.count) char(s),"
                     + " raw \(plainLines.count) line(s), kept \(mappedLines.count),"
-                    + " head=\(plainHeadForLog(songInfo.lyrics.plain))"
+                    + " head=\(plainHeadForLog(lyricsInfo.lyrics.plain))"
             )
             throw LyricsError.noSuchSong
         }
 
         var romanization = LyricsRomanizationStatus.original
-        if songInfo.language.isCanBeRomanizedLanguage {
+        if hasFoundRomanizedLyrics {
+            romanization = .romanized
+        } else if lyricsInfo.language.isCanBeRomanizedLanguage {
             romanization = .canBeRomanized
         }
 
@@ -313,7 +344,7 @@ class GeniusLyricsRepository: LyricsRepository {
             lines: mappedLines.map { LyricsLineDto(content: $0) },
             timeSynced: false,
             romanization: romanization,
-            languageCode: songInfo.language
+            languageCode: lyricsInfo.language
         )
         // Genius 的词页开头偶有「作词 : X」这类制作信息行 —— 那是曲目元信息，
         // 正文那边由 `LyricsMarkerFilter` 统一剔掉，不拿来当署名。

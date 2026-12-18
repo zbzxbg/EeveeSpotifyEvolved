@@ -91,6 +91,12 @@ enum LyricsMatch {
         return tokens
     }
 
+    /// 查询与候选的时长是否相容。任一侧不知道时长就不否决。
+    static func durationsCompatible(querySeconds: Int?, candidateSeconds: Double?) -> Bool {
+        guard let querySeconds, let candidateSeconds else { return true }
+        return abs(Double(querySeconds) - candidateSeconds) <= 10
+    }
+
     /// 候选标题与目标标题是否指**同一个录音** —— 主名相同，且版本描述词一致。
     ///
     /// 这是"要不要采用这条候选"的判据；`titlesMatch` 只比括号段，这一条比的是

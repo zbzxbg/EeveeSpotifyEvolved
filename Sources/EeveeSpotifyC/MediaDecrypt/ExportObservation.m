@@ -1,8 +1,6 @@
 #import "ExportObservation.h"
 #import "ExportRegisterFrame.h"
-#import "ExportObservationV2Patch.h"
-#import "ExportMediaUnsealPatch.h"
-#import "TargetProfile.h"
+#import "ExportTargets.h"
 #import "NativeCacheMap.h"
 #import "ExportKeyStore.h"
 #import "CacheStorageKey.h"
@@ -33,6 +31,7 @@
 
 static atomic_uintptr_t verifiedImage;
 static atomic_uintptr_t cachedImage;
+static const SAPExportTarget *activeTarget;
 static atomic_uint_fast64_t cacheBoundaries, streamBoundaries, blobBoundaries, recordBoundaries,
                             dispatchCalls, unsupportedCalls;
 
@@ -43,33 +42,43 @@ static BOOL readBytes(uintptr_t pointer, void *out, size_t size) {
            && copied == size;
 }
 
-// 用 LC_UUID 确认这是 profile 对应的那份二进制。只在第一次命中时读一遍
+// 用 LC_UUID 选择这份二进制对应的 export 观察 profile。只在第一次命中时读一遍
 // 加载命令，之后走缓存 —— 这条路径在每个边界上都会跑，不能每次都遍历。
-static BOOL supported(uintptr_t image) {
-    if (image && image == atomic_load(&verifiedImage)) return YES;
-    static const uint8_t uuid[] = SAP_SPOTIFY_UUID_BYTES;
+const SAPExportTarget *SAPExportTargetForImage(uintptr_t image) {
+    if (!image) return NULL;
     struct mach_header_64 header;
     if (!readBytes(image, &header, sizeof(header)) || header.magic != MH_MAGIC_64 ||
         header.ncmds > 1024 || header.sizeofcmds > 1048576)
-        return NO;
+        return NULL;
     uintptr_t cursor = image + sizeof(header), end = cursor + header.sizeofcmds;
     for (unsigned i = 0; i < header.ncmds; i++) {
         struct load_command command;
         if (cursor > end || end - cursor < sizeof(command) ||
             !readBytes(cursor, &command, sizeof(command)) ||
             command.cmdsize < sizeof(command) || command.cmdsize > end - cursor)
-            return NO;
+            return NULL;
         if (command.cmd == LC_UUID) {
             struct uuid_command value;
-            if (command.cmdsize < sizeof(value) || !readBytes(cursor, &value, sizeof(value)) ||
-                memcmp(value.uuid, uuid, 16))
-                return NO;
-            atomic_store(&verifiedImage, image);
-            return YES;
+            if (command.cmdsize < sizeof(value) || !readBytes(cursor, &value, sizeof(value)))
+                return NULL;
+            for (unsigned target = 0; target < SAP_EXPORT_TARGET_COUNT; target++) {
+                if (!memcmp(value.uuid, SAPExportTargets[target]->uuid, 16))
+                    return SAPExportTargets[target];
+            }
+            return NULL;
         }
         cursor += command.cmdsize;
     }
-    return NO;
+    return NULL;
+}
+
+static BOOL supported(uintptr_t image) {
+    if (image && image == atomic_load(&verifiedImage)) return YES;
+    const SAPExportTarget *target = SAPExportTargetForImage(image);
+    if (!target) return NO;
+    activeTarget = target;
+    atomic_store(&verifiedImage, image);
+    return YES;
 }
 
 static void dispatchBoundary(unsigned kind, const uint64_t *registers, uintptr_t image) {
@@ -121,10 +130,12 @@ void SAPObserveExportBoundaryV2(unsigned kind, const SAPExportRegisterFrame *fra
 NSDictionary *SAPExportObservationReport(void) {
     uintptr_t base = atomic_load(&verifiedImage);
     // 两个版本号都给：`spotify_version` 是 App **现在**跑的版本，`observation_profile`
-    // 是观察点**按哪一份二进制**定位的。观察点只装进 9.2.2 的包，装在别的版本上时
+    // 是观察点**按哪一份二进制**定位的。观察点只装进匹配 profile 的包，装在别的版本上时
     // 两者不同，而且那几个点根本不存在 —— 读报告的人要先能看出来这一点。
     NSString *runtimeVersion =
         [[NSBundle mainBundle] objectForInfoDictionaryKey:@"CFBundleShortVersionString"];
+    const SAPExportTarget *target = activeTarget ?: SAPExportTargetForImage(base);
+    NSString *profile = target ? [NSString stringWithUTF8String:target->version] : @"unmatched";
     return @{@"cache_boundary_calls": @(atomic_load(&cacheBoundaries)),
              @"stream_success_boundary_calls": @(atomic_load(&streamBoundaries)),
              @"media_key_blob_boundary_calls": @(atomic_load(&blobBoundaries)),
@@ -133,6 +144,6 @@ NSDictionary *SAPExportObservationReport(void) {
              @"unsupported_calls": @(atomic_load(&unsupportedCalls)),
              @"image_verified": @(base != 0),
              @"spotify_version": runtimeVersion ?: @"?",
-             @"observation_profile": [NSString stringWithUTF8String:SAP_SPOTIFY_VERSION],
+             @"observation_profile": profile,
              @"counter_scope": @"process lifetime"};
 }

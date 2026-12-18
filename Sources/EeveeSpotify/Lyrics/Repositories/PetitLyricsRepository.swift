@@ -57,7 +57,38 @@ class PetitLyricsRepository: LyricsRepository {
     /// **歌手不当门**：服务端已经按 `key_artist` 筛过；而 `sameArtist` 是"去掉标点后
     /// 互相包含"，跨文字的同一个人（`周杰伦` / `Jay Chou`）会被判成不同。
     private func songMatchesQuery(_ song: PetitSong, query: LyricsSearchQuery) -> Bool {
-        LyricsMatch.sameRecording(song.title, query.title)
+        guard LyricsMatch.sameRecording(song.title, query.title) else { return false }
+        guard let durationMs = song.duration, durationMs > 0 else { return true }
+        return LyricsMatch.durationsCompatible(
+            querySeconds: query.durationSeconds,
+            candidateSeconds: durationMs / 1000
+        )
+    }
+
+    private func songIsQueryRecording(_ song: PetitSong, query: LyricsSearchQuery) -> Bool {
+        guard let wanted = query.isrc, !wanted.isEmpty,
+              let candidate = song.isrc, !candidate.isEmpty else {
+            return false
+        }
+        return candidate.caseInsensitiveCompare(wanted) == .orderedSame
+    }
+
+    private func songVerifiedForAdoption(_ song: PetitSong, query: LyricsSearchQuery, adoptedByIsrc: Bool) -> Bool {
+        if songMatchesQuery(song, query: query) {
+            return true
+        }
+        guard adoptedByIsrc, query.title.isEmpty else {
+            return false
+        }
+        return songIsQueryRecording(song, query: query)
+    }
+
+    private func searchSongByIsrc(_ query: LyricsSearchQuery) throws -> PetitSong? {
+        let response = try perform(["key_isrc": query.isrc ?? ""])
+        return response.songs.first {
+            songIsQueryRecording($0, query: query)
+                && songVerifiedForAdoption($0, query: query, adoptedByIsrc: true)
+        }
     }
 
     private func searchSong(_ query: LyricsSearchQuery) throws -> PetitSong {
@@ -105,14 +136,24 @@ class PetitLyricsRepository: LyricsRepository {
     
     func getLyrics(_ query: LyricsSearchQuery, options: LyricsOptions) throws -> LyricsDto {
         writeDebugLog("[Petit] Fetching lyrics for \"\(query.title)\" - \(query.primaryArtist)")
-        let searchResult = try searchSong(query)
+        var adoptedByIsrc = false
+        let searchResult: PetitSong
+
+        if let isrc = query.isrc, !isrc.isEmpty, let hit = try searchSongByIsrc(query) {
+            searchResult = hit
+            adoptedByIsrc = true
+            writeDebugLog("[Petit] ISRC lookup adopted lyricsId \(hit.lyricsId) for \(isrc)")
+        } else {
+            searchResult = try searchSong(query)
+        }
+
         let song = try getSong(
             searchResult.lyricsId,
             availableLyricsType: searchResult.availableLyricsType
         )
 
         // 取回来的那条要**再核对一次**：下面交出去的是它的词，不是搜索命中那一条。
-        guard songMatchesQuery(song, query: query) else {
+        guard songVerifiedForAdoption(song, query: query, adoptedByIsrc: adoptedByIsrc) else {
             writeDebugLog(
                 "[Petit] Fetched song \"\(song.title)\" / \(song.artist ?? "?") failed verification"
                     + " against \"\(query.title)\" / \(query.primaryArtist) — treating as a miss"

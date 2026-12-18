@@ -9,4 +9,15 @@ struct GeniusSong: Decodable {
     /// 就跳过那一道，而不是让整条解码失败。
     var title: String?
     var artistNames: String?
+
+    /// Genius's edition links: the original, its translations and its
+    /// romanization as sibling song records.
+    var translationSongs: [GeniusTranslationSong]?
+}
+
+struct GeniusTranslationSong: Decodable {
+    var id: Int
+    var language: String?
+    var lyricsState: String?
+    var title: String?
 }

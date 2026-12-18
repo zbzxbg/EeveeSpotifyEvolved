@@ -1,12 +1,37 @@
 import Orion
 import UIKit
 
-var statefulPlayer: StatefulPlayerImplementation?
-var backgroundViewModel: SPTNowPlayingBackgroundViewModel?
-var scrollDataSource: NowPlayingScrollDataSourceImplementation?
+private let nowPlayingRefLock = NSLock()
+private weak var _statefulPlayer: AnyObject?
+private weak var _backgroundViewModel: AnyObject?
+private weak var _scrollDataSource: AnyObject?
+private weak var _nowPlayingScrollViewController: AnyObject?
+private weak var _npvScrollViewController: AnyObject?
 
-var nowPlayingScrollViewController: NowPlayingScrollViewController?
-var npvScrollViewController: NPVScrollViewController?
+var statefulPlayer: StatefulPlayerImplementation? {
+    get { nowPlayingRefLock.lock(); defer { nowPlayingRefLock.unlock() }; return _statefulPlayer as? StatefulPlayerImplementation }
+    set { nowPlayingRefLock.lock(); defer { nowPlayingRefLock.unlock() }; _statefulPlayer = newValue as AnyObject? }
+}
+
+var backgroundViewModel: SPTNowPlayingBackgroundViewModel? {
+    get { nowPlayingRefLock.lock(); defer { nowPlayingRefLock.unlock() }; return _backgroundViewModel as? SPTNowPlayingBackgroundViewModel }
+    set { nowPlayingRefLock.lock(); defer { nowPlayingRefLock.unlock() }; _backgroundViewModel = newValue as AnyObject? }
+}
+
+var scrollDataSource: NowPlayingScrollDataSourceImplementation? {
+    get { nowPlayingRefLock.lock(); defer { nowPlayingRefLock.unlock() }; return _scrollDataSource as? NowPlayingScrollDataSourceImplementation }
+    set { nowPlayingRefLock.lock(); defer { nowPlayingRefLock.unlock() }; _scrollDataSource = newValue as AnyObject? }
+}
+
+var nowPlayingScrollViewController: NowPlayingScrollViewController? {
+    get { nowPlayingRefLock.lock(); defer { nowPlayingRefLock.unlock() }; return _nowPlayingScrollViewController as? NowPlayingScrollViewController }
+    set { nowPlayingRefLock.lock(); defer { nowPlayingRefLock.unlock() }; _nowPlayingScrollViewController = newValue as AnyObject? }
+}
+
+var npvScrollViewController: NPVScrollViewController? {
+    get { nowPlayingRefLock.lock(); defer { nowPlayingRefLock.unlock() }; return _npvScrollViewController as? NPVScrollViewController }
+    set { nowPlayingRefLock.lock(); defer { nowPlayingRefLock.unlock() }; _npvScrollViewController = newValue as AnyObject? }
+}
 
 // `provideStatefulPlayerWithFeatureIdentifier:` 是 Spotify DI 的工厂方法：
 // **每个消费者各自解析一次**，一次打开全屏歌词页会构造几十个组件（ElementFactory /
@@ -40,9 +65,10 @@ class LegacyNowPlayingPlatformSwiftServiceImplementationHook: ClassHook<NSObject
     static let targetName = "NowPlaying_PlatformImpl.NowPlayingPlatformSwiftServiceImplementation"
     
     func provideStatefulPlayer() -> StatefulPlayerImplementation {
-        statefulPlayer = orig.provideStatefulPlayer()
+        let player = orig.provideStatefulPlayer()
+        statefulPlayer = player
         logStatefulPlayerResolution("legacy" as NSString)
-        return statefulPlayer!
+        return player
     }
 }
 
@@ -52,9 +78,10 @@ class NowPlayingPlatformSwiftServiceImplementationHook: ClassHook<NSObject> {
     static let targetName = "NowPlaying_PlatformImpl.NowPlayingPlatformSwiftServiceImplementation"
     
     func provideStatefulPlayerWithFeatureIdentifier(_ identifier: NSString) -> StatefulPlayerImplementation {
-        statefulPlayer = orig.provideStatefulPlayerWithFeatureIdentifier(identifier)
+        let player = orig.provideStatefulPlayerWithFeatureIdentifier(identifier)
+        statefulPlayer = player
         logStatefulPlayerResolution(identifier)
-        return statefulPlayer!
+        return player
     }
 }
 
