@@ -690,11 +690,11 @@ func makeWav(
     return Data(header + body)
 }
 
-// 16 位单声道：峰值已经到 1，归一化不会改动值。
+// 16 位单声道：-32768 是全幅负值（解出来正好 -1），峰值已经到 1，归一化不会改动值。
 let monoPayload = littleEndian(UInt16(bitPattern: 0))
     + littleEndian(UInt16(bitPattern: 16384))
     + littleEndian(UInt16(bitPattern: -16384))
-    + littleEndian(UInt16(bitPattern: 32767))
+    + littleEndian(UInt16(bitPattern: -32768))
 let monoSixteen = AudioDSPImpulse.wav(
     makeWav(format: 1, channels: 1, sampleRate: 44100, bits: 16, payload: monoPayload),
     name: "mono-16.wav"
@@ -706,6 +706,8 @@ let monoSamples = monoSixteenValues.first ?? []
 require(monoSamples.count == 4, "every frame of the data chunk becomes a sample")
 require(abs(monoSamples[1] - 0.5) < 1e-9 && abs(monoSamples[2] + 0.5) < 1e-9,
         "16-bit PCM decodes sign-correctly")
+require(abs(monoSamples[3] + 1) < 1e-9,
+        "the most negative 16-bit sample decodes to -1")
 
 // 32 位 float 立体声 + 一个奇数长度的 LIST 块（块之间按字对齐，漏掉那一个补位就读到垃圾）。
 var floatPayload: [UInt8] = []
