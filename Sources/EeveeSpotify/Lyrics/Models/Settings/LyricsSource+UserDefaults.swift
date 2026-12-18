@@ -69,6 +69,7 @@ extension UserDefaults {
         }
         set (newSource) {
             container.set(newSource.rawValue, forKey: lyricsSourceKey)
+            ExternalLyricsYield.sync()
         }
     }
 }

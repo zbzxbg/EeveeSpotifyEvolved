@@ -119,6 +119,7 @@ struct EeveeExperimentsSettingsView: View {
             // ⚠️ 先抓旧值再写盘 —— 写完再比 `karaokeVocalRemoval` 就永远相等了。
             let previous = UserDefaults.experimentsOptions
             UserDefaults.experimentsOptions = options
+            ExternalLyricsYield.sync()
 
             // （照上游 `EeveeSpotifyReincarnated` 的做法）：打开这一刻就把
             // Spotify 的 **PersistentCache + remote-config** 清掉 ⇒ 它会重新拉/重算配置，

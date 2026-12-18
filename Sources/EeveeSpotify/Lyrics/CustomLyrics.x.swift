@@ -1144,6 +1144,7 @@ func getLyricsDataAndPlaceholderFlag(
     originalLyrics: Lyrics? = nil
 ) throws -> (data: Data, isPlaceholder: Bool) {
     writeDebugLog("[Lyrics] Request for \(originalPath)")
+    ExternalLyricsYield.sync()
 
     // 署名先清空：这一次到底问过哪个源，要等 `requestSingleSource` 写回来。
     //

@@ -432,6 +432,13 @@ struct EeveeSpotify: Tweak {
         )
         BrowsitaSectionStripper.verboseLog = UserDefaults.detailedLogProbes
         eeveeBreadcrumb("Tweak init() entered")
+
+        // 同步歌词插件的让位状态；再排一次主队列调用，覆盖比我们更晚加载的 spotifyglass。
+        ExternalLyricsYield.sync()
+        DispatchQueue.main.async {
+            ExternalLyricsYield.sync()
+        }
+
         // Reset per-launch bootstrap state; this MUST NOT persist across restarts.
         // Otherwise Spotify can get stuck on splash because bootstrap is cancelled.
         UserDefaults.hasPatchedBootstrap = false

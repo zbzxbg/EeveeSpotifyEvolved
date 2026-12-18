@@ -154,6 +154,7 @@ class EeveeLyricsSettingsViewModel: ObservableObject {
                 disableLyricsFeature,
                 forKey: NgzhwmSettingsViewModel.disableLyricsFeatureKey
             )
+            ExternalLyricsYield.sync()
         }
     }
     
