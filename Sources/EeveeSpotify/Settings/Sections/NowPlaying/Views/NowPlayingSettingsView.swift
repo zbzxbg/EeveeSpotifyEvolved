@@ -40,11 +40,6 @@ struct NowPlayingSettingsView: View {
         /// 听歌页卡片那批（总开关 + 一张卡一个键）。用一个字典装：加卡片不用改这里。
         var hidePlayerCards = PlayerCardsDeclutter.masterHidden
         var playerCards: [PlayerCard: Bool] = PlayerCardsDeclutter.snapshot()
-        // ── 双击手势 ──
-        var gestureEnabled = PlayerGestureSettings.isEnabled
-        var gestureSplit = PlayerGestureSettings.split
-        var gestureStep = PlayerGestureSettings.stepIndex
-        var gestureZones = PlayerGestureSettings.zones()
     }
 
     var body: some View {
@@ -185,65 +180,6 @@ struct NowPlayingSettingsView: View {
                 }
             }
 
-            Section(
-                header: Text("player_gesture_section".localized),
-                footer: Text("player_gesture_footer".localized)
-            ) {
-                Toggle(
-                    "player_gesture_enabled".localized,
-                    isOn: settingsShadowBinding($shadow.gestureEnabled) { value in
-                        PlayerGestureSettings.isEnabled = value
-                        PlayerGestureZones.reapply()
-                    }
-                )
-
-                if shadow.gestureEnabled {
-                    Picker(
-                        "player_gesture_split".localized,
-                        selection: settingsShadowBinding($shadow.gestureSplit) { value in
-                            PlayerGestureSettings.split = value
-                            shadow.gestureZones = PlayerGestureSettings.zones()
-                            PlayerGestureZones.reapply()
-                        }
-                    ) {
-                        ForEach(PlayerGestureSplit.allCases, id: \.self) { split in
-                            Text(verbatim: split.label).tag(split)
-                        }
-                    }
-                    .pickerStyle(.segmented)
-
-                    Picker(
-                        "player_gesture_step".localized,
-                        selection: settingsShadowBinding($shadow.gestureStep) { value in
-                            PlayerGestureSettings.stepIndex = value
-                            PlayerGestureZones.reapply()
-                        }
-                    ) {
-                        ForEach(0..<PlayerGestureSettings.stepChoices.count, id: \.self) { index in
-                            Text(verbatim: "\(PlayerGestureSettings.stepChoices[index])s").tag(index)
-                        }
-                    }
-                    .pickerStyle(.segmented)
-
-                    PlayerGestureZoneGrid(
-                        split: shadow.gestureSplit,
-                        stepSeconds: PlayerGestureSettings.stepChoices[
-                            max(0, min(shadow.gestureStep, PlayerGestureSettings.stepChoices.count - 1))
-                        ],
-                        zones: settingsShadowBinding($shadow.gestureZones) { value in
-                            PlayerGestureSettings.setZones(value)
-                            PlayerGestureZones.reapply()
-                        }
-                    )
-
-                    Button("player_gesture_reset".localized) {
-                        PlayerGestureSettings.resetZones()
-                        shadow.gestureZones = PlayerGestureSettings.zones()
-                        PlayerGestureZones.reapply()
-                    }
-                }
-            }
-
             SettingsResetSection(
                 keys: Self.ownedKeys,
                 afterReset: {
@@ -252,7 +188,6 @@ struct NowPlayingSettingsView: View {
                     applyStyleChange(UserDefaults.nowPlayingStyle)
                     // 卡片那批：让听歌页那列 cell 重新问一次尺寸（开关值已经删回默认了）。
                     PlayerCardsDeclutter.refresh()
-                    PlayerGestureZones.reapply()
                 }
             )
         }
@@ -367,8 +302,6 @@ struct NowPlayingSettingsView: View {
     // 听歌页卡片那批（11 个键）由 `PlayerCard` / `PlayerCardsDeclutter` 自己拥有：
     // 加一张卡片只改那一处，这里跟着走 —— 本页的「重置本页」因此不会漏键。
     + PlayerCardsDeclutter.allKeys
-    // 双击手势的四个键由设置层自己拥有。
-    + PlayerGestureSettings.ownedKeys
 
     /// 某一张卡片的影子值绑定（键在 `PlayerCard.key`，值在 `Shadow.playerCards` 字典里）。
     private func cardBinding(_ card: PlayerCard) -> Binding<Bool> {

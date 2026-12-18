@@ -247,8 +247,6 @@ extension UserDefaults {
     + [LyricsSourceOrder.userDefaultsKey]
     // 听歌统计的开关：键由 `ListeningStatsSettings` 自己拥有。
     + ListeningStatsSettings.ownedKeys
-    // 播放器双击手势的四个键由 `PlayerGestureSettings` 自己拥有。
-    + PlayerGestureSettings.ownedKeys
 
     static var musixmatchToken: String {
         get {
@@ -1142,8 +1140,6 @@ extension UserDefaults {
             container.set(newValue, forKey: hideAddToButtonKey)
         }
     }
-
-    // 播放器双击手势的键由 `PlayerGestureSettings` 自己拥有，并随 `ownedKeys` 一起备份 / 重置。
 
     // MARK: - 屏蔽的艺人（Blocked artists）
     //

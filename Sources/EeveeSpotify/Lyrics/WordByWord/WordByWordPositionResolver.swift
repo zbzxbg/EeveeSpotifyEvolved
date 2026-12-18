@@ -137,7 +137,7 @@ final class WordByWordPositionResolver {
     }
 }
 
-// MARK: - 点行跳转 / 双击手势跳转
+// MARK: - 点行跳转
 
 /// 把播放位置移到 `ms`（毫秒，绝对值）。
 ///

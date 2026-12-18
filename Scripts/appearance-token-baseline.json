@@ -56,8 +56,6 @@
   "Player/NowPlayingPageOverlay.swift": 63,
   "Player/NowPlayingPodcastFallback.swift": 0,
   "Player/PlayerDeclutter.x.swift": 15,
-  "Player/PlayerGestures.swift": 36,
-  "Player/PlayerGestures.x.swift": 0,
   "Player/PlayerMenuOffsetRow.x.swift": 58,
   "Player/QueuePage.swift": 60,
   "Player/SleepTimerPanel.swift": 3,

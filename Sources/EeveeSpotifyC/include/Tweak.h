@@ -6,7 +6,7 @@ NS_ASSUME_NONNULL_BEGIN
 void EeveeSBInvokeSeekDouble(id target, SEL selector, double argument);
 NSString *EeveeJBRootPath(NSString *path);
 
-// 播放位置跳转（双击手势 ±N 秒、上一首回本曲开头、歌词点行）。
+// 播放位置跳转（歌词点行、上一首回本曲开头）。
 //
 // 9.2.10 上 `statefulPlayer`（`NowPlaying_PlatformImpl.StatefulPlayerImplementation`）已经不响应
 // `seekTo:`；活的 `SPTEsperantoPlayer` 仍在，而且有 `seekTo:relative:options:creatorTimestampPositionMs:`

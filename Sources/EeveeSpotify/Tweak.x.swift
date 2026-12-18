@@ -616,10 +616,6 @@ struct EeveeSpotify: Tweak {
         // 细节与关掉开关的效果都在 `Screens/PlaylistSingleCover.x.swift` 文件头。**默认开**。
         activatePlaylistSingleCover()
 
-        // 播放器双击手势：识别器挂在封面那个可访问列表上（控件是它的兄弟视图，收不到
-        // 这些触摸）；单击让位与 tilt 单击的让位都在 `PlayerGestureZones` 里。
-        activatePlayerGestureZones()
-
         // 页面转场落位：iOS 26 上不自带导航栏的页面会先低 54pt，转场开始时提前收掉那条栏。
         activatePageTransitionFix()
 

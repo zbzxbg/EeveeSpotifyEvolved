@@ -115,8 +115,8 @@ static void noteState(id state) {
     else dispatch_async(dispatch_get_main_queue(), note);
 }
 
-// the live player, for the seek helpers at the bottom of this file (double-tap zones, lyrics
-// tap-to-seek). `addPlayerObserver:` / the observer's state reports / the hand-back hooks all see
+// the live player, for the seek helpers at the bottom of this file (lyrics tap-to-seek and
+// restarting the current track). `addPlayerObserver:` / the observer's state reports / the hand-back hooks all see
 // it; weak, so a player Spotify replaces is not kept alive by us. Only the pointer is remembered
 // here; the seek itself is guarded by respondsToSelector: in the helpers.
 static __weak id sg_player;
