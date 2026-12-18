@@ -17,6 +17,7 @@ enum ExternalLyricsYield {
 
     private static let lock = NSLock()
     private static var cachedSpotifyglassLoaded = false
+    private static var noticeScheduled = false
 
     /// 我们自己的歌词模块是否在接管歌词（与 Tweak 的激活条件一致）。
     static var ownLyricsActive: Bool {
@@ -29,15 +30,22 @@ enum ExternalLyricsYield {
     /// 按当前设置同步让位状态；主线程与后台都可调用。
     static func sync() {
         lock.lock()
-        defer { lock.unlock() }
+        let didChange = syncLocked()
+        lock.unlock()
+        if didChange {
+            scheduleYieldNoticeIfNeeded()
+        }
+    }
 
+    /// 调用方已持有 `lock`。返回本次是否改动了 spotifyglass 的歌词设置。
+    private static func syncLocked() -> Bool {
         let defaults = UserDefaults.standard
         let active = ownLyricsActive
         if defaults.object(forKey: activeMarkerKey) as? Bool != active {
             defaults.set(active, forKey: activeMarkerKey)
         }
 
-        guard spotifyglassLoaded() else { return }
+        guard spotifyglassLoaded() else { return false }
 
         if active {
             if defaults.object(forKey: backupKey) == nil {
@@ -51,14 +59,18 @@ enum ExternalLyricsYield {
                 defaults.set(backup, forKey: backupKey)
             }
 
+            var changed = false
             if (defaults.object(forKey: providersKey) as? [String])?.isEmpty != true {
                 defaults.set([String](), forKey: providersKey)
                 writeDebugLog("[Yield] cleared spotifyglass.lyricsProviders so its lyrics stand aside")
+                changed = true
             }
             if defaults.bool(forKey: besideEeveeKey) {
                 defaults.set(false, forKey: besideEeveeKey)
                 writeDebugLog("[Yield] disabled spotifyglass.lyrics.besideEevee override")
+                changed = true
             }
+            return changed
         } else if let backup = defaults.dictionary(forKey: backupKey) {
             if let providers = backup["providers"] {
                 defaults.set(providers, forKey: providersKey)
@@ -72,6 +84,27 @@ enum ExternalLyricsYield {
             }
             defaults.removeObject(forKey: backupKey)
             writeDebugLog("[Yield] restored spotifyglass lyrics settings after EeveeSpotify lyrics stood down")
+            return false
+        }
+        return false
+    }
+
+    private static func scheduleYieldNoticeIfNeeded() {
+        lock.lock()
+        let shouldShow = !noticeScheduled && !UserDefaults.hasShownExternalLyricsYieldNotice
+        if shouldShow { noticeScheduled = true }
+        lock.unlock()
+        guard shouldShow else { return }
+
+        onMainThreadSync {
+            PopUpHelper.showPopUp(
+                delayed: true,
+                message: "external_lyrics_yield_notice".localized,
+                buttonText: "OK".uiKitLocalized,
+                onPresented: {
+                    UserDefaults.hasShownExternalLyricsYieldNotice = true
+                }
+            )
         }
     }
 

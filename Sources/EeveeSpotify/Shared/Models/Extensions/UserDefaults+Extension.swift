@@ -15,6 +15,7 @@ extension UserDefaults {
     /// 歌词预取（与 Spotify 同一次取词窗口里先取一步），见 `LyricsPrefetch`。
     private static let lyricsPrefetchKey = "lyricsPrefetch"
     private static let hasShownCommonIssuesTipKey = "hasShownCommonIssuesTip"
+    private static let hasShownExternalLyricsYieldNoticeKey = "hasShownExternalLyricsYieldNotice"
     /// iPad 上的一次性回退跑过没有（见 `IPadFallback`）：跑过之后尊重用户后来重新打开的开关。
     private static let ipadFallbackHandledKey = "ipadFallbackHandled"
     private static let hasPatchedBootstrapKey = "eeveeHasPatchedBootstrap"
@@ -140,6 +141,7 @@ extension UserDefaults {
         lyricsOptionsKey,
         lyricsAutoTranslateKey,
         hasShownCommonIssuesTipKey,
+        hasShownExternalLyricsYieldNoticeKey,
         hasPatchedBootstrapKey,
         iconNamePrettifyKey,
         cleanShareLinksKey,
@@ -321,6 +323,15 @@ extension UserDefaults {
         }
         set (hasShownCommonIssuesTip) {
             container.set(hasShownCommonIssuesTip, forKey: hasShownCommonIssuesTipKey)
+        }
+    }
+
+    static var hasShownExternalLyricsYieldNotice: Bool {
+        get {
+            container.bool(forKey: hasShownExternalLyricsYieldNoticeKey)
+        }
+        set (hasShownExternalLyricsYieldNotice) {
+            container.set(hasShownExternalLyricsYieldNotice, forKey: hasShownExternalLyricsYieldNoticeKey)
         }
     }
 

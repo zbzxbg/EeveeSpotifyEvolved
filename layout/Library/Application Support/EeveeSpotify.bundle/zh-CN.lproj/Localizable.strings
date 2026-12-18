@@ -96,6 +96,8 @@ line_color = "未唱行颜色";
 use_custom_active_line_color = "自定义已唱行颜色";
 active_line_color = "已唱行颜色";
 
+external_lyrics_yield_notice = "检测到 Taurus 或 Chroma。EeveeSpotify 歌词开启期间，它们的歌词来源已自动关闭，由 EeveeSpotify 统一提供歌词。如需恢复，请在 EeveeSpotify 的歌词设置里选择「禁用歌词替换」或关闭歌词功能。";
+
 dark_popups = "深色弹窗";
 
 
