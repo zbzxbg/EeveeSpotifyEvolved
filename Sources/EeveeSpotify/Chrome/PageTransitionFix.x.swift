@@ -36,7 +36,7 @@ class PageTransitionFixHook: ClassHook<UINavigationController> {
 
         guard #available(iOS 26.0, *), NewDesignLanguage.isActive else { return }
         let nav = self.target
-        guard !nav.navigationBarHidden else { return }
+        guard !nav.isNavigationBarHidden else { return }
         guard page.responds(to: Selector(("preferredNavigationBarState"))) else { return }
         let state = Dynamic.convert(page, to: PageTransitionBarStateProtocol.self).preferredNavigationBarState()
         guard state == 2 else { return }
