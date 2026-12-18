@@ -164,7 +164,7 @@ class SpicyLyricsRepository: LyricsRepository {
                 "[SpicyLyrics] \(trackId) rate limited (HTTP 429): "
                     + SpicyLyricsRepository.bodyPreview(result.data)
             )
-            throw LyricsError.unknownError
+            throw LyricsRequestLimitError()
         case 500, 502, 503:
             // 503 已经在 `performQuery` 里退避重试过了，走到这里说明重试也用完。
             writeDebugLog(

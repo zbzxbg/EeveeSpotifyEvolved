@@ -147,3 +147,22 @@ func wordByWordSolidBackgroundColor() -> UIColor {
 
     return .gray
 }
+
+/// 纯色底时与注入 payload 一致的未唱行 / 已唱行颜色。
+/// 还没写入（没有歌词或旧状态）时返回 nil，调用方回退到黑/白。
+func wordByWordSolidLineColors() -> (line: UIColor, active: UIColor)? {
+    guard currentLyricsLineColorARGB != 0, currentLyricsActiveLineColorARGB != 0 else { return nil }
+    return (
+        line: wordByWordColor(fromARGB: currentLyricsLineColorARGB),
+        active: wordByWordColor(fromARGB: currentLyricsActiveLineColorARGB)
+    )
+}
+
+private func wordByWordColor(fromARGB argb: UInt32) -> UIColor {
+    UIColor(
+        red: CGFloat((argb >> 16) & 0xFF) / 255,
+        green: CGFloat((argb >> 8) & 0xFF) / 255,
+        blue: CGFloat(argb & 0xFF) / 255,
+        alpha: 1
+    )
+}

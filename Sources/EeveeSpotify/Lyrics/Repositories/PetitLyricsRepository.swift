@@ -25,12 +25,14 @@ class PetitLyricsRepository: LyricsRepository {
         request.httpBody = finalData.queryString.data(using: .utf8)
 
         let semaphore = DispatchSemaphore(value: 0)
-        var data: Data?
+        var payload: Data?
+        var statusCode = 0
         var error: Error?
-        
-        let task = session.dataTask(with: request) { response, _, err in
+
+        let task = session.dataTask(with: request) { responseData, response, err in
             error = err
-            data = response
+            payload = responseData
+            statusCode = (response as? HTTPURLResponse)?.statusCode ?? 0
             semaphore.signal()
         }
 
@@ -40,8 +42,17 @@ class PetitLyricsRepository: LyricsRepository {
         if let error = error {
             throw error
         }
-        
-        guard let response = try? XMLDecoder().decode(PetitResponse.self, from: data!) else {
+
+        if statusCode == 429 {
+            writeDebugLog("[Petit] rate limited (HTTP 429)")
+            throw LyricsRequestLimitError()
+        }
+
+        guard let responseData = payload else {
+            throw LyricsError.decodingError
+        }
+
+        guard let response = try? XMLDecoder().decode(PetitResponse.self, from: responseData) else {
             throw LyricsError.decodingError
         }
 

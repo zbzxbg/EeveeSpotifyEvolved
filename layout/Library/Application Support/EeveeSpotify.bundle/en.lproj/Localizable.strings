@@ -89,6 +89,12 @@ use_static_color = "Use Static Color";
 static_color = "Static Color";
 
 color_normalization_factor = "Color Normalization Factor";
+
+use_custom_line_color = "Custom Unsung Line Color";
+line_color = "Unsung Line Color";
+use_custom_active_line_color = "Custom Sung Line Color";
+active_line_color = "Sung Line Color";
+
 dark_popups = "Dark PopUps";
 
 // Experiments

@@ -61,6 +61,11 @@ var currentLyricsDtoTrackId: String = ""
 
 /// 最终生效的歌词背景色（ARGB），CustomLyrics 算完 colors 后写入，供 overlay 与原生模块同色。
 var currentLyricsBackgroundColorARGB: UInt32 = 0
+
+/// 最终生效的未唱行 / 已唱行颜色（ARGB），与 `currentLyricsBackgroundColorARGB` 同时写入。
+/// 逐词层纯色底时直接复用，保证与注入给 Spotify 的配色一致。
+var currentLyricsLineColorARGB: UInt32 = 0
+var currentLyricsActiveLineColorARGB: UInt32 = 0
 /// 歌词提供者文本（如 "PetitLyrics"；起不带 `(EeveeSpotify)` 后缀），
 /// 用于 overlay 页脚、以及**播放器页歌手那一行的右边**（`歌手（提供商）`）。
 var currentLyricsProvider: String = ""

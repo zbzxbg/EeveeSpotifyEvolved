@@ -90,6 +90,12 @@ use_static_color = "使用静态颜色";
 static_color = "静态颜色";
 
 color_normalization_factor = "颜色标准参数";
+
+use_custom_line_color = "自定义未唱行颜色";
+line_color = "未唱行颜色";
+use_custom_active_line_color = "自定义已唱行颜色";
+active_line_color = "已唱行颜色";
+
 dark_popups = "深色弹窗";
 
 

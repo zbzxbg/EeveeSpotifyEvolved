@@ -25,6 +25,14 @@ enum LyricsPrefetch {
         // （这里没有 `originalLyrics`）—— 那一档交给正常请求路径，别用合成色顶上去。
         guard !UserDefaults.lyricsColors.displayOriginalColors else { return }
 
+        // 选中的单一来源刚被 429 限流：后台预取不要再请求它。
+        let selectedSource = UserDefaults.lyricsSource
+        if selectedSource != .autoSelect,
+           LyricsSourceCooldown.isCoolingDown(selectedSource) {
+            writeDebugLog("[Prefetch] \(trackId): skipped — \(selectedSource.description) is in rate-limit cooldown")
+            return
+        }
+
         // 曲目一致性：播放器现在必须就是这一首。否则 `getLyricsDataAndPlaceholderFlag`
         // 会先空等 3 秒、再判 `trackMismatch` 交占位。
         guard let currentId = currentTrackIdentifier(), currentId == trackId else { return }

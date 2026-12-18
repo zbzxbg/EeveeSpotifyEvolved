@@ -186,10 +186,12 @@ class LrclibLyricsRepository: LyricsRepository {
         let semaphore = DispatchSemaphore(value: 0)
         var data: Data?
         var error: Error?
+        var statusCode = 0
 
-        let task = session.dataTask(with: request) { responseData, _, err in
+        let task = session.dataTask(with: request) { responseData, response, err in
             error = err
             data = responseData
+            statusCode = (response as? HTTPURLResponse)?.statusCode ?? 0
             semaphore.signal()
         }
 
@@ -203,9 +205,10 @@ class LrclibLyricsRepository: LyricsRepository {
             let fallbackSemaphore = DispatchSemaphore(value: 0)
             let fallbackRequest = URLRequest(url: url)
 
-            let fallbackTask = session.dataTask(with: fallbackRequest) { response, _, err in
+            let fallbackTask = session.dataTask(with: fallbackRequest) { responseData, response, err in
                 error = err
-                data = response
+                data = responseData
+                statusCode = (response as? HTTPURLResponse)?.statusCode ?? 0
                 fallbackSemaphore.signal()
             }
 
@@ -216,6 +219,11 @@ class LrclibLyricsRepository: LyricsRepository {
         if let error = error {
             writeDebugLog("[LRCLIB] Request error for \(stringUrl): \(error)")
             throw error
+        }
+
+        if statusCode == 429 {
+            writeDebugLog("[LRCLIB] \(stringUrl) rate limited (HTTP 429)")
+            throw LyricsRequestLimitError()
         }
 
         guard let data else {
@@ -283,6 +291,8 @@ class LrclibLyricsRepository: LyricsRepository {
                 }
 
                 return song
+            } catch is LyricsRequestLimitError {
+                throw LyricsRequestLimitError()
             } catch {
                 continue
             }

@@ -90,6 +90,11 @@ class GeniusLyricsRepository: LyricsRepository {
             )
         }
 
+        if statusCode == 429 {
+            writeDebugLog("[Genius] \(path) rate limited (HTTP 429)")
+            throw LyricsRequestLimitError()
+        }
+
         guard let data = data,
               let rootResponse = try? jsonDecoder.decode(GeniusRootResponse.self, from: data) else {
             writeDebugLog(

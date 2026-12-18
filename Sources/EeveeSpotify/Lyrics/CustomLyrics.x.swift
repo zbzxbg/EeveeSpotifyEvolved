@@ -476,6 +476,15 @@ private func loadCustomLyricsForCurrentTrack() throws -> Lyrics {
                 continue
             }
 
+            if LyricsSourceCooldown.isCoolingDown(source) {
+                let seconds = Int(LyricsSourceCooldown.remaining(for: source).rounded())
+                writeDebugLog(
+                    "[Lyrics] auto select: \(source.description) skipped — rate-limit cooldown \(seconds)s left"
+                )
+                if firstError == nil { firstError = LyricsRequestLimitError() }
+                continue
+            }
+
             // 这一跳最多等多久：单源上限、总预算余额、以及（手里已有逐行时的）升级预算，
             // 三者取最小。少了最后一项，一次慢请求就能把"最多再等 4 秒"变成 9 秒。
             //
@@ -527,6 +536,7 @@ private func loadCustomLyricsForCurrentTrack() throws -> Lyrics {
             }
 
             if let dto = resultDto {
+                LyricsSourceCooldown.clear(source)
                 // 纯音乐是**结论**，不是"没有词" —— 立刻收工，不必再问后面的源：
                 // 后面的源就算答上来也不会有词，只会白花一次请求。
                 if dto.isInstrumental {
@@ -580,6 +590,9 @@ private func loadCustomLyricsForCurrentTrack() throws -> Lyrics {
                     if better { best = pick }
                 }
             } else if let requestError {
+                if requestError is LyricsRequestLimitError {
+                    LyricsSourceCooldown.recordRateLimit(for: source)
+                }
                 // 自动优选模式下**不弹**任何源自己的配置弹窗：用户没有"选中"过其中任何一个，
                 // 弹一句"请检查 Musixmatch 令牌"只会把他引到一个他没打算用的源上。
                 writeDebugLog("[Lyrics] auto select: \(source.description) failed: \(requestError)")
@@ -641,11 +654,13 @@ private func loadCustomLyricsForCurrentTrack() throws -> Lyrics {
         lastRequestedLyricsSourceDescription = source.description
 
         do {
-            return SourceLyricsResult(
-                dto: try repository.getLyrics(searchQuery, options: options),
-                source: source
-            )
+            let dto = try repository.getLyrics(searchQuery, options: options)
+            LyricsSourceCooldown.clear(source)
+            return SourceLyricsResult(dto: dto, source: source)
         } catch let error {
+            if error is LyricsRequestLimitError {
+                LyricsSourceCooldown.recordRateLimit(for: source)
+            }
             // 错误原文要打全：只写一句「failed — falling back to Genius」的话，
             writeDebugLog("[Lyrics] \(source.description) failed: \(error)")
 
@@ -715,11 +730,13 @@ private func loadCustomLyricsForCurrentTrack() throws -> Lyrics {
             do {
                 // ⚠️ 回传的 `source` 必须是 `.genius`：这份 dto 是 Genius 给的，
                 // 来源标签也得写 Genius（写用户设的那个源就是"注解显示 PetitLyrics"）。
-                return SourceLyricsResult(
-                    dto: try geniusLyricsRepository.getLyrics(searchQuery, options: options),
-                    source: .genius
-                )
+                let dto = try geniusLyricsRepository.getLyrics(searchQuery, options: options)
+                LyricsSourceCooldown.clear(.genius)
+                return SourceLyricsResult(dto: dto, source: .genius)
             } catch let geniusError {
+                if geniusError is LyricsRequestLimitError {
+                    LyricsSourceCooldown.recordRateLimit(for: .genius)
+                }
                 // ⚠️ 兜底失败必须**显式**抛出去并打一行：源内日志只有 `[Genius] No usable
                 // lyrics` 这类，`[Lyrics]` 这一级不打的话，读日志时分不清"最后是 Genius
                 // 没找到"还是"这次压根没回退"。与第一个源的 `failed: <error>` 对称。
@@ -734,13 +751,9 @@ private func loadCustomLyricsForCurrentTrack() throws -> Lyrics {
     // 自造一套可读的歌词配色（拿不到 Spotify 原始颜色时用）。
     //
     // **两条路径共用**：真实歌词（`makeLyrics` 里那段）与占位 payload
-    // （`makeUnavailableLyrics`）。必须共用 —— 占位那一支原本"`originalColors` 为 nil
-    // 就什么都不设"，于是 404 曲目（Spotify 自己没词，必然没有 `originalColors`）的
-    // 卡片与全屏页在**颜色字段全空**时被渲染成纯黑；而能取到词的曲目走了另一支，已经修好了。
-    //
-    // 产出**中明度不透明面板 + "未唱黑 / 已唱白"** —— 与 Spotify、以及我们自己的逐词
-    // overlay 同一套语义（`lineColor` 管未唱、`activeLineColor` 管已唱/当前行）。
-    // ⚠️ 这两个字段不能一起改：都设黑 = 整片全黑，都设白 = 整片全白。
+    // （`makeUnavailableLyrics`）。背景仍按现有设置取（静态色 / 归一化封面取色 /
+    // 正在播放底色 / 中性灰），字色交给 `LyricsColorResolver`：从背景亮度派生，
+    // 并保证未唱行与已唱行达到 4.5:1 对比度；用户自定义的行色同样过一遍校正。
     func synthesizedLyricsColors() -> LyricsColors {
         let settings = UserDefaults.lyricsColors
         let track = eeveeCurrentTrack()
@@ -752,8 +765,6 @@ private func loadCustomLyricsForCurrentTrack() throws -> Lyrics {
             track?.metadata()["extracted_color"]
         }
 
-        // 这里只算出"这首歌的底色"本身；归一化放到下面**一处**做（不要两处，
-        // 否则读的人无法判断最终明度到底由谁决定）。
         var color: Color
         if settings.useStaticColor {
             color = Color(hex: settings.staticColor)
@@ -765,26 +776,16 @@ private func loadCustomLyricsForCurrentTrack() throws -> Lyrics {
             color = Color.gray
         }
 
-        // 面板：album 主色归一化到中明度，**保持不透明**。
-        // 不能像原来那样把 alpha 清掉（那会露出卡片默认黑底）；也不该压得很暗 ——
-        // 因为下面的字色是"未唱黑 / 已唱白"，黑字需要中明度以上的底才看得见。
+        // 面板：album 主色归一化到中明度，保持不透明。
         let panel = color.normalized(settings.normalizationFactor)
+        let resolved = LyricsColorResolver.resolve(settings: settings, background: panel.uInt32)
 
-        // 字色沿用**最初那套约定**（也就是我们自己 overlay 的约定，见 `LyricsWordByWord`：
-        // `index <= activeIndex ? activeLineColor : lineColor`）：
-        // · 未唱到的行 = `lineColor` = 黑
-        // · 已唱 / 正在唱 = `activeLineColor` = 白
-        //
-        // ⚠️ 这两个字段一个管"未唱"、一个管"已唱"，**不能一起改** ——
-        // 两个都设黑 → 卡片与全屏页整片全黑；两个都设白 → 整片全白
-        // （"正常来讲是未唱到的行才黑色，其他的白色"）。
         let palette = LyricsColors.with {
-            $0.backgroundColor = panel.uInt32
-            $0.lineColor = Color.black.uInt32
-            $0.activeLineColor = Color.white.uInt32
+            $0.backgroundColor = resolved.background
+            $0.lineColor = resolved.line
+            $0.activeLineColor = resolved.activeLine
         }
-        // 两条路径共用这个函数，所以这条日志同时覆盖"真实歌词"与"占位 payload"
-        // （后者原本完全没有颜色、也没有日志，占位曲目的黑块就是那么来的）。
+        // 两条路径共用这个函数，所以这条日志同时覆盖真实歌词与占位 payload。
         writeDebugLog(
             String(
                 format: "[Lyrics] synthesized card colors — panel=%08X line=%08X active=%08X",
@@ -822,7 +823,7 @@ private func loadCustomLyricsForCurrentTrack() throws -> Lyrics {
             return nil
         }
 
-        return makeUnavailableLyrics(originalColors: original?.colors, note: note)
+        return makeUnavailableLyrics(originalColors: placeholderOriginalColors(original), note: note)
     }
 
     /// 构造「没有歌词」的替身 payload —— 与 `unavailableLyricsPayload` 同一份内容，
@@ -1097,6 +1098,13 @@ private func loadCustomLyricsForCurrentTrack() throws -> Lyrics {
 // URLSession 钩子侧的兜底 payload 计数器。
 private var urlSessionFallbackCount = 0
 
+/// 占位 payload 沿用的原始颜色：只有「显示原始颜色」开启、且这次响应确实带着
+/// Spotify 官方颜色时才继承，否则交给 `synthesizedLyricsColors()` 按用户设置重新合成。
+private func placeholderOriginalColors(_ original: Lyrics?) -> LyricsColors? {
+    guard UserDefaults.lyricsColors.displayOriginalColors else { return nil }
+    return original?.colors
+}
+
 /// 歌词请求的**响应兜底**：只要 URL 是 `color-lyrics/v2`，钩子就必须交给 Spotify
 /// 一个可解析的 `Lyrics` —— 这是 910 时代 `InterceptionContext` 那条底线。
 ///
@@ -1117,16 +1125,7 @@ private var urlSessionFallbackCount = 0
 /// - Returns: 可直接投给 `didReceiveData` 的字节；只有序列化失败这种理论上不会发生的
 /// 情况才返回 nil（那时调用方退回原始响应）。
 func unavailableLyricsBytes(original: Lyrics?, note: String? = nil) -> Data? {
-    var lyrics = makeUnavailableLyrics(originalColors: original?.colors, note: note)
-    // 404 场景下没有原始歌词可继承配色，给一套中性配色，
-    // 避免客户端拿到全 0 颜色把整页刷成纯黑。
-    if original == nil {
-        lyrics.colors = LyricsColors.with {
-            $0.backgroundColor = 0xFF12_1212
-            $0.lineColor = 0xFF9E_9E9E
-            $0.activeLineColor = 0xFFFF_FFFF
-        }
-    }
+    let lyrics = makeUnavailableLyrics(originalColors: placeholderOriginalColors(original), note: note)
 
     guard let data = try? lyrics.serializedBytes() as Data else {
         writeErrorLog("[Lyrics] fallback payload failed to serialize — lyrics response will be dropped")
@@ -1300,6 +1299,8 @@ func getLyricsDataAndPlaceholderFlag(
     // ⚠️ 必须在下面那个"清 alpha"之前读：overlay 要的是**原色**，
     // 拿去当自己的兜底底色 / 判断明暗，不能是透明值。
     currentLyricsBackgroundColorARGB = lyrics.colors.backgroundColor
+    currentLyricsLineColorARGB = lyrics.colors.lineColor
+    currentLyricsActiveLineColorARGB = lyrics.colors.activeLineColor
 
     // ── 交给 Spotify 的那份背景色改成**全透明**
     //

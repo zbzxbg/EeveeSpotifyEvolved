@@ -959,23 +959,33 @@ final class LyricsWordByWordOverlayView: UIView, UIScrollViewDelegate {
     /// 返回 true 表示文字色发生了变化（调用方据此决定要不要重涂标签）。
     @discardableResult
     private func resolveTextColors(isDarkSurface: Bool?) -> Bool {
-        // 已唱/正在唱始终是最亮的一层，两种底色下都是白色。
+        // 已唱/正在唱始终是最亮的一层。
         let newLineColor: UIColor
+        let newActiveLineColor: UIColor
         let newTranslationColor: UIColor
         if let isDarkSurface {
             // 深底：未唱用白（靠 unsungWordOpacity 压暗，与已唱区分），译文白但略淡。
             // 浅底：维持改动前的黑字。
             newLineColor = isDarkSurface ? .white : .black
             newTranslationColor = isDarkSurface ? UIColor.white.withAlphaComponent(0.75) : .black
+            newActiveLineColor = .white
+        } else if let solid = wordByWordSolidLineColors() {
+            // 纯色底：直接复用注入 payload 的配色（已由 LyricsColorResolver 保证对比度）。
+            newLineColor = solid.line
+            newTranslationColor = solid.line
+            newActiveLineColor = solid.active
         } else {
             newLineColor = .black
             newTranslationColor = .black
+            newActiveLineColor = .white
         }
 
-        let changed = newLineColor != lineColor || newTranslationColor != translationColor
+        let changed = newLineColor != lineColor
+            || newTranslationColor != translationColor
+            || newActiveLineColor != activeLineColorValue
         lineColor = newLineColor
         translationColor = newTranslationColor
-        activeLineColorValue = .white
+        activeLineColorValue = newActiveLineColor
         return changed
     }
 

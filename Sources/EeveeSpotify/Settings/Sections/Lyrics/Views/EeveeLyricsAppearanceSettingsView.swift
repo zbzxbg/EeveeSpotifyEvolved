@@ -131,6 +131,44 @@ struct EeveeLyricsAppearanceSettingsView: View {
                         )
                     }
                 }
+
+                Toggle(
+                    "use_custom_line_color".localized,
+                    isOn: Binding(
+                        get: { lyricsColors.useCustomLineColor ?? false },
+                        set: { lyricsColors.useCustomLineColor = $0 }
+                    )
+                )
+
+                if lyricsColors.useCustomLineColor == true {
+                    ColorPicker(
+                        "line_color".localized,
+                        selection: Binding<Color>(
+                            get: { Color(hex: lyricsColors.customLineColor ?? "FFFFFF") },
+                            set: { lyricsColors.customLineColor = $0.hexString }
+                        ),
+                        supportsOpacity: false
+                    )
+                }
+
+                Toggle(
+                    "use_custom_active_line_color".localized,
+                    isOn: Binding(
+                        get: { lyricsColors.useCustomActiveLineColor ?? false },
+                        set: { lyricsColors.useCustomActiveLineColor = $0 }
+                    )
+                )
+
+                if lyricsColors.useCustomActiveLineColor == true {
+                    ColorPicker(
+                        "active_line_color".localized,
+                        selection: Binding<Color>(
+                            get: { Color(hex: lyricsColors.customActiveLineColor ?? "FFFFFF") },
+                            set: { lyricsColors.customActiveLineColor = $0.hexString }
+                        ),
+                        supportsOpacity: false
+                    )
+                }
             }
             .onChange(of: lyricsColors) { value in
                 UserDefaults.lyricsColors = value
