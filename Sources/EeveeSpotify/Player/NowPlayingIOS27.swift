@@ -68,12 +68,8 @@ enum NowPlayingIOS27 {
     /// AM 那块底下几乎是黑的。只压到 0.50 时，亮封面会在下半屏留下一片发灰的中间调 ——
     /// 白字要靠"再补一层可读性黑纱"硬顶，看起来就是"灰扑扑的渐变"。
     static let blackScrimAlpha: CGFloat = AMField.scrim
-    /// 字段色：饱和度封顶（pw 的 0.55）与**线性亮度**上限（pw 的 0.07，这里放宽到 0.10）。
-    ///
-    /// 这两条是"白字读得清"的全部保证，也是"看起来像 AM"的关键：先按**主色**取色，
-    /// 再把线性亮度压到上限以下 —— 直接在 sRGB 数值上乘会偏亮，那正是发灰的来源。
-    static let fieldSaturationCap: CGFloat = AMField.saturationCap
-    static let fieldLuminanceCeiling: CGFloat = 0.10
+    /// 字段色的目标 OKLab 明度，与专辑/歌单页一致（`CoverPalette.fieldColour`）。
+    static let fieldLightness: Double = 0.41
     /// 模糊底上盖多少"压暗过的主色"（0 = 只看模糊图，1 = 只用纯色）。
     ///
     /// 0.45 是"还看得出是这张封面，但亮度已经被收进那一档"的位置；调大更接近 AM 的纯色感，
@@ -2171,7 +2167,7 @@ enum NowPlayingIOS27 {
         if let spotify = backgroundViewModel?.color() {
             writeDebugLog(
                 "[\(logTag)] field colour #\(colourHex(colour))"
-                    + " (linear luminance ≤ \(String(format: "%.2f", fieldLuminanceCeiling)))"
+                    + " (OKLab L ≤ \(String(format: "%.2f", fieldLightness)))"
                     + " — \(appleNote), spotify's #\(colourHex(spotify))"
             )
         } else {
@@ -2293,29 +2289,38 @@ enum NowPlayingIOS27 {
         return UIImage(cgImage: cg)
     }
 
-    /// 从封面取"字段色"：**三档优先级 → 线性空间压暗**。
-    ///
-    /// 为什么不是整图平均色：平均色是算术均值，低饱和的封面（雪景、白墙、灰天空）算出来
-    /// 接近中性灰，再怎么乘饱和度也补不回一个"平均里本来就没有"的色相 ⇒ 整页灰蒙蒙。
-    /// pw 的 `SGRPalette` 用的是**主色**：RGB 每通道 3 位分箱（512 格），按"覆盖率 × 饱和度"
-    /// 打分取最高那一格 —— 这里就是那一套，另加一个亮度因子避免从整片黑里挑出一颗彩点。
-    ///
-    /// 压暗在线性空间里做（先解 gamma）：直接在 sRGB 数值上乘会偏亮，看起来还是发灰。
+    /// 从封面取「字段色」：仍按 Apple 配色 → Spotify 播放页配色 → 封面取色的优先级，
+    /// 但定稿统一交给 `CoverPalette.fieldColour`：保留色相、压 OKLab 明度到
+    /// `fieldLightness`，色度单独封顶，与专辑/歌单/艺人页同一套算法。
     private static func fieldColour(from image: UIImage) -> UIColor {
         // ① Apple 的 `bgColor` —— **封面核对通过**才用（`ArtworkFingerprint`）。
         //    它是按 Apple 那张封面算的，而 Spotify 播的可能是另一个版本 / 地区 / 合辑；
         //    封面不同时用它的配色就是主动上错色。
-        if let apple = NowPlayingMotionArtwork.appleFieldColour(spotifyImage: image) {
-            return linearFieldColour(apple)
+        if let apple = NowPlayingMotionArtwork.appleFieldColour(spotifyImage: image),
+           let fitted = fittedFieldColour(apple) {
+            return fitted
         }
         // ② Spotify 给播放页背景算的那版：只有它**本身还有色彩**时才用（见门槛常量）。
         if let spotify = backgroundViewModel?.color(),
-           saturation(of: spotify) >= spotifyColourSaturationFloor {
-            return linearFieldColour(spotify)
+           saturation(of: spotify) >= spotifyColourSaturationFloor,
+           let fitted = fittedFieldColour(spotify) {
+            return fitted
         }
-        // ③ 兜底：我们自己从**这一张**封面算的主色 —— 永远和屏幕上的图同源。
-        guard let dominant = dominantColour(of: image) else { return .black }
-        return linearFieldColour(dominant)
+        // ③ 兜底：从**这一张**封面取色，走与实体页相同的 OKLab 聚类主色。
+        guard let seed = CoverPalette.seed(of: image),
+              let field = CoverPalette.fieldColour(seed: seed, lightness: fieldLightness) else {
+            return .black
+        }
+        return field.uiColor
+    }
+
+    /// 把任意来源的颜色按实体页同一套 OKLab 规则重新定稿。
+    private static func fittedFieldColour(_ colour: UIColor) -> UIColor? {
+        guard let seed = CoverPalette.RGB(colour),
+              let field = CoverPalette.fieldColour(seed: seed, lightness: fieldLightness) else {
+            return nil
+        }
+        return field.uiColor
     }
 
     /// 一个颜色自己的饱和度（0…1）。
@@ -2327,111 +2332,6 @@ enum NowPlayingIOS27 {
         guard colour.getHue(&hue, saturation: &saturation, brightness: &brightness, alpha: &alpha)
         else { return 0 }
         return saturation
-    }
-
-    /// 主色：缩到 32×32 读像素，按 3 位分箱打分（覆盖率 × 饱和度，再乘一点亮度权重）。
-    private static func dominantColour(of image: UIImage) -> UIColor? {
-        guard let cgImage = image.cgImage else { return nil }
-        let side = 32
-        var pixels = [UInt8](repeating: 0, count: side * side * 4)
-        guard let context = CGContext(
-            data: &pixels,
-            width: side,
-            height: side,
-            bitsPerComponent: 8,
-            bytesPerRow: side * 4,
-            space: CGColorSpaceCreateDeviceRGB(),
-            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
-        ) else { return nil }
-        context.interpolationQuality = .low
-        context.draw(cgImage, in: CGRect(x: 0, y: 0, width: side, height: side))
-
-        let binCount = 512
-        var counts = [Int](repeating: 0, count: binCount)
-        var sums = [Int](repeating: 0, count: binCount * 3)
-        for index in stride(from: 0, to: pixels.count, by: 4) {
-            let red = Int(pixels[index])
-            let green = Int(pixels[index + 1])
-            let blue = Int(pixels[index + 2])
-            let bin = ((red >> 5) << 6) | ((green >> 5) << 3) | (blue >> 5)
-            counts[bin] += 1
-            sums[bin * 3] += red
-            sums[bin * 3 + 1] += green
-            sums[bin * 3 + 2] += blue
-        }
-
-        var bestScore: CGFloat = -1
-        var bestColour: UIColor?
-        for bin in 0..<binCount where counts[bin] > 0 {
-            let count = counts[bin]
-            let divisor = CGFloat(count) * 255
-            let red = CGFloat(sums[bin * 3]) / divisor
-            let green = CGFloat(sums[bin * 3 + 1]) / divisor
-            let blue = CGFloat(sums[bin * 3 + 2]) / divisor
-            let colour = UIColor(red: red, green: green, blue: blue, alpha: 1)
-            var hue: CGFloat = 0
-            var saturation: CGFloat = 0
-            var brightness: CGFloat = 0
-            colour.getHue(&hue, saturation: &saturation, brightness: &brightness, alpha: nil)
-            let coverage = CGFloat(count) / CGFloat(side * side)
-            let luminance = 0.2126 * red + 0.7152 * green + 0.0722 * blue
-            let score = coverage * (0.15 + saturation) * (0.25 + luminance)
-            if score > bestScore {
-                bestScore = score
-                bestColour = colour
-            }
-        }
-        return bestColour
-    }
-
-    /// 主色 → 字段色：饱和度封顶，线性亮度压到 `fieldLuminanceCeiling` 以下。
-    ///
-    /// 与艺人页那份 `fieldColourFor` 同一套算式（pw 的 `SGRPalette`）；两处都只做"取色之后
-    /// 怎么压暗"这一件事，所以算法一变要两边一起改。
-    private static func linearFieldColour(_ colour: UIColor) -> UIColor {
-        var hue: CGFloat = 0
-        var saturation: CGFloat = 0
-        var brightness: CGFloat = 0
-        var alpha: CGFloat = 1
-        guard colour.getHue(&hue, saturation: &saturation, brightness: &brightness, alpha: &alpha)
-        else { return UIColor(red: 0.07, green: 0.07, blue: 0.07, alpha: 1) }
-        let capped = UIColor(
-            hue: hue,
-            saturation: min(saturation, fieldSaturationCap),
-            brightness: brightness,
-            alpha: 1
-        )
-        var red: CGFloat = 0
-        var green: CGFloat = 0
-        var blue: CGFloat = 0
-        guard capped.getRed(&red, green: &green, blue: &blue, alpha: nil) else { return capped }
-
-        var linearRed = linearised(red)
-        var linearGreen = linearised(green)
-        var linearBlue = linearised(blue)
-        let luminance = 0.2126 * linearRed + 0.7152 * linearGreen + 0.0722 * linearBlue
-        if luminance > fieldLuminanceCeiling {
-            let scale = fieldLuminanceCeiling / luminance
-            linearRed *= scale
-            linearGreen *= scale
-            linearBlue *= scale
-        }
-        return UIColor(
-            red: encoded(linearRed),
-            green: encoded(linearGreen),
-            blue: encoded(linearBlue),
-            alpha: 1
-        )
-    }
-
-    /// sRGB 编码值 → 线性（pw 的 `toLinear`）。
-    private static func linearised(_ component: CGFloat) -> CGFloat {
-        component <= 0.04045 ? component / 12.92 : pow((component + 0.055) / 1.055, 2.4)
-    }
-
-    /// 线性 → sRGB 编码值（pw 的 `toEncoded`）。
-    private static func encoded(_ component: CGFloat) -> CGFloat {
-        component <= 0.0031308 ? component * 12.92 : 1.055 * pow(component, 1 / 2.4) - 0.055
     }
 
     /// 日志用：`#RRGGBB`。
