@@ -247,6 +247,8 @@ extension UserDefaults {
     + [LyricsSourceOrder.userDefaultsKey]
     // 听歌统计的开关：键由 `ListeningStatsSettings` 自己拥有。
     + ListeningStatsSettings.ownedKeys
+    // 播放器双击手势的四个键由 `PlayerGestureSettings` 自己拥有。
+    + PlayerGestureSettings.ownedKeys
 
     static var musixmatchToken: String {
         get {
@@ -1141,13 +1143,8 @@ extension UserDefaults {
         }
     }
 
-    // MARK: - 播放器双击手势（Gestures）—— 已整体删除
-    //
-    // 删掉的是 `playerGestureNowPlaying` / `playerGestureFullscreenLyrics` /
-    // `playerGestureBehavior` 三个键与它们的 getter（含 `ownedKeys` 里的三行）。
-    // 原因：① 手势挂在页面根视图上 ⇒ **在播放键上方双击也会跳歌**；② 最该起作用的全屏
-    // 歌词那一面默认关、从没验过；
-    //
+    // 播放器双击手势的键由 `PlayerGestureSettings` 自己拥有，并随 `ownedKeys` 一起备份 / 重置。
+
     // MARK: - 屏蔽的艺人（Blocked artists）
     //
     // 「屏蔽的艺人」总开关。**默认开** —— 名单空着时什么都不做（`BlockedArtists.match`

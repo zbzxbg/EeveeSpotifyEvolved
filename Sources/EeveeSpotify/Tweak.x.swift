@@ -616,13 +616,13 @@ struct EeveeSpotify: Tweak {
         // 细节与关掉开关的效果都在 `Screens/PlaylistSingleCover.x.swift` 文件头。**默认开**。
         activatePlaylistSingleCover()
 
-        // ⛔「播放器双击手势」已于删除（先删掉，之后再搞）。
-        // 原因：① 手势挂在**页面根视图**上 ⇒ 在播放键上方双击也会跳歌
-        // ② 它最该起作用的那一面
-        // （全屏歌词）默认关，
-        // 原来的实现、设置行、UserDefaults 键与 7 条文案**全部删除**，不留"按了会误伤"的入口。
-        // 要重做时的三条要求：控件上不认 + 单击让位 + 另选挂点（见 `NowPlayingBackdrop` 同级说明）。
-        //
+        // 播放器双击手势：识别器挂在封面那个可访问列表上（控件是它的兄弟视图，收不到
+        // 这些触摸）；单击让位与 tilt 单击的让位都在 `PlayerGestureZones` 里。
+        activatePlayerGestureZones()
+
+        // 页面转场落位：iOS 26 上不自带导航栏的页面会先低 54pt，转场开始时提前收掉那条栏。
+        activatePageTransitionFix()
+
         // 调试用视图树转储：默认关，开关在「调试」页且打开即生效（那边会直接调
         // `applyEnabledState`）；这里只是让重启后能自动续上。
         ViewTreeDumper.applyEnabledState()

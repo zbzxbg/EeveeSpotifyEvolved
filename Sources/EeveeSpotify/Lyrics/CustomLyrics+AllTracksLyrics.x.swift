@@ -550,6 +550,7 @@ class NPVScrollViewControllerHook: ClassHook<NSObject> {
                 // 「控制键换成本地字形」的兜底落点：万一 `PlaybackControlsElementsUnit`
                 // 那个 hook 被 Orion 拒了，这条路照样能装（判据都是 id，与类名无关）。
                 NowPlayingControlsPlate.apply(to: pageView)
+                PlayerGestureZones.reapply()
             }
         }
     }
@@ -574,6 +575,7 @@ class NPVScrollViewControllerHook: ClassHook<NSObject> {
                 NowPlayingLyricsPlate.apply(in: pageView)
                 NowPlayingIOS27.apply(in: pageView)
                 NowPlayingControlsPlate.apply(to: pageView)
+                PlayerGestureZones.reapply()
             }
         }
     }
