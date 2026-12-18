@@ -62,6 +62,12 @@ static BOOL sg_inline;
 // a macro, not a function: __builtin_return_address(0) has to be the hook's own.
 #define NOT_SPOTIFY (sg_inline && !EeveeCalledFromSpotify(__builtin_return_address(0)))
 static OSStatus (*sg_setProperty)(AudioUnit, AudioUnitPropertyID, AudioUnitScope, AudioUnitElement, const void *, UInt32);
+// Spotify may connect its graph through AUGraph: AudioToolbox then makes the node connection
+// internally, never through the imported AudioUnitSetProperty. The 9.2.10 log shows RenderCallback
+// and StreamFormat arriving through the import but no MakeConnection at all, which fits that
+// shape. Read the mixer connection from AUGraphConnectNodeInput as well. nil when Spotify does
+// not import it — then the AudioUnitSetProperty path is the only one, as before.
+static OSStatus (*sg_graphConnect)(AUGraph, AUNode, UInt32, AUNode, UInt32);
 
 static Output *music(void) {
     return atomic_load(&sg_music);
@@ -612,6 +618,41 @@ static OSStatus setProperty(AudioUnit unit, AudioUnitPropertyID property, AudioU
 
 static OSStatus (*sg_startOutput)(AudioUnit unit);
 
+// the same hand-over as `setProperty`'s `MakeConnection` branch, for a connection made through
+// AUGraph. The source/destination units are looked up from the graph; only a RemoteIO output
+// destination is taken.
+static OSStatus graphConnect(AUGraph graph, AUNode sourceNode, UInt32 sourceOutputNumber,
+                             AUNode destNode, UInt32 destInputNumber) {
+    if (!sg_graphConnect) return -50; // paramErr
+    if (NOT_SPOTIFY) return sg_graphConnect(graph, sourceNode, sourceOutputNumber, destNode, destInputNumber);
+    OSStatus status = sg_graphConnect(graph, sourceNode, sourceOutputNumber, destNode, destInputNumber);
+    if (status != noErr) return status;
+    AudioUnit source = NULL, dest = NULL;
+    if (AUGraphNodeInfo(graph, sourceNode, NULL, &source) != noErr || !source) return status;
+    if (AUGraphNodeInfo(graph, destNode, NULL, &dest) != noErr || !dest || !isRemoteIO(dest)) return status;
+    pthread_mutex_lock(&sg_outputsLock);
+    Output *output = outputFor(dest);
+    if (output) {
+        atomic_store(&output->taken, false);
+        atomic_store(&output->source, NULL);
+        waitFor(output);
+        output->sourceBus = sourceOutputNumber;
+        output->sourceTime = 0;
+        atomic_store(&output->source, source);
+        markEvent(output);
+        AudioStreamBasicDescription client, hardware;
+        // Spotify's own connection is only made when feed() can't stand in for it.
+        NSString *why = settle(output, &client, &hardware);
+        SPLog(@"audio: AUGraph connects mixer %p (bus %u) to output %p, %@%@", source,
+              (unsigned)sourceOutputNumber, dest, formatText(&client),
+              why ? [@"; its own connection kept: " stringByAppendingString:why]
+                  : @"; fed through the engine's callback");
+        reselect(NO, @"Spotify connected it last");
+    }
+    pthread_mutex_unlock(&sg_outputsLock);
+    return status;
+}
+
 // runs checkSilence() while two outputs run. under sg_outputsLock.
 static void updateChecking(void) {
     static dispatch_source_t timer;   // kept for good: a source must not be released while suspended
@@ -825,6 +866,7 @@ static BOOL hookInline(void) {
     if (!EeveeHookFunctionInline((void *)AudioComponentInstanceDispose, (void *)disposeUnit, (void **)&sg_dispose)) return NO;
     if (!EeveeHookFunctionInline((void *)AudioOutputUnitStart, (void *)startOutput, (void **)&sg_startOutput)) return NO;
     if (!sg_setProperty) EeveeHookFunctionInline((void *)AudioUnitSetProperty, (void *)setProperty, (void **)&sg_setProperty);
+    if (!sg_graphConnect) EeveeHookFunctionInline((void *)AUGraphConnectNodeInput, (void *)graphConnect, (void **)&sg_graphConnect);
     SPLog(@"audio: Spotify's output reached through the jailbreak's hooks (speed %@)", sg_setProperty ? @"too" : @"not");
     return YES;
 }
@@ -858,6 +900,7 @@ static void rebind(void) {
     sg_secondsPerTick = (double)timebase.numer / timebase.denom / 1e9;
     sg_outputsQueue = dispatch_queue_create("EeveeSpotify.speedpitch.outputs", dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL, QOS_CLASS_USER_INITIATED, 0));
     if (!EeveeRebindImport("AudioUnitSetProperty", setProperty, (void **)&sg_setProperty) || !sg_setProperty) sg_setProperty = NULL;
+    if (!EeveeRebindImport("AUGraphConnectNodeInput", graphConnect, (void **)&sg_graphConnect) || !sg_graphConnect) sg_graphConnect = NULL;
     sg_reachable = rebindOutputCalls();
     if (!sg_reachable) {
         sg_reachable = hookInline();

@@ -6,6 +6,19 @@ NS_ASSUME_NONNULL_BEGIN
 void EeveeSBInvokeSeekDouble(id target, SEL selector, double argument);
 NSString *EeveeJBRootPath(NSString *path);
 
+// 播放位置跳转（双击手势 ±N 秒、上一首回本曲开头、歌词点行）。
+//
+// 9.2.10 上 `statefulPlayer`（`NowPlaying_PlatformImpl.StatefulPlayerImplementation`）已经不响应
+// `seekTo:`；活的 `SPTEsperantoPlayer` 仍在，而且有 `seekTo:relative:options:creatorTimestampPositionMs:`
+// （`SpeedPitchClock.x` 用它做"seek / 切歌后时钟交接"；启动时 `hasMethods` 也确认过这条选择器在）。
+// 它的实例由 `SpeedPitchClock.x` 的 `addPlayerObserver:` 钩子、observer 的 state 回调以及
+// 切歌 / 停止钩子记下来（弱引用）。
+//
+// 两个函数都在运行时先 `respondsToSelector:` 再调：实例没抓到 / 选择器不在就返回 NO，绝不硬调。
+// `EeveeEsperantoPlayerSeekToMilliseconds` 收的是**绝对目标位置（毫秒）**；调用发出返回 YES。
+BOOL EeveeEsperantoPlayerSeekAvailable(void);
+BOOL EeveeEsperantoPlayerSeekToMilliseconds(NSInteger milliseconds);
+
 // 从上游 `EncoreBridge.m` 移植的**底色拦截**（A：迷你播放条按上游的写）。
 //
 // 给 `view.layer` 造一个**只有这个实例用**的 CALayer 子类：`setBackgroundColor:` 被改写成

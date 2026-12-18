@@ -114,6 +114,16 @@ struct SpeedPitchPanelContent: View {
                 SpeedPitch.speed = snapped
             }
         }
+        .onAppear {
+            available = SpeedPitch.speedAvailable
+        }
+        // Speed becomes adjustable when Spotify connects its output — possibly after this
+        // panel was built (opened before playback, or the audio graph was rebuilt). Re-read
+        // it while the panel is on screen so the slider cannot stay disabled for the session.
+        .onReceive(Timer.publish(every: 0.5, on: .main, in: .common).autoconnect()) { _ in
+            let now = SpeedPitch.speedAvailable
+            if now != available { available = now }
+        }
     }
 
     private var speedText: String {

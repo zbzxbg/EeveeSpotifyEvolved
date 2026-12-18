@@ -3,8 +3,9 @@ import Foundation
 /// 本地文件（`spotify:local:`）在 Spotify 侧几乎没有可用信息：`metadata()` 的 `title`
 /// 是**文件名整串**、`artist_name` 为空、`image_url` 为空、`trackIdentifier` 为空。
 ///
-/// 这里只放两个不碰文件系统的纯函数：从文件名拆「艺人 / 歌名」，以及给本地曲目造一个
-/// 稳定的合成 id。读标签与内嵌封面的那部分在 `LocalTrackMetadata`（要 AVFoundation）。
+/// 这里只放不碰文件系统的纯函数：从文件名拆「艺人 / 歌名」、给本地曲目造一个稳定的合成
+/// id、给要导入的文件挑不撞名的名字。读标签与内嵌封面的那部分在 `LocalTrackMetadata`
+/// （要 AVFoundation）。
 ///
 /// 合成 id 的用处是**缓存键**：歌词缓存、封面缓存、"还是同一首吗"的判定都拿
 /// `trackIdentifier` 当键 —— 本地曲目的那个值是空串，等于所有本地文件挤在同一个键上，
@@ -69,5 +70,27 @@ enum LocalTrackNaming {
             identifier.append(alphabet[Int(scalar.value) % alphabet.count])
         }
         return identifier
+    }
+
+    /// 给要拷进 Spotify `Documents` 的导入文件挑一个**不撞名**的文件名。
+    ///
+    /// 已经有同名文件时依次试 `名字 2.m4a`、`名字 3.m4a`……；没有扩展名的名字
+    /// 就把序号接在末尾（`名字 2`）。序号放在扩展名前面，Spotify 按扩展名识别
+    /// 格式的那一路才不会被 `名字.m4a 2` 这种名字卡住。
+    ///
+    /// `exists` 只回答"目标目录里有没有这个名字"，文件系统访问留给调用方 ——
+    /// 这一段保持为纯逻辑，`Tests/LocalTrackNaming` 能直接真跑。
+    static func uniqueImportFileName(for originalName: String, exists: (String) -> Bool) -> String {
+        if !exists(originalName) { return originalName }
+
+        let url = URL(fileURLWithPath: originalName)
+        let base = url.deletingPathExtension().lastPathComponent
+        let ext = url.pathExtension
+        var suffix = 2
+        while true {
+            let candidate = ext.isEmpty ? "\(base) \(suffix)" : "\(base) \(suffix).\(ext)"
+            if !exists(candidate) { return candidate }
+            suffix += 1
+        }
     }
 }

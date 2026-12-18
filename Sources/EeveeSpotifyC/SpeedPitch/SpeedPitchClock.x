@@ -7,6 +7,7 @@
 #import <os/lock.h>
 #import <stdatomic.h>
 #import "SpeedPitchPrivate.h"
+#import "Tweak.h"
 
 // only what this file reads; the names are Spotify's.
 @interface SPTPlayerTrack : NSObject
@@ -114,11 +115,28 @@ static void noteState(id state) {
     else dispatch_async(dispatch_get_main_queue(), note);
 }
 
+// the live player, for the seek helpers at the bottom of this file (double-tap zones, lyrics
+// tap-to-seek). `addPlayerObserver:` / the observer's state reports / the hand-back hooks all see
+// it; weak, so a player Spotify replaces is not kept alive by us. Only the pointer is remembered
+// here; the seek itself is guarded by respondsToSelector: in the helpers.
+static __weak id sg_player;
+static BOOL sg_loggedPlayer;
+
+static void rememberPlayer(id player) {
+    if (!player || sg_player == player) return;
+    sg_player = player;
+    if (!sg_loggedPlayer) {
+        sg_loggedPlayer = YES;
+        SPLog(@"player: captured %@ for seek", NSStringFromClass([player class]));
+    }
+}
+
 @interface EeveeSpeedPitchObserver : NSObject
 @end
 
 @implementation EeveeSpeedPitchObserver
 - (void)player:(id)player stateDidChange:(id)state {
+    rememberPlayer(player);
     noteState(state);
 }
 
@@ -203,6 +221,7 @@ static os_unfair_lock sg_observeLock = OS_UNFAIR_LOCK_INIT;
 %group EeveeSpeedPitchObserve
 %hook SPTEsperantoPlayer
 - (void)addPlayerObserver:(id)observer {
+    rememberPlayer(self);
     %orig;
     id player = self;
     if (observer == sg_observer) return;
@@ -230,21 +249,25 @@ static os_unfair_lock sg_observeLock = OS_UNFAIR_LOCK_INIT;
 %group EeveeSpeedPitchHandBack
 %hook SPTEsperantoPlayer
 - (id)seekTo:(double)position relative:(long long)relative options:(id)options creatorTimestampPositionMs:(double)creator {
+    rememberPlayer(self);
     handBack();
     return %orig;
 }
 
 - (id)skipToNextTrackWithOptions:(id)options track:(id)track loggingParams:(id)params {
+    rememberPlayer(self);
     handBack();
     return %orig;
 }
 
 - (id)skipToPreviousTrackWithOptions:(id)options track:(id)track loggingParams:(id)params {
+    rememberPlayer(self);
     handBack();
     return %orig;
 }
 
 - (id)stop {
+    rememberPlayer(self);
     handBack();
     return %orig;
 }
@@ -304,4 +327,30 @@ void SpeedPitchClockSpeedWillChange(float from, float to) {
     }
     if (to != from) sg_speedChangedAt = CFAbsoluteTimeGetCurrent();
     os_unfair_lock_unlock(&sg_clockLock);
+}
+
+#pragma mark - the live player's seek (declared in include/Tweak.h)
+
+// `SPTEsperantoPlayer` is the class these hooks already sit on, so its seek selector is known to
+// exist (checked at launch by `hasMethods` above). Both functions only touch the pointer
+// `rememberPlayer` stored; without a live player / the selector they answer NO and the Swift side
+// falls through to the progress-bar slider.
+BOOL EeveeEsperantoPlayerSeekAvailable(void) {
+    id player = sg_player;
+    if (!player) return NO;
+    return [player respondsToSelector:@selector(seekTo:relative:options:creatorTimestampPositionMs:)] ? YES : NO;
+}
+
+BOOL EeveeEsperantoPlayerSeekToMilliseconds(NSInteger milliseconds) {
+    id player = sg_player;
+    if (!player) return NO;
+    SEL selector = NSSelectorFromString(@"seekTo:relative:options:creatorTimestampPositionMs:");
+    if (![player respondsToSelector:selector]) return NO;
+    if (milliseconds < 0) milliseconds = 0;
+    // Absolute position in seconds (`relative` 0 = not relative), no options, no creator timestamp.
+    // Argument list = the hand-back hook above: (double, long long, id, double) -> id.
+    double position = (double)milliseconds / 1000.0;
+    typedef id (*EeveeEsperantoSeekFn)(id, SEL, double, long long, id, double);
+    ((EeveeEsperantoSeekFn)objc_msgSend)(player, selector, position, (long long)0, nil, (double)0);
+    return YES;
 }

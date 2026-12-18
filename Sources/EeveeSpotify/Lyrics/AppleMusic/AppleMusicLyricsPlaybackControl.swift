@@ -84,11 +84,28 @@ enum WordByWordPlaybackControl {
         // 位置读不到（nil）时直接落到原有逻辑，不影响可用性。
         if let position = WordByWordPositionResolver.shared.currentPositionSeconds(),
            position >= previousRestartThreshold {
-            writeDebugLog("[Shell] skipToPrevious -> restart current track (pos=\(position)s)")
-            WordByWordSeeker.seek(toMs: 0)
-            return true
+            // The restart goes through the same seek paths as the double-tap zones. When none
+            // of them exists on this build, fall through to Spotify's own previous button
+            // instead of claiming success and doing nothing.
+            if WordByWordSeeker.seek(toMs: 0, onFailure: {
+                // The seeks were sent but none moved the playhead; fall back after the
+                // verification window rather than silently doing nothing.
+                _ = skipToPreviousViaNative()
+            }) {
+                writeDebugLog("[Shell] skipToPrevious -> restart current track (pos=\(position)s)")
+                return true
+            }
+            writeDebugLog(
+                "[Shell] skipToPrevious — no seek path for the restart; falling back to Spotify's previous"
+            )
         }
 
+        return skipToPreviousViaNative()
+    }
+
+    /// Spotify's own previous control (or the stateful player's method, where it exists).
+    @discardableResult
+    private static func skipToPreviousViaNative() -> Bool {
         if let player = statefulPlayer as? NSObject {
             for name in ["skipToPrevious", "previous", "skipToPreviousTrack"] {
                 let selector = Selector(name)

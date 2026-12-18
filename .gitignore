@@ -58,5 +58,9 @@ __pycache__/
 # at the path the tool expects it at; it is not part of this repository.
 .workbuddy-ai/
 
+# Agents Anywhere connector's local attachment/session directory. It is
+# tool-local state, never part of the repository.
+.agents-anywhere/
+
 # Local-only upload helper binary. Never part of the project.
 /Tools/TelegramUploadEeveeSpotify

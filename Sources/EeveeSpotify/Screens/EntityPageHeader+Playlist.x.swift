@@ -11,6 +11,10 @@ extension EntityPageHeaderManager {
     /// 而页头在快速滑动时每帧都在折叠（`layoutSubviews` 每帧一次）⇒ 那些搜索全落在主线程上。
     static var cachedShuffle: UIView?
     static var cachedPlay: UIView?
+    /// The page view that owns the mirrored Play (`playlistPageRoot`). `PlayButtonView` can live
+    /// outside `PL.Header` (in the page's foreground / a compact header), so the VC responder
+    /// chain is not always enough to tell that Spotify's own play belongs to the page we shadow.
+    static weak var currentNativePlayHost: UIView?
     static var cachedTrailing: UIView?
     static var cachedCreatorLink: UIView?
     /// 封面元素与"那一块文字"也缓存 —— 不缓存的话**每帧**各要一次整棵子树搜索
@@ -306,6 +310,7 @@ extension EntityPageHeaderManager {
         // 所以先在窄根找（便宜），找不到再退到页面根 —— 判据只看"这颗控件到底在哪一层"，
         // 不依赖任何特定版本的类名。
         let playRoot = playlistPageRoot(of: layout) ?? headerRoot
+        currentNativePlayHost = playRoot
         let play = findControl("header-play-button", in: headerRoot, cache: &cachedPlay)
             ?? findControl("header-play-button", in: playRoot, cache: &cachedPlay)
         let save = findControl("Components.UI.AddToButton", in: block, cache: &cachedTrailing)
@@ -328,7 +333,13 @@ extension EntityPageHeaderManager {
         )
 
         // Play 在页头的**前景区**，不在 block 里 ⇒ 单独藏一次（它自己那一拍也会再补，见下面的 hook）。
-        eeveeConceal(play)
+        //
+        // 藏的是**整颗按钮的包装**（`wrapperFor`）：Spotify 把绿色圆底画在 `PlayButtonView`
+        // 那一层，只藏 `findControl` 钻到的内层 `CondensedButton` 会留下一个绿色圆盘，和
+        // 我们钉在右上角的玻璃 `⋯` 叠在一起（就是"右上角被压住的绿色播放键"）。专辑页
+        // 一直是整颗包装一起藏；歌单页这条以前只藏了内层。`applyOnce` 在页头每一次布局
+        // 都会跑（包括滚动折叠），所以藏完再被 Spotify 写回来也会在下一拍补上。
+        eeveeConceal(wrapperFor(play, in: playRoot) ?? play)
 
         // 把 `⋯` 钉到右上角去（照 AM）。
         pinMoreButton(in: headerRoot)
@@ -378,10 +389,25 @@ extension EntityPageHeaderManager {
     /// 就只剩一个点不动的空胶囊 —— 宁可露着原生按钮。
     static func concealPlayButtonIfNeeded(_ view: UIView) {
         guard isEnabled else { return }
-        guard view.accessibilityIdentifier == "header-play-button" else { return }
+        let identifier = view.accessibilityIdentifier ?? ""
+        guard identifier == "header-play-button" || identifier.hasPrefix("header-play-button") else { return }
         // **两个页面都藏**（歌单页的 `PL.Header` / 专辑页的 `CreativeWorkTemplateView`）——
         // 两边我们都在行里镜像了这颗 Play。别的页面（艺人页那种浮动 Play）不碰。
-        guard isEntityPage(of: view) else { return }
+        // The page's own VC chain is not always reachable from the compact/foreground play
+        // (it can be a pager sibling); accepting the view when it sits in the page that owns
+        // our mirrored play closes that gap without touching the artist page's floating play.
+        // `currentNativePlayHost` can outlive a playlist page after navigating to an album /
+        // artist. Only trust it while our current header is still inside it; then a compact
+        // play in the same window belongs to this page too (it can be reparented to the nav
+        // chrome on scroll, outside the page subtree).
+        let host = currentNativePlayHost
+        let headerOnHost = host.map { page in
+            currentHeader.map { $0 === page || $0.isDescendant(of: page) } ?? false
+        } ?? false
+        let inPlaylistPage = headerOnHost && (host.map { page in
+            view.isDescendant(of: page) || (view.window != nil && view.window === page.window)
+        } ?? false)
+        guard isEntityPage(of: view) || inPlaylistPage else { return }
         // 还得再问一句**我们那份页头真的挂上去了没有** —— 生成歌单的页头是插件拼的，万一这一页
         // 最后没画成（没标题 / 找不到文字块），把 Spotify 那颗藏掉就是"两个都没有"。
         // ⚠️ 三条路（歌单 / 专辑 / 艺人）都会写 `currentHeader`，所以这一句不会误伤那两页。
@@ -390,7 +416,15 @@ extension EntityPageHeaderManager {
         // （满幅歌单页的现场）。`hasMirroredPlay` 跟着 `updateRow` 的 `play == nil` 一起变，
         // 所以扫不到源控件时这一句会让 Spotify 自己的绿盘留着 —— 露着原生按钮也比空壳好。
         guard header.hasMirroredPlay else { return }
-        eeveeConceal(view)
+        // Same reason as in `applyOnce`: hide the wrapper that paints Spotify's green disc,
+        // not only the inner control.
+        let concealHost: UIView
+        if inPlaylistPage, let page = host {
+            concealHost = page
+        } else {
+            concealHost = view.window ?? view
+        }
+        eeveeConceal(wrapperFor(view, in: concealHost) ?? view)
     }
 
     // MARK: - 找页面 / 找那一块

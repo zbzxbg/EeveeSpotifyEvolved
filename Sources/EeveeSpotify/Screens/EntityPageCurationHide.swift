@@ -7,18 +7,24 @@ import UIKit
 /// 歌单页    ┌ + 添加 ┐ ┌ ≡ 编辑 ┐ ┌ ↕ 排序 ┐ ┌ ✎ 姓名和详情 ┐      ← 149
 /// ```
 ///
-/// 判据：四颗的**文字逐个整串相等**。必须整串相等 —— `添加歌曲`（148 里那行）含"添加"，子串匹配会把它一起藏掉。
-///
 /// 纪律：
 /// · **记原值**（`wasHidden`），关开关 / 换页时 `restore` 原样写回 —— 与 `EntityPageAppearance` 其余十处同一个形状；
 /// · 每拍有界，页面上没有这排时**什么都不做**；
 /// · ⚠️ 藏的是**视图**，不是列表里的行高 ⇒ 若 Spotify 把这一排算进页头高度，藏完会留一条空档。
 ///
-/// 扫描顺序（那排 pill 在页头那一棵里，而页根下先排着整个列表）：
-/// 1. `EntityPageHeaderManager.headerHost`（歌单页就是 `PL.Header`）—— 那一棵小得多；
-/// 2. 整页兜底。
-/// 只从页根按层走是**不够**的：900 个节点常常在走到页头之前就被列表的 cell 吃光了，
-/// 于是那排 pill 一直露着（往下滑时它跟着页头滚出屏幕，看起来像"自己又没了"）。
+/// **判据的优先级（9.2.10 真机日志）**：
+/// 1. **`PlaylistCuration.*` 的 id** —— 最稳。AddButton / SelectButton 在真机上是
+///    `ToolbarChipControl`（78×32，y=507），中间几颗没有可读文字 ⇒ 先把 id 命中的控件都收出来，
+///    再收它们各自的"那一排"祖先（宽 ≥ 200、高 ≤ 80 的容器）。**不再按"凑够 5 个文字"或
+///    "凑够几颗 pill"提前退出**：那两条一旦先撞上页头工具栏的「排序」或列表里同名标签，
+///    就会把整趟扫描提前结束，真正的 pill 反而一颗也到不了（上一版在第二页/滚动后就是
+///    这样空扫的）。
+/// 2. **文字兜底**（编辑 / 姓名和详情 / 排序 …）—— 只扫**页根**，而且**排除页头的
+///    `Components.Header.UI.Toolbar.*`**：那条 382×36 的搜索/排序工具条是 4e4b1ec7 特意恢复的，
+///    尺寸和 pill 行一模一样、也有「排序」两个字；不排除就会把它当成 pill 行藏掉。
+///    有 id 命中时，文字兜底只收和 id 行同一水平带上的那些，免得误伤列表里的同名控件。
+/// 3. `ToolbarChipCollectionView` 类名（9.2.2 的中间几颗没有 id、也没有可读文字）；
+///    同一份逻辑保留，仍然排除页头工具栏。
 ///
 /// 「喜欢的歌曲」那排 tags chips **不再动**：旧判据 `Toolbar_Core.ToolbarChip*` 属于搜索 / 资料库的工具条，不是它；后来加的形状兜底（≥4 颗、自己那段文字 ≤6 字的 `UIControl`）在真机上也没命中过。与其继续猜类名，那半边判据已删干净 —— 本文件现在**只管歌单页那排 pill**。
 enum EntityPageCurationHide {
@@ -37,13 +43,18 @@ enum EntityPageCurationHide {
         "追加", "編集", "並び替え", "名前と詳細",
     ]
 
-    /// 页头那一棵的上限。`PL.Header` 里是封面 + 文字块 + 搜索框 + 这排 pill，
-    /// 通常几百个节点；给到 900 是"再大也一定走完"的量级。
-    private static let headerNodes = 900
+    /// 页头恢复的搜索 / 排序工具条（`Components.Header.UI.Toolbar.Content` /
+    /// `Toolbar.Button` / `Toolbar.SearchField` …）。它和 pill 行同为 382×36，而且
+    /// 「排序」也命中文字判据 ⇒ 整支排除，绝不能当 pill 行藏掉。
+    private static let headerToolbarPrefix = "Components.Header.UI.Toolbar"
 
-    /// 整页兜底的上限。页根下先排着整个列表（可见 cell 各自一棵子树）⇒ 900 不够。
-    /// 3000 节点的深度优先只跑到"看不见的东西"才会超，代价是亚毫秒级。
-    private static let maxNodes = 3000
+    /// 每一拍的扫描上限。页根下先排着整个列表（可见 cell 各自一棵子树）⇒ 原来的 3000 在长
+    /// 歌单上可能还没走到 pill 行；给到 5000，仍是亚毫秒级。**一趟 DFS 同时收三种候选**，
+    /// 不再因为页头那一趟先撞上文字而提前退出或重复扫三遍。
+    private static let maxNodes = 5000
+
+    /// 单趟最多收几颗候选控件（一排 5~6 颗，留一倍余量）。
+    private static let targetLimit = 12
 
     /// 一个被我们藏掉的视图。
     ///
@@ -73,32 +84,7 @@ enum EntityPageCurationHide {
     static func apply(to page: UIView) {
         guard page.window != nil else { return }
 
-        var marked: [UIView] = []
-        var labelled: [UIView] = []
-        var rows: [UIView] = []
-
-        // 1) 页头那一棵先扫：那排 pill 在页头里，而页根下先排着整个列表。
-        if let header = EntityPageHeaderManager.headerHost,
-           header === page || header.isDescendant(of: page) || page.isDescendant(of: header) {
-            collect(in: header, limit: headerNodes, marked: &marked, labelled: &labelled, rows: &rows)
-        }
-
-        // 2) 页头那一棵没凑齐就扫整页。
-        var scannedPage = false
-        if marked.isEmpty, rows.isEmpty, labelled.count < 2 {
-            collect(in: page, limit: maxNodes, marked: &marked, labelled: &labelled, rows: &rows)
-            scannedPage = true
-        }
-
-        var targets = resolvedTargets(marked: marked, labelled: labelled, rows: rows)
-
-        // 3) 页头那一趟可能只认出文字、又凑不出共同祖先（文字落在不同子树里）——
-        //    这时整页再扫一遍。类名判据不看文字，所以这一趟仍可能整排收掉。
-        if targets.isEmpty, !scannedPage, labelled.count >= 2 {
-            collect(in: page, limit: maxNodes, marked: &marked, labelled: &labelled, rows: &rows)
-            targets = resolvedTargets(marked: marked, labelled: labelled, rows: rows)
-        }
-
+        let targets = curationTargets(in: page)
         guard !targets.isEmpty else {
             noteEmptyPass(on: page)
             return
@@ -138,27 +124,98 @@ enum EntityPageCurationHide {
         didReportEmpty = false
     }
 
-    /// 把三路候选折成要藏的视图：类名命中的那一排、id 命中的、以及文字命中的共同祖先。
+    // MARK: - 目标
+
+    /// 这一拍要藏的那些视图。
     ///
-    /// 文字那条必须收**它们共同的那一行**（一颗颗藏会在原处留四个洞）；
-    /// 只认得其中两颗时也收共同那一层（9.2.2 的「编辑 / 姓名和详情 / 排序」三颗没有 id，
-    /// 文字也不在 `UILabel` / `accessibilityLabel` 上）。
-    private static func resolvedTargets(marked: [UIView], labelled: [UIView], rows: [UIView]) -> [UIView] {
-        var targets = rows
-        targets.append(contentsOf: marked)
-        if labelled.count >= 2, let row = commonAncestor(of: labelled) {
+    /// id 命中是主判据；文字与类名是兜底。任何一路找到的目标都要先过 `prune`：
+    /// 排除页头工具栏、排除整页/整块容器、被祖先盖住的子孙只留祖先。
+    private static func curationTargets(in page: UIView) -> [UIView] {
+        var marked: [UIView] = []
+        var labelled: [UIView] = []
+        var rows: [UIView] = []
+        collect(in: page, limit: maxNodes, marked: &marked, labelled: &labelled, rows: &rows)
+
+        // 9.2.10 的中间几颗（编辑 / 姓名和详情 / 排序）没有 id（或者没有可读文字）；文字
+        // 兜底把它们所在的行一并收出来。有 id 命中时只收与 id 同一水平带上的标签
+        // （±60pt）：页头工具栏那条「排序」不在这个带里，列表里的同名标签也不会被带上。
+        let anchors = marked.map { $0.convert($0.bounds, to: page) }
+        let filteredLabelled = anchors.isEmpty ? labelled : labelled.filter { view in
+            let rect = view.convert(view.bounds, to: page)
+            return anchors.contains { abs($0.midY - rect.midY) <= 60 }
+        }
+
+        var targets: [UIView] = []
+        for view in marked {
+            targets.append(rowTarget(for: view, in: page))
+        }
+        for view in filteredLabelled {
+            targets.append(rowTarget(for: view, in: page))
+        }
+
+        // 9.2.2 的容器类名兜底。只在前面两路都没找到东西时用，免得误伤别的 chip 行。
+        if targets.isEmpty { targets.append(contentsOf: rows) }
+
+        // 最后一道：文字之间凑共同祖先（页头工具栏已排除，不会把 382×36 的工具条当行）。
+        if targets.isEmpty, marked.count + filteredLabelled.count >= 2,
+           let row = commonAncestor(of: marked + filteredLabelled) {
             targets.append(row)
         }
-        if marked.count >= 2, let row = commonAncestor(of: marked) {
-            targets.append(row)
+
+        return prune(targets, in: page)
+    }
+
+    /// 去掉被祖先包住的、页头工具栏里的、以及高得不像"一排"的容器（绝不藏整页 / 整块列表）。
+    private static func prune(_ targets: [UIView], in page: UIView) -> [UIView] {
+        var result: [UIView] = []
+        for view in targets {
+            guard view !== page else { continue }
+            guard view.bounds.height > 1, view.bounds.height <= 200 else { continue }
+            // 页根（或装着页根的容器）绝不碰。
+            if page.isDescendant(of: view) { continue }
+            if result.contains(where: { view === $0 || view.isDescendant(of: $0) }) { continue }
+            result.append(view)
         }
-        return targets
+        // 后加入的祖先把先加入的子孙收掉（marked 可能同时含 Row 容器与里面的 chip）。
+        return result.filter { view in
+            !result.contains(where: { other in other !== view && view.isDescendant(of: other) })
+        }
+    }
+
+    /// 一颗 pill 控件 → 它所在的那一整排。控件自己就是整排容器（宽 ≥ 200）时用它自己；
+    /// 否则往上找第一个"宽 ≥ 200、高 ≤ 80"的祖先（真机 382×36 的容器）。找不到就退回控件本身。
+    private static func rowTarget(for view: UIView, in page: UIView) -> UIView {
+        if view.bounds.width >= 200, view.bounds.height > 1, view.bounds.height <= 80 {
+            return view
+        }
+        var node: UIView? = view.superview
+        var fallback: UIView?
+        var depth = 0
+        while let current = node, current !== page, depth < 8 {
+            let height = current.bounds.height
+            let width = current.bounds.width
+            if height > 1, height <= 80, width >= 200 {
+                return current
+            }
+            if fallback == nil, height > 1, height <= 200, width >= 200 {
+                fallback = current
+            }
+            node = current.superview
+            depth += 1
+        }
+        return fallback ?? view
     }
 
     // MARK: - 扫描
 
-    /// 深度优先收候选。类名 / id 命中就**不再进它的子树**（那一行已经到手）；
-    /// 文字命中同理（命中的是按钮 / 标签本身，行要从它的祖先里找）。
+    /// 单趟深度优先，同时收三种候选，**不按数量提前退出**：
+    /// · `marked` —— `PlaylistCuration*` / `CurationActionsToolbar*` 的 id（主判据）；
+    /// · `labelled` —— 文字整串命中的 pill（页头工具栏里的不算）；
+    /// · `rows` —— `ToolbarChipCollectionView` 容器（9.2.2 的兜底，页头工具栏里的不算）。
+    ///
+    /// 上一版在 `labelled.count >= 6` 或 `marked.count >= 4` 时就 return：长歌单 + 恢复后的
+    /// 页头工具条会让它在真正到达 pill 之前用完名额 ⇒ 空扫；把文字和 id 分到两趟又会
+    /// 让前一趟的文字占满后一趟的名额。现在一趟收齐，名额分别记，谁先到都不影响别的。
     private static func collect(
         in root: UIView,
         limit: Int,
@@ -170,20 +227,15 @@ enum EntityPageCurationHide {
         var visited = 0
         while let view = stack.popLast(), visited < limit {
             visited += 1
-            if isRowChrome(view) {
-                rows.append(view)
-                if rows.count >= 2 { return }
-                continue
-            }
             if isMarked(view) {
-                marked.append(view)
-                if marked.count >= 4 { return }
+                if marked.count < targetLimit { marked.append(view) }
+            } else if isRowChrome(view), !isInsideHeaderToolbar(view) {
+                if rows.count < targetLimit { rows.append(view) }
                 continue
-            }
-            if view.bounds.height > 1, view.bounds.height <= 80,
-               let text = ownText(of: view), textMarkers.contains(text) {
-                labelled.append(view)
-                if labelled.count >= 6 { return }
+            } else if view.bounds.height > 1, view.bounds.height <= 80,
+                      let text = ownText(of: view), textMarkers.contains(text),
+                      !isInsideHeaderToolbar(view) {
+                if labelled.count < targetLimit { labelled.append(view) }
                 continue
             }
             stack.append(contentsOf: view.subviews.reversed())
@@ -212,6 +264,19 @@ enum EntityPageCurationHide {
         return view.bounds.height > 1 && view.bounds.height <= 200
     }
 
+    /// 这个视图（或它的祖先）是不是页头那条恢复出来的搜索 / 排序工具条。
+    private static func isInsideHeaderToolbar(_ view: UIView) -> Bool {
+        var node: UIView? = view
+        while let current = node {
+            if let identifier = current.accessibilityIdentifier,
+               identifier.contains(headerToolbarPrefix) {
+                return true
+            }
+            node = current.superview
+        }
+        return false
+    }
+
     /// 只取**控件自己**那一段文字（不进子树）—— 进子树会把整行/整页的文字都带回来。
     ///
     /// 不限定 `UIControl`：Encore 的 pill 有的只是带 `accessibilityLabel` 的普通视图 /
@@ -231,7 +296,7 @@ enum EntityPageCurationHide {
     /// 几颗控件**共同**的那一层（往上找，要求它装得下全部、而且自己也不高）。
     private static func commonAncestor(of views: [UIView]) -> UIView? {
         guard let first = views.first else { return nil }
-        var node: UIView? = first.superview
+        var node: UIView? = first
         var depth = 0
         while let current = node, depth < 8 {
             let holdsAll = views.allSatisfy { $0 === current || $0.isDescendant(of: current) }

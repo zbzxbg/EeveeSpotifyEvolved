@@ -1,5 +1,5 @@
+import Foundation
 import SwiftUI
-import UniformTypeIdentifiers
 
 /// 「本地文件」页：给导入的本地音频补「艺人 / 歌名 / Spotify 曲目 id」。
 ///
@@ -30,10 +30,17 @@ struct EeveeLocalFilesSettingsView: View {
                 footer: Text("local_files_import_footer".localized)
             ) {
                 Button {
-                    isImporting = true
+                    beginImport()
                 } label: {
                     Label("local_files_import".localized, systemImage: "square.and.arrow.down")
                 }
+                .disabled(isImporting)
+
+                if isImporting {
+                    ProgressView()
+                        .accessibilityLabel(Text("local_files_import".localized))
+                }
+
                 if let importResult {
                     Text(importResult)
                         .font(.footnote)
@@ -128,54 +135,81 @@ struct EeveeLocalFilesSettingsView: View {
             }
         }
         .onAppear(perform: reload)
-        .fileImporter(
-            isPresented: $isImporting,
-            allowedContentTypes: [.mp3, .mpeg4Audio, .aiff, .wav, .audio],
-            allowsMultipleSelection: true
-        ) { result in
-            switch result {
-            case .success(let urls):
-                let copied = urls.filter { copyIntoDocuments($0) != nil }.count
-                importResult = copied > 0
-                    ? "local_files_import_done".localized
-                    : "local_files_import_failed".localized
-            case .failure:
-                importResult = "local_files_import_failed".localized
-            }
-        }
     }
 
     // MARK: - 导入
 
-    /// 把选中的文件拷进 Spotify 自己的 `Documents/`。
+    /// 打开系统文件选择器。
     ///
-    /// 本地文件列表跟着这个目录走（拷进去就会出现在列表里），所以我们只做拷贝：
-    /// 不碰它自己的导入记录，也就不需要调它的私有导入管理器。
-    private func copyIntoDocuments(_ url: URL) -> URL? {
-        let accessed = url.startAccessingSecurityScopedResource()
-        defer { if accessed { url.stopAccessingSecurityScopedResource() } }
+    /// 不用 SwiftUI `.fileImporter`：设置页挂在 Spotify 的 sheet 里，文档选择器是系统远程
+    /// VC，点「打开」可能根本不回调；`.fileImporter` 又是 in-place 语义，iCloud 里的文件
+    /// 还可能让两个回调都不来。这两条在本仓库「导入听歌历史」上都发生过，见
+    /// `LocalAudioPickerPresenter` 的注释。这里走和它相同的路：从最上层 VC 直接 present，
+    /// `asCopy: true` 先拿到系统复制到 App 临时目录的副本。
+    private func beginImport() {
+        guard !isImporting else { return }
+        importResult = nil
+        isImporting = true
+        LocalAudioPickerPresenter.present(
+            onPick: { urls in
+                handlePicked(urls)
+            },
+            onCancel: {
+                isImporting = false
+            },
+            onFailure: { _ in
+                isImporting = false
+                importResult = "local_files_import_failed".localized
+            }
+        )
+    }
 
-        guard let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else {
-            return nil
-        }
+    /// 选择器回调（主线程）→ 后台拷贝 → 主线程更新结果。
+    ///
+    /// 失败时逐文件记日志，不在主线程碰几十 MB 的文件；临时副本拷完就删。
+    private func handlePicked(_ urls: [URL]) {
+        DispatchQueue.global(qos: .userInitiated).async {
+            let outcome = LocalAudioImporter.copyIntoDocuments(urls)
+            LocalAudioImporter.removeTemporaryCopies(urls)
 
-        var destination = documents.appendingPathComponent(url.lastPathComponent)
-        var suffix = 2
-        while FileManager.default.fileExists(atPath: destination.path) {
-            let base = url.deletingPathExtension().lastPathComponent
-            let ext = url.pathExtension
-            let name = ext.isEmpty ? "\(base) \(suffix)" : "\(base) \(suffix).\(ext)"
-            destination = documents.appendingPathComponent(name)
-            suffix += 1
-        }
+            var message = importMessage(for: outcome)
+            if !outcome.copied.isEmpty {
+                // 文件进的是 Spotify 的 `Documents`，但正在运行的 Spotify 会不会立刻
+                // 重扫这个目录不由我们控制（官方给的刷新方式是重启 App）。只提示，
+                // 不谎称「列表里马上出现」。
+                message += "\n" + "restart_is_required_description".localized
+            }
 
-        do {
-            try FileManager.default.copyItem(at: url, to: destination)
-            return destination
-        } catch {
-            writeDebugLog("[LocalFiles] import failed: \(error.localizedDescription)")
-            return nil
+            let copiedNames = outcome.copied.map(\.lastPathComponent).joined(separator: ", ")
+            let failedNames = outcome.failures.map { $0.url.lastPathComponent }.joined(separator: ", ")
+            writeDebugLog(
+                "[LocalFiles] import done — copied=\(outcome.copied.count) [\(copiedNames)]"
+                    + " failed=\(outcome.failures.count) [\(failedNames)]"
+            )
+
+            DispatchQueue.main.async {
+                isImporting = false
+                importResult = message
+                reloadSaved()
+            }
         }
+    }
+
+    /// 给用户看的结果：成功的文件逐个列文件名；部分失败时两类都列出来。
+    private func importMessage(for outcome: LocalAudioImporter.Outcome) -> String {
+        var lines: [String] = []
+        if !outcome.copied.isEmpty {
+            lines.append("local_files_import_done".localized)
+            lines.append(contentsOf: outcome.copied.map(\.lastPathComponent))
+        }
+        if !outcome.failures.isEmpty {
+            lines.append("local_files_import_failed".localized)
+            lines.append(contentsOf: outcome.failures.map { $0.url.lastPathComponent })
+        }
+        if lines.isEmpty {
+            lines.append("local_files_import_failed".localized)
+        }
+        return lines.joined(separator: "\n")
     }
 
     // MARK: - 数据

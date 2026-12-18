@@ -953,14 +953,22 @@ struct EeveeSpotify: Tweak {
             // 开关实时读，Canvas 那条 flag 才需要重启。
             activateLockScreenArtwork()
 
+            // 变速变调：引擎必须在 Spotify 建好自己的音频图**之前**装（已经建好的连接要等下一次
+            // 建连才被接管）。
+            //
+            // ⚠️ **必须先于 AudioTapService**：AudioTap 的 fishhook 是在后台队列上装的，
+            // 而它和 SpeedPitch 都要重绑 `AudioUnitSetProperty` / `AudioOutputUnitStart`。
+            // 两条安装并发时会出现「fishhook 记下的是原始函数、随后却把重绑写回」的交错：
+            // SpeedPitch 的 `setProperty` 从此不在链上，Spotify 的 `MakeConnection` 一次也
+            // 收不到 ⇒ `output->source` 恒为 NULL、`tapped()` 恒为 false，速度滑杆永久停在
+            // 「开始播放后即可调整」。SpeedPitch 同步装完后再起 AudioTap 的异步安装，
+            // fishhook 读到的"重绑前指针"就是 SpeedPitch 的实现 → 链固定为
+            // AudioTap → SpeedPitch → 系统，两边都收得到。
+            SpeedPitch.activate()
             // 音频观察服务：fishhook **一个进程只装一次**，只读诊断探针与音频驱动功能
             // （封面律动 / 音乐触感）共用它；装的动作在后台队列上，不压启动窗口。
             // 两条都放在 `return` 之前：9.1/9.2 族都在这一支里，后面那段永远不会执行。
             AudioTapService.startAtLaunch()
-            // 变速变调：引擎必须在 Spotify 建好自己的音频图**之前**装（已经建好的连接要等下一次
-            // 建连才被接管）。它与上面那条 fishhook 不冲突：两边各自保存"重绑前的指针并转发"，
-            // 谁先装都会形成 我们自己 → 引擎 → 系统 的同一条链。
-            SpeedPitch.activate()
             // 当前曲目的第三条兜底：9.2.6 上 `provideStatefulPlayer*` 那两个工厂方法不在了，
             // 歌词/封面这些"要当前曲目"的链路改从 `SPTPlayerState` 那次读取里拿。
             activatePlayerStateTrack()

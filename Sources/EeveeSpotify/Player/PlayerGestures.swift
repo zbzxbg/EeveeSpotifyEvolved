@@ -186,7 +186,11 @@ enum PlayerGestureZones {
             guard let index = PlayerGestureSettings.cell(at: point, in: bounds.size) else { return }
             let zones = PlayerGestureSettings.zones()
             guard zones.indices.contains(index) else { return }
-            PlayerGestureZones.performAction(zones[index], from: host)
+            let action = zones[index]
+            writeDebugLog(
+                "[Gestures] double tap cell \(index) of \(zones.count) → \(action.titleKey)"
+            )
+            PlayerGestureZones.performAction(action, from: host)
         }
 
         func gestureRecognizer(
@@ -292,44 +296,101 @@ enum PlayerGestureZones {
 
     fileprivate static func performAction(_ action: PlayerGestureAction, from host: UIView) {
         guard action != .nothing else { return }
+        let didFire: Bool
         switch action {
         case .seekBack, .seekForward:
-            guard let position = WordByWordPositionResolver.shared.currentPositionSeconds() else { return }
+            guard let position = WordByWordPositionResolver.shared.currentPositionSeconds() else {
+                writeDebugLog("[Gestures] seek skipped — no position source")
+                return
+            }
             let delta = Double(PlayerGestureSettings.stepSeconds)
             let target = max(0, position + (action == .seekBack ? -delta : delta))
-            WordByWordSeeker.seek(toMs: Int((target * 1000).rounded()))
+            didFire = WordByWordSeeker.seek(toMs: Int((target * 1000).rounded()))
+            writeDebugLog(
+                String(
+                    format: "[Gestures] seek %@%.0fs → %.1fs (from %.1fs), fired=%@",
+                    action == .seekBack ? "-" : "+",
+                    delta,
+                    target,
+                    position,
+                    didFire ? "yes" : "no"
+                )
+            )
         case .playPause:
-            _ = WordByWordPlaybackControl.togglePlayPause()
+            didFire = WordByWordPlaybackControl.togglePlayPause()
+            writeDebugLog("[Gestures] play/pause → fired=\(didFire)")
         case .nextTrack:
-            _ = WordByWordPlaybackControl.skipToNext()
+            didFire = WordByWordPlaybackControl.skipToNext()
+            writeDebugLog("[Gestures] next → fired=\(didFire)")
         case .previousTrack:
-            _ = WordByWordPlaybackControl.skipToPrevious()
+            didFire = WordByWordPlaybackControl.skipToPrevious()
+            writeDebugLog("[Gestures] previous → fired=\(didFire)")
         case .shuffle:
-            fireControl("Components.UI.ShuffleButton", from: host)
+            didFire = fireControl("Components.UI.ShuffleButton", from: host)
         case .repeatMode:
-            fireControl("Nowplaying-RepeatButton", from: host)
+            didFire = fireControl("Nowplaying-RepeatButton", from: host)
         case .nothing:
             return
         }
-        HapticFeedback.tap()
+        if didFire { HapticFeedback.tap() }
     }
 
-    private static func fireControl(_ identifier: String, from host: UIView) {
-        let root = pageRoot(of: host) ?? keyWindow
-        guard let control = eeveeFindView(root, identifier: identifier) else {
+    /// Fire Spotify's own shuffle / repeat control on the player page.
+    ///
+    /// The iOS 27 transport buttons are `EncoreButton`s: their action is a `UIAction` or a
+    /// self-drawn touch and `allTargets` is often empty, so `eeveeFire` alone returns nil and
+    /// nothing happens — the same reason the page header's shuffle goes through
+    /// `eeveeActivate` first. Try that, then `eeveeFire`'s gesture / ancestor paths, then a raw
+    /// down + up on the nearest `UIControl` (the transport buttons only react after a down event).
+    @discardableResult
+    private static func fireControl(_ identifier: String, from host: UIView) -> Bool {
+        let root = playerPageRoot(of: host) ?? keyWindow
+        guard let root, let control = eeveeFindView(root, identifier: identifier) else {
             writeDebugLog("[Gestures] \(identifier) not found on the player page")
-            return
+            return false
         }
-        _ = eeveeFire(control)
+        let kind = NSStringFromClass(type(of: control))
+        if let path = eeveeActivate(control) {
+            writeDebugLog("[Gestures] \(identifier) (\(kind)) → \(path)")
+            if !path.hasSuffix("(false)") { return true }
+        }
+        if let path = eeveeFire(control) {
+            writeDebugLog("[Gestures] \(identifier) (\(kind)) → \(path)")
+            return true
+        }
+        if let path = sendPress(toNearestControlIn: control) {
+            writeDebugLog("[Gestures] \(identifier) (\(kind)) → \(path)")
+            return true
+        }
+        writeDebugLog("[Gestures] \(identifier) (\(kind)) → every forwarding path failed")
+        return false
     }
 
-    private static func pageRoot(of view: UIView) -> UIView? {
-        var responder: UIResponder? = view
-        while let current = responder {
-            if let controller = current as? UIViewController { return controller.view }
-            responder = current.next
+    /// `sendActions(.touchDown)` then `.touchUpInside` on the first `UIControl` in the subtree.
+    private static func sendPress(toNearestControlIn root: UIView) -> String? {
+        var queue: [UIView] = [root]
+        while !queue.isEmpty {
+            let view = queue.removeFirst()
+            if let control = view as? UIControl {
+                control.sendActions(for: .touchDown)
+                control.sendActions(for: .touchUpInside)
+                return "sendActions(\(NSStringFromClass(type(of: control))))"
+            }
+            queue.append(contentsOf: view.subviews)
         }
         return nil
+    }
+
+    /// The visible player page that owns `host`: its nearest ancestor carrying the stable
+    /// `SPTNowPlayingView` id. The first responder VC's view can be a pager child or a cell
+    /// whose subtree only holds the artwork list, so the transport buttons were never found.
+    private static func playerPageRoot(of view: UIView) -> UIView? {
+        var node: UIView? = view
+        while let current = node {
+            if current.accessibilityIdentifier == "SPTNowPlayingView" { return current }
+            node = current.superview
+        }
+        return keyWindow
     }
 
     private static var keyWindow: UIWindow? {
