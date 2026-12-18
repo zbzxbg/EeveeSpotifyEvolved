@@ -95,7 +95,7 @@ line_color = "Unsung Line Color";
 use_custom_active_line_color = "Custom Sung Line Color";
 active_line_color = "Sung Line Color";
 
-external_lyrics_yield_notice = "Taurus or Chroma was detected. While EeveeSpotify lyrics is on, its lyrics sources are turned off so only EeveeSpotify answers Spotify's lyric requests. To restore them, set EeveeSpotify's lyrics source to \"Do not replace lyrics\" or disable lyrics.";
+external_lyrics_yield_notice = "Taurus or Chroma lyrics module detected. The Taurus or Chroma lyrics module has yielded to EeveeSpotify. In the current version, EeveeSpotify takes over the custom lyrics module entirely. If you have questions about this feature, please open an issue.";
 
 dark_popups = "Dark PopUps";
 
