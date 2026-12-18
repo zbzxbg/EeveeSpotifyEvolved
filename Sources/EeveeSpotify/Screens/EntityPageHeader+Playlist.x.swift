@@ -45,8 +45,6 @@ extension EntityPageHeaderManager {
     /// 页头里那几个大圆头像（见 `headerAvatars`）—— 这一拍是每帧的，按 `layout` 缓存，换页才重扫。
     static weak var artworkScannedLayout: UIView?
     static var cachedArtwork: [UIView] = []
-    /// 歌单页头里那个「在此页面上查找」搜索框（AM 页头接管后不该留着）。
-    static var cachedFindField: UIView?
     /// 上一拍认下的那四个标签（见 `TextViews`）。
     static var cachedTextViews: TextViews?
     /// 简介卡是**懒加载**的（页面滚到"关于"那一段才建），所以某一拍找不到它**不能**就退回
@@ -61,9 +59,6 @@ extension EntityPageHeaderManager {
     static var didReportPinnedMoreMissing = false
     /// `⋯` 挂到 window 之后，只报一次几何/可交互性（用来判断"点不到"是位置还是层级）。
     static var didReportPinnedMoreGeometry = false
-    /// 歌单页「在此页面上查找」那一行的容器/滚动几何，只报一次（治"进入后还能往上划"）。
-    static var didReportPlaylistMetrics = false
-
     static func applyOnce(in layout: UIView) {
         guard isEnabled, !applying else { return }
         guard layout.bounds.width > 120, layout.bounds.height > 40 else { return }
@@ -295,24 +290,10 @@ extension EntityPageHeaderManager {
             concealInside(sub, keeping: artwork)
         }
 
-        // （歌单页的那个**搜索歌单内歌曲框**还在）：
-        // 「在此页面上查找」那颗搜索框在 **PL.Header 里、不在 block 里**（上游
-        // `GlassPlaylist.x` 也是从 header 里找 `Components.Header.UI.Toolbar.SearchField`）
-        // ⇒ 上面那轮 `block.subviews` 永远命不中。AM 页头接管后它不该留在页头，
-        // 这里单独藏一次（连它的圆底包装一起，走 `wrapperFor`）。
-        if let findField = find(
-            "Components.Header.UI.Toolbar.SearchField",
-            in: headerRoot,
-            cache: &cachedFindField
-        ) {
-            eeveeConceal(wrapperFor(findField, in: headerRoot))
-            logOnce(
-                "hidPlaylistFind",
-                "playlist page: hid Spotify's find-in-playlist field (it lives in PL.Header, not in the header block)"
-            )
-            reportPlaylistMetrics(headerRoot: headerRoot, findField: findField)
-        }
-
+        // 歌单页的「在此页面上查找」工具条（`Components.Header.UI.Toolbar.SearchField`）在
+        // PL.Header 顶部、不在 block 里，这里不藏它：Spotify 自己会在页头滚出/下拉时显示
+        // 搜索框和排序，点开进入它自己的歌单内查找页。把它藏掉但保留布局高度，页头那段滚动
+        // 行程仍然存在，只是拉出来是空的。
         header.update(title: texts.title, creator: texts.creator, length: texts.length, about: texts.about)
 
         // 五个挂点全部走缓存（同 `SGRFindByIdentifier` 的纪律）：命中过就不再搜树。
@@ -810,37 +791,6 @@ extension EntityPageHeaderManager {
             level += 1
         }
         return "none (\(NSStringFromClass(type(of: root))))"
-    }
-
-    /// 把隐藏的搜索框那一行的**真实 frame / 父链 / 滚动 offset / topInset** 打一次，
-    /// 用来分清"空档是那一行的高度"还是"contentInset 多了一截"，再决定折高度还是改 offset。
-    static func reportPlaylistMetrics(headerRoot: UIView, findField: UIView) {
-        guard !didReportPlaylistMetrics else { return }
-        didReportPlaylistMetrics = true
-
-        var chain: [String] = []
-        var node: UIView? = findField
-        var level = 0
-        while let current = node, level < 4 {
-            let frame = current.convert(current.bounds, to: headerRoot)
-            chain.append(
-                "\(NSStringFromClass(type(of: current)))"
-                    + " \(Int(frame.minX)),\(Int(frame.minY)),\(Int(frame.width)),\(Int(frame.height))"
-            )
-            node = current.superview
-            level += 1
-        }
-
-        let scroll = eeveeOutermostScroll(from: headerRoot)
-        let offset = scroll.map { "\(Int($0.contentOffset.x)),\(Int($0.contentOffset.y))" } ?? "-"
-        let inset = scroll.map { "\(Int($0.adjustedContentInset.top))" } ?? "-"
-        let host = headerRoot.window ?? headerRoot
-        let headerFrame = headerRoot.convert(headerRoot.bounds, to: host)
-        writeDebugLog(
-            "[EntityPageHeader] playlist find-field chain — \(chain.joined(separator: " < "));"
-                + " scroll offset=\(offset) topInset=\(inset);"
-                + " PL.Header \(Int(headerFrame.minY))h\(Int(headerFrame.height))"
-        )
     }
 
     /// 离开实体页时把挂在 window 上的 `⋯` 收走（见 `pinMoreButton`）。
