@@ -4,16 +4,17 @@
 
 Spotify, arranged like Apple Music.
 
+**Built for people who read the lyrics.**
+
 [![iOS](https://img.shields.io/badge/iOS-16.1%2B-000000?style=for-the-badge&logo=ios&logoColor=white)](#requirements)
 [![Spotify](https://img.shields.io/badge/Spotify-9.2.2%20%7C%209.2.6-1ED760?style=for-the-badge&logo=spotify&logoColor=white)](#requirements)
 [![License](https://img.shields.io/badge/License-GPL--3.0-2C6EDB?style=for-the-badge)](LICENSE)
 
-[Download](https://github.com/zbzxbg/EeveeSpotifyEvolved/releases/latest) · [Features](#features) · [Install](#install) · [Build](docs/BUILDING.md) · [Credits](#credits)
+[Install](#install) · [What makes it different](#what-makes-it-different) · [Features](#features) · [Build](docs/BUILDING.md) · [Credits](#credits)
 
 </div>
 
-> [!NOTE]
-> Built for Spotify 9.2.2 and 9.2.6. This repository does not do offline downloads, and does not do lossless audio. I can't maintain that feature and I'm not taking the legal risk. So not now, and not ever. If you consider it essential, look at [EeveeSpotifyReincarnated](https://github.com/SideloadLabs/EeveeSpotifyReincarnated) or [Taurus](https://github.com/samj-exe/taurus).
+An independent, GPL-3.0 fork of [EeveeSpotifyReincarnated](https://github.com/SideloadLabs/EeveeSpotifyReincarnated) and [EeveeSpotify-ng](https://github.com/zbzxbg/EeveeSpotify-ng). It pairs Apple Music–style album, playlist and artist pages with a lyric workflow built around **12 sources, automatic quality selection and word-by-word timing** — plus experiments in audio and gesture control.
 
 <p align="center">
   <img src="docs/screenshots/lock.webp" width="30%" alt="Lock screen lyrics: the line being sung takes over the artwork">
@@ -27,7 +28,46 @@ Spotify, arranged like Apple Music.
   <sub>Lock screen lyrics · album page sliding into the player · lyrics with romanization and translation · artist page with the artist's wordmark</sub>
 </p>
 
-A derivative work based on [EeveeSpotifyReincarnated](https://github.com/SideloadLabs/EeveeSpotifyReincarnated) and [EeveeSpotify-ng](https://github.com/zbzxbg/EeveeSpotify-ng).
+## What makes it different
+
+- **Twelve lyric sources, one automatic choice.** Auto Select asks the sources in the order you set, prefers real word timing over line timing and plain text, and keeps looking for the translation or romanization you asked for. Details are under [Lyrics](#lyrics).
+- **Lyrics you can bring with you.** An imported LRC, SPL, YRC, Lyricify or TTML file takes priority for the matching track, with your per-song offset still applied.
+- **More than a new coat of paint.** Remove vocals on-device, skip tracks with a nod, feel kick and snare through haptics, and give the cover a pulse. Experimental features are labelled below.
+- **The Apple Music look, carried through.** Album, playlist and artist pages, animated artwork and lock-screen lyrics make the player feel like one piece.
+
+## Install
+
+> [!IMPORTANT]
+> **Compatibility at a glance.** iOS **16.1 or later**; **iOS 26 is the showcase** for the liquid-glass layout, in-page lyrics and lock-screen lyrics. The IPAs on the side-load source are built on **Spotify 9.2.2**. There are no offline downloads and no lossless audio — those are out of scope. See [Requirements](#requirements).
+
+| Your setup | Build | Where |
+| --- | --- | --- |
+| Jailbroken | `.deb` (rootless and roothide variants) | [Releases](https://github.com/zbzxbg/EeveeSpotifyEvolved/releases) |
+| TrollStore (iOS 16.1 – 17.0) | `.ipa` (no patch) | [side-load source](https://zbzxbg.github.io/EeveeSpotifyEvolved-AltSource/) |
+| LiveContainer | `.ipa` (no patch) | [side-load source](https://zbzxbg.github.io/EeveeSpotifyEvolved-AltSource/) |
+| Anything a certificate signs — paid, free or enterprise, including SideStore, AltStore and Sideloadly | `-patched.ipa` | [side-load source](https://zbzxbg.github.io/EeveeSpotifyEvolved-AltSource/) |
+
+Releases carries the `.deb` packages — the tweak itself, with no Spotify binary inside (see [Legal](#legal)). The two IPAs are built from a decrypted copy of Spotify and served by the side-load source rather than attached here. The IPAs currently served there are built on Spotify **9.2.2**; the `.deb` builds support Spotify 9.2.2 and 9.2.6. To build an IPA from your own copy on either version, follow **[docs/BUILDING.md](docs/BUILDING.md)** (GitHub Actions or a Mac).
+
+Side-load source: <https://zbzxbg.github.io/EeveeSpotifyEvolved-AltSource/>. Every release is also posted to the Telegram channel as a file: <https://t.me/zbzxbg>.
+
+> [!NOTE]
+> Offline downloads and lossless audio are not supported and will not be added. If either is essential, look at [EeveeSpotifyReincarnated](https://github.com/SideloadLabs/EeveeSpotifyReincarnated) or [Taurus](https://github.com/samj-exe/taurus) instead.
+
+> [!IMPORTANT]
+> **Jailbroken users:** the `.deb` depends on `dev.theos.orion`. Add <https://repo.theos.dev/> to your package manager first, otherwise the install fails with an unmet dependency.
+
+<details>
+<summary>Why two IPAs? (pick one, not both)</summary>
+
+- **`.ipa` (no patch)** — the plain build. Right for TrollStore and LiveContainer.
+- **`-patched.ipa`** — the same build plus `zxPluginsInject.dylib`, a sideload shim that rebinds the keychain access group, neuters iCloud entitlements and stubs app groups. Install this one whenever a certificate re-signs the app: signing replaces the entitlements with the profile's, so the build can lose the keychain group Spotify hardcodes and then the login does not survive a relaunch (`errSecMissingEntitlement` / `-34018`).
+- **TrollStore** — it re-signs with its own fake certificate but keeps the app's entitlements, so the keychain group and the app group stay valid and the shim has nothing to fix. `-patched.ipa` installs there too and behaves the same.
+- **LiveContainer** — it virtualises keychain, app groups and preferences itself, so the shim would conflict; use the unpatched `.ipa`.
+
+Free profiles usually have no wildcard, so both builds ship without the Watch app and the native appex. How each file is produced: [docs/BUILDING.md](docs/BUILDING.md).
+
+</details>
 
 ## Features
 
@@ -71,40 +111,12 @@ A derivative work based on [EeveeSpotifyReincarnated](https://github.com/Sideloa
 - **Cover pulse** — on the iOS 27 player the artwork breathes with the bass (low-band envelope, up to 2% scale) and the blurred backdrop follows it. Only animates while the player page is visible. Settings → Audio & gestures → Rhythm & beat haptics.
 - **Beat haptics** — kick and snare transients become light taps. Taps are throttled to one per 90 ms and step themselves down after 30 seconds of continuous triggering; strength has three steps. Settings → Audio & gestures → Rhythm & beat haptics.
 - Both read the decoded PCM through a read-only tap: the audio itself is never altered. If a track is already playing when you turn them on, pause and resume once so the tap attaches.
-- **Audio effects** — a chain built from a preamp, bass and clarity shelves (below 150 Hz, above 6 kHz), a 10-band graphic equalizer (31.5 Hz to 16 kHz, ±12 dB), a single-band compressor and headphone crossfeed, inserted between Spotify's own source unit and the output unit. The first time you switch it on, restart Spotify so the tap can wrap the output callback; after that the sliders apply live. Lower the preamp if loud tracks start clipping. Settings → Audio & gestures → Audio effects.
+- **Audio effects** — a chain built from a preamp, bass and clarity shelves (below 150 Hz, above 6 kHz), a 15-band graphic equalizer (25 Hz to 16 kHz, ±12 dB), a single-band compressor and headphone crossfeed, inserted between Spotify's own source unit and the output unit. The first time you switch it on, restart Spotify so the tap can wrap the output callback; after that the sliders apply live. Lower the preamp if loud tracks start clipping. Settings → Audio & gestures → Audio effects.
 
 ### Gestures
 
 - **Head gestures** — nod once for the next track, shake once for the previous one. Reads the head-attitude stream that AirPods Pro / AirPods Max expose through Core Motion, so it needs headphones with motion sensors. Detection is deliberately conservative (two opposite swings, 1.5 s cooldown) and the switch is off by default. Settings → Audio & gestures → Head gestures.
 - The IPA build adds `NSMotionUsageDescription` to Spotify's Info.plist for the head gestures; the switch is inert when that string is missing.
-
-## Install
-
-| Your setup | File | Where |
-| --- | --- | --- |
-| Jailbroken | `.deb` (rootless and roothide variants) | [Releases](https://github.com/zbzxbg/EeveeSpotifyEvolved/releases) |
-| TrollStore (iOS 16.1 – 17.0) | `.ipa` (no patch) | [side-load source](https://zbzxbg.github.io/EeveeSpotifyEvolved-AltSource/) |
-| LiveContainer | `.ipa` (no patch) | [side-load source](https://zbzxbg.github.io/EeveeSpotifyEvolved-AltSource/) |
-| Anything a certificate signs — paid, free or enterprise, including SideStore, AltStore and Sideloadly | `-patched.ipa` | [side-load source](https://zbzxbg.github.io/EeveeSpotifyEvolved-AltSource/) |
-
-Releases carries the `.deb` packages — the tweak itself, with no Spotify binary inside (see [Legal](#legal)). The two IPAs are built around your own copy of Spotify, so they are served by the side-load source rather than attached here. Building it yourself — from your own decrypted Spotify IPA (9.2.2 or 9.2.6; either decrypted IPA builds), with GitHub Actions or on a Mac — is covered in **[docs/BUILDING.md](docs/BUILDING.md)**.
-
-Side-load source (AltStore, SideStore, Sideloadly): <https://zbzxbg.github.io/EeveeSpotifyEvolved-AltSource/>. Every release is also posted to the Telegram channel as a file: <https://t.me/zbzxbg>.
-
-> [!IMPORTANT]
-> **Jailbroken users:** the `.deb` depends on `dev.theos.orion`. Add <https://repo.theos.dev/> to your package manager first, otherwise the install fails with an unmet dependency.
-
-<details>
-<summary>Why two IPAs? (pick one, not both)</summary>
-
-- **`.ipa` (no patch)** — the plain build. Right for TrollStore and LiveContainer.
-- **`-patched.ipa`** — the same build plus `zxPluginsInject.dylib`, a sideload shim that rebinds the keychain access group, neuters iCloud entitlements and stubs app groups. Install this one whenever a certificate re-signs the app: signing replaces the entitlements with the profile's, so the build can lose the keychain group Spotify hardcodes and then the login does not survive a relaunch (`errSecMissingEntitlement` / `-34018`).
-- **TrollStore** — it re-signs with its own fake certificate but keeps the app's entitlements, so the keychain group and the app group stay valid and the shim has nothing to fix. `-patched.ipa` installs there too and behaves the same.
-- **LiveContainer** — it virtualises keychain, app groups and preferences itself, so the shim would conflict; use the unpatched `.ipa`.
-
-Free profiles usually have no wildcard, so both builds ship without the Watch app and the native appex. How each file is produced: [docs/BUILDING.md](docs/BUILDING.md).
-
-</details>
 
 ## Troubleshooting
 
