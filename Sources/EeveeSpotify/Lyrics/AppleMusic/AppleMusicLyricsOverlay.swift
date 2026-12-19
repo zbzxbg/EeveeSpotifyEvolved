@@ -72,7 +72,6 @@ final class AppleMusicLyricsOverlayHost {
     /// 是否应该由本层接管（开关开启 + 系统版本够 + 有词级时间轴）。
     static var isAvailable: Bool {
         guard #available(iOS 26.0, *) else { return false }
-        guard NgzhwmSettingsViewModel.isBetterWordByWordLyricsEnabled else { return false }
         return true
     }
 

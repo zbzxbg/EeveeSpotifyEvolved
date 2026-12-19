@@ -22,8 +22,8 @@ struct AppleMusicLyricsMotionProfile: Equatable, Sendable {
     let transliterationBackgroundVocalsFontCoefficient: Double
     let cascadeDelay: TimeInterval
     let deselectedScale: Double
-    let nonFocusedBlurRadius: Double
-    let maximumNonFocusedBlurRadius: Double
+    var nonFocusedBlurRadius: Double
+    var maximumNonFocusedBlurRadius: Double
     let selectedTextOpacity: Double
     let selectedUpcomingTextOpacity: Double
     let deselectedTextOpacity: Double
@@ -41,8 +41,8 @@ struct AppleMusicLyricsMotionProfile: Equatable, Sendable {
     let emphasisScaleRange: ClosedRange<Double>
     let lineFinishProgressAnimationDuration: TimeInterval
     let lineProgressionGradientFeather: Double
-    let glowRadius: Double
-    let syllableLift: Double
+    var glowRadius: Double
+    var syllableLift: Double
     /// 默认焦点与换行求解器参数。
     let lineChangeSpring: LyricPhysicalSpringParameters
     /// 强制跳转 / 追赶路径上的求解器参数。
@@ -116,6 +116,20 @@ struct AppleMusicLyricsMotionProfile: Equatable, Sendable {
             damping: 30
         )
     )
+
+    /// 用户在「歌词外观 → 逐词歌词样式」里选的模糊 / 辉光 / 波浪倍率。
+    ///
+    /// 只缩放这四个量，其余运动曲线保持 Apple Music 26.6 的基准值；读的是
+    /// `LyricsLookStore` 的内存缓存，所以渲染层每一帧读也只是一次静态读。
+    static var forCurrentLook: Self {
+        var profile = Self.iOS26_6
+        let look = LyricsLookStore.current
+        profile.nonFocusedBlurRadius *= look.blur
+        profile.maximumNonFocusedBlurRadius *= look.blur
+        profile.glowRadius *= look.glow
+        profile.syllableLift *= look.wave
+        return profile
+    }
 
     func dynamicSpring(
         sourceDuration: TimeInterval

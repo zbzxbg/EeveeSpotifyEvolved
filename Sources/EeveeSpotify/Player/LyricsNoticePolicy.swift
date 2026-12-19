@@ -2,14 +2,12 @@ import Foundation
 
 /// 打开之后"没词可画时写哪一句话"的**判定结果**（本地化字符串由视图层映射 —— 这里只选分支）。
 ///
-/// 四种"没词"必须分开说，这正是用户要的；把它们混成一句就是历史上那条误报
+/// 三种"没词"必须分开说，这正是用户要的；把它们混成一句就是历史上那条误报
 /// （"歌词明明有、我们却说未找到"）的来源。见 `LyricsNoticePolicy.notice`。
 enum LyricsNotice: Equatable {
     /// 源**明确**判定是纯音乐（`LyricsDto.isInstrumental`）。
     case instrumental
-    /// 有行，但**一行时间都没有**、连文本都提不出来。
-    case noTimeline
-    /// 查完了没有 / 转换异常。
+    /// 查完了没有 / 转换异常 / 有行但给不出可显示的文本。
     case unavailable
     /// 还在查。
     case lookingUp
@@ -21,7 +19,8 @@ enum LyricsNotice: Equatable {
 /// 然后是"纯音乐不许冒充查无此歌"、"没有时间轴不许说成未找到"），而每一档都对应一个
 /// **用户能看见的错**。抽出来之后 `Tests/LyricsNoticePolicy` 把**优先级**钉住：
 /// ① 有行而且画得出来 ⇒ 正常画歌词（`nil`，不写说明）；② 纯音乐；③ 有行却画不出来
-/// （先分"没有时间轴"与"转换异常"）；④ 数据还没到（正在查 / 查完了没有）。
+/// （没有时间轴但可提出文本就画静态歌词，其余按未找到歌词处理）；④ 数据还没到
+/// （正在查 / 查完了没有）。
 enum LyricsNoticePolicy {
 
     /// 判定这一拍要不要写说明、写哪一句。`nil` = **有歌词可画**，不写说明。
@@ -46,13 +45,9 @@ enum LyricsNoticePolicy {
         if hasLines, hasDrawableLines { return nil }
         // ② 源**明确**说是纯音乐（`isInstrumental` 只在源这么判定时才置位）。
         if isInstrumental { return .instrumental }
-        // ③ 有行、却画不出来 —— 先说清是**哪一档**"画不出来"，别一律报"没找到"。
+        // ③ 有行、却画不出来 —— 没有时间轴但提得出文本时静态显示；其余按没找到处理。
         if hasLines {
-            if !hasAnyTimestamp {
-                // 一行时间都没有：能提出文本就画**静态歌词**（不写说明），提不出来才写那句话。
-                return hasUntimedText ? nil : .noTimeline
-            }
-            // 有行、也有时间，却还是画不出来 ⇒ 转换异常。按"没找到"说，**别做成死键**。
+            if !hasAnyTimestamp, hasUntimedText { return nil }
             return .unavailable
         }
         // ④ 数据还没到：正在查 vs 查完了没有。

@@ -60,11 +60,11 @@ require(
     "instrumental beats the cannot-convert branch too"
 )
 
-// MARK: - ③ 有行、却画不出来：三种情况必须分开
+// MARK: - ③ 有行、却画不出来：静态文本与未找到必须分开
 
 require(
-    notice(hasLines: true, drawable: false, anyTimestamp: false, untimedText: false) == .noTimeline,
-    "lines with no timestamp at all and no text -> no timeline"
+    notice(hasLines: true, drawable: false, anyTimestamp: false, untimedText: false) == .unavailable,
+    "lines with no timestamp at all and no text -> unavailable"
 )
 require(
     notice(hasLines: true, drawable: false, anyTimestamp: false, untimedText: true) == nil,

@@ -9,13 +9,9 @@ struct EeveeLyricsSettingsView: View {
         List {
             wordByWordLyricsSection()
 
-            // 「更好的逐词歌词」是「开启逐词歌词」的子项：**必须紧跟主开关**，
-            // 中间不插别的 section。主开关没开时整项不展示
-            // （与下面 NetEase 那几项同一套写法）。
+            // 「伪逐字填充」只对逐字有意义：它补的是"没有作者词轴"的行。
+            // 主开关没开时整项不展示（与下面 NetEase 那几项同一套写法）。
             if viewModel.wordByWordLyrics {
-                betterWordByWordLyricsSection()
-                // 「伪逐字填充」同样只对逐字有意义：它补的是"没有作者词轴"的行。
-                // 原「实验」页的一项，搬到这里是因为它的作用面就是逐字渲染。
                 pseudoWordByWordLyricsSection()
             }
 
@@ -23,7 +19,6 @@ struct EeveeLyricsSettingsView: View {
             
             // 「禁用歌词功能」作为「禁用歌词替换功能」的二级菜单：
             // 仅当「禁用歌词替换功能」开启（lyricsSource == .notReplaced）时显示，
-            // 写法与文件里其它条件项一致（见 `betterWordByWordLyricsSection` 的入口）。
             if viewModel.lyricsSource == .notReplaced {
                 disableLyricsSection()
             }
@@ -127,59 +122,16 @@ struct EeveeLyricsSettingsView: View {
 
     @ViewBuilder private func wordByWordLyricsSection() -> some View {
         Section(
-            footer: Text("word_by_word_lyrics_description".localized)
+            footer: Text(
+                "word_by_word_lyrics_description".localized
+                    + "\n\n" + "lyrics_appearance_hint".localized
+            )
         ) {
             Toggle(
                 "word_by_word_lyrics".localized,
                 isOn: $viewModel.wordByWordLyrics
             )
         }
-    }
-
-    /// iOS 26 起才有 `AppleMusicLyricsOverlay`
-    /// （`AppleMusicLyricsOverlay.isAvailable` 里那道 `#available` 是同一判据）。
-    private static var supportsBetterWordByWordLyrics: Bool {
-        if #available(iOS 26.0, *) { return true }
-        return false
-    }
-
-    /// 「更好的逐词歌词」：**跟着主开关显示/隐藏的子项**，不单独占一个平级位置。
-    ///
-    /// 与文件里其它条件项同一套写法（例如
-    /// `if viewModel.lyricsSource == .notReplaced { disableLyricsSection() }`）：
-    /// 逐词歌词没开时它没有任何意义，所以整项不展示，而不是置灰。
-    ///
-    /// 页脚里把"开启后自动带上什么"说清楚，免得用户去找已经不存在的
-    /// 模糊封面 / 系统材质开关（那两个已改为跟随本项自动启用）。
-    ///
-    /// ⚠️ 文案 key 是 `_description` 而不是 `_footer`：本文件里所有页脚都用
-    /// `<开关名>_description`（逐词歌词、更好的逐词歌词、禁用歌词、多级回退……一致）。
-    /// 不要再加 `ngzhwm_better_word_by_word_lyrics_footer`：那是**同一个开关
-    /// 两份文案** —— 改文案时只改一处、另一处悄悄过期，正是那种"看起来改过了、
-    /// 界面上还是旧话"的坑。现在合并成一条。
-    @ViewBuilder private func betterWordByWordLyricsSection() -> some View {
-        Section(
-            footer: betterWordByWordLyricsFooter()
-        ) {
-            Toggle(
-                "better_word_by_word_lyrics".localized,
-                isOn: $viewModel.betterWordByWordLyrics
-            )
-            // 低版本上这一项**不生效**（渲染层直接 `#available` 返回 false）。
-            // 置灰而不是隐藏：开关的状态仍然要看得见，否则用户会以为"我明明开过"。
-            .disabled(!Self.supportsBetterWordByWordLyrics)
-        }
-    }
-
-    private func betterWordByWordLyricsFooter() -> Text {
-        // 系统要求写在 `_description` 里（"像 Apple Music 那样。系统版本最低需要 iOS 26。"）：
-        // 两段拼起来时它会单独占一行，读起来像两条独立说明，其实后一句只是前一句的门槛。
-        var text = "better_word_by_word_lyrics_description".localized
-        if !Self.supportsBetterWordByWordLyrics {
-            text += "\n\n" + "better_word_by_word_lyrics_needs_ios26".localized
-        }
-        text += "\n\n" + "lyrics_appearance_hint".localized
-        return Text(text)
     }
 
     /// 「伪逐字填充」：只有行级时间轴的来源，按估算演唱时长把整行逐字填亮。

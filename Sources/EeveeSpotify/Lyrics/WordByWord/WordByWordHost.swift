@@ -186,8 +186,7 @@ final class WordByWordHost {
                 // （`AppleMusicLyricsOverlayHost.update` 在行模型为空时 `detach`）。
                 // 那时 `refreshLinesIfNeeded` 的 guard 会直接返回，而全屏页的
                 // appear 回调不会再来 —— 新歌词就永远推不进去。所以这里要能补挂一次。
-                if NgzhwmSettingsViewModel.isBetterWordByWordLyricsEnabled,
-                   hasUsableWordLevelData(currentLyricsDto),
+                if hasUsableWordLevelData(currentLyricsDto),
                    AppleMusicLyricsOverlayHost.shared.overlayView == nil,
                    let controller = fullscreenController {
                     writeDebugLog("[WordByWord] fullscreen layer was dropped — reattaching")
@@ -378,20 +377,19 @@ final class WordByWordHost {
         let usable = hasUsableWordLevelData(currentLyricsDto)
         let lineLevelUsable = hasUsableLineLevelData(currentLyricsDto)
 
-        // 系统版本够、开关打开、数据可用 → 走 Apple Music 渲染层。
+        // 系统版本够、数据可用 → 走 Apple Music 渲染层。
         //
-        // 这里**必须**保留「更好的逐词歌词」这一条判据：
-        // 两条路是**两套歌词渲染**（高亮/闪烁/译文处理都不同），用户要的只是
-        // 「壳的观感一致」，不是「把歌词也换掉」。
+        // 旧版这里还看「更好的逐词歌词」开关；该开关已由「歌词外观 → 逐词歌词样式」
+        // 取代。两套渲染器不再让用户手动选：iOS 26+ 统一用 Apple Music 渲染器，
+        // 低版本自动落回旧 UIKit overlay。
         //
         // 判据是**逐词**（`usable`），不是「只要有行级就行」 —— 这是**产品规则**：
-        // · 「更好的逐词歌词」开 **且** 来源给了逐词数据 → AM 渲染 + 透明化专辑底；
-        // · 逐词 + AM 关 → 旧层 + **Spotify 自己的默认颜色**；
+        // · iOS 26+ 且来源给了逐词数据 → AM 渲染 + 透明化专辑底；
+        // · 逐词 + 更低系统 → 旧 UIKit 层 + **Spotify 自己的默认颜色**；
         // · 只有逐行 → 两条路都不走，整首交还 Spotify 原生（见下面那道 guard）。
         // 放宽成 `lineLevelUsable` 会让逐行歌词也套上 AM 的底。**别再放宽。**
         if #available(iOS 26.0, *),
-           usable,
-           NgzhwmSettingsViewModel.isBetterWordByWordLyricsEnabled {
+           usable {
             // 这里**不碰任何原生视图**：不隐藏、不清底色、不动 z 序。全屏页的 header / 歌词 /
             // 控件栏都不在根视图这一层，藏「歌词容器」等于藏整页；清根视图背景则摘掉唯一的
             // 背景层。我们只把自己那块背景做够暗盖住底下
@@ -553,8 +551,8 @@ final class WordByWordHost {
         // 全屏都会是原生那张样子。
         //
         // 三种数据 × 渲染器：
-        // · 逐词 + AM 开 + iOS 26+ → AM 页（上面那个分支，不变）
-        // · 逐词 + 其它情况 → 本层逐字高亮（不变）
+        // · 逐词 + iOS 26+ → AM 页（上面那个分支）
+        // · 逐词 + 更低系统 → 本层逐字高亮
         // · 只有逐行 / 无时间轴 → 我们一层都不挂（本 guard），全部交还原生
         guard usable else {
             // 这里**自己把判据打一行**。

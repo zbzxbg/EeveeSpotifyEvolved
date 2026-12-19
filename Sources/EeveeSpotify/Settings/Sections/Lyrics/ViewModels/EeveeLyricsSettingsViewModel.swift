@@ -28,40 +28,80 @@ class EeveeLyricsSettingsViewModel: ObservableObject {
         }
     }
     
-    @Published var betterWordByWordLyrics = NgzhwmSettingsViewModel.isBetterWordByWordLyricsEnabled {
-        didSet {
-            UserDefaults.standard.set(
-                betterWordByWordLyrics,
-                forKey: NgzhwmSettingsViewModel.betterWordByWordLyricsKey
-            )
-        }
-    }
-
-    /// 「歌词 → 文字」两档倍率（字号 / 行距）。
+    /// 「歌词外观 → 逐词歌词样式」：一份数值同时决定字号、行距、模糊、辉光和波浪。
     ///
-    /// 写盘之后**不用重启**：渲染层每次重算排版都直接读静态 getter
-    /// （见 `AppleMusicLyricsOverlayView.pageTypography`），切回播放器就是新值。
-    @Published var lyricsTextScale = NgzhwmSettingsViewModel.lyricsTextScale {
+    /// 写盘之后**不用重启**：渲染层重算排版 / 动画时直接读 `LyricsLookStore.current`
+    /// （见 `NgzhwmSettingsViewModel.lyricsTextScale` 与 `AppleMusicLyricsMotionProfile`）。
+    @Published var lyricsLook = LyricsLookStore.current {
         didSet {
-            guard NgzhwmSettingsViewModel.lyricsTextScale != lyricsTextScale else { return }
-            UserDefaults.standard.set(
-                lyricsTextScale,
-                forKey: NgzhwmSettingsViewModel.lyricsTextScaleKey
-            )
+            guard oldValue != lyricsLook else { return }
+            LyricsLookStore.set(lyricsLook)
             // 锁屏歌词的片段是按字号渲出来的：让当前这一行立刻重渲，否则要等到下一句。
             LockScreenLyricsController.shared.typographyDidChange()
         }
     }
 
-    @Published var lyricsLineSpacingScale = NgzhwmSettingsViewModel.lyricsLineSpacingScale {
-        didSet {
-            guard NgzhwmSettingsViewModel.lyricsLineSpacingScale != lyricsLineSpacingScale else { return }
-            UserDefaults.standard.set(
-                lyricsLineSpacingScale,
-                forKey: NgzhwmSettingsViewModel.lyricsLineSpacingScaleKey
-            )
-            LockScreenLyricsController.shared.typographyDidChange()
+    /// 字号 / 行距滑杆继续用原来的名字，读写都落在整份 `lyricsLook` 上。
+    var lyricsTextScale: Double {
+        get { lyricsLook.textScale }
+        set {
+            var next = lyricsLook
+            next.textScale = min(max(newValue, 0.8), 1.3)
+            lyricsLook = next
         }
+    }
+
+    var lyricsLineSpacingScale: Double {
+        get { lyricsLook.spacingScale }
+        set {
+            var next = lyricsLook
+            next.spacingScale = min(max(newValue, 0.7), 1.5)
+            lyricsLook = next
+        }
+    }
+
+    /// 非焦点行的模糊强度，0…2（1 = Apple Music 原值）。
+    var lyricsBlurScale: Double {
+        get { lyricsLook.blur }
+        set {
+            var next = lyricsLook
+            next.blur = min(max(newValue, 0), 2)
+            lyricsLook = next
+        }
+    }
+
+    /// 正在唱的字 / 词的辉光强度，0…2（1 = Apple Music 原值）。
+    var lyricsGlowScale: Double {
+        get { lyricsLook.glow }
+        set {
+            var next = lyricsLook
+            next.glow = min(max(newValue, 0), 2)
+            lyricsLook = next
+        }
+    }
+
+    /// 正在唱的字 / 词的上抬幅度，0…2（1 = Apple Music 原值）。
+    var lyricsWaveScale: Double {
+        get { lyricsLook.wave }
+        set {
+            var next = lyricsLook
+            next.wave = min(max(newValue, 0), 2)
+            lyricsLook = next
+        }
+    }
+
+    /// 当前数值正好等于某个预设就显示那个预设；被滑杆改过则显示「自定义」。
+    var lyricsLookPreset: LyricsLookPreset {
+        LyricsLookPreset.matching(lyricsLook) ?? .custom
+    }
+
+    func selectLyricsLookPreset(_ preset: LyricsLookPreset) {
+        guard let look = preset.look else { return }
+        lyricsLook = look
+    }
+
+    func resetLyricsLook() {
+        lyricsLook = .appleMusic
     }
 
     /// 设置页那块实时预览用的排版：把两档倍率套到全屏那一档上。
@@ -235,7 +275,7 @@ class EeveeLyricsSettingsViewModel: ObservableObject {
         [
             lyricsSource,
             lyricsOptions,
-            betterWordByWordLyrics,
+            lyricsLook,
             wordByWordLyrics,
             amllPreferred,
             amllFuzzySearch,

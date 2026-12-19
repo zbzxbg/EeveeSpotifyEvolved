@@ -151,7 +151,7 @@ no_debug_log_found = "無需清理，除錯日誌將在 Spotify 啟動時自動�
 // Full reset
 resetButtonTitle = "完整重置";
 resetSubtitle = "清理 Spotify 鑰匙圈（Keychain）、沙箱（Sandbox）目錄與應用程式組容器(App-group container)，並會強制重新登錄，完成時將自動退出。";
-resetFooter = "清理 Spotify 鑰匙圈（Keychain）、沙箱（Sandbox）目錄與應用程式組容器(App-group container)，並會強制重新登錄，完成時將自動退出。不會影響到其他應用程式。";
+resetFooter = "清理 Spotify 鑰匙圈（Keychain）、沙箱（Sandbox）目錄與應用程式組容器(App-group container)，並會強制重新登錄，完成時將自動退出。不會影響到其他應用程式。作用類似解除安裝後重新安裝 Spotify。";
 
 // Settings Bar
 eevee_inline_subtitle_text = "修補、歌詞、客製化以及實驗性內容";
@@ -281,7 +281,6 @@ categoriesSectionDeps1 = "關閉 = 忽略，顯示 = 僅在進度列上顯示片
    English rather than a raw key name. Translate one, then move it into the matching
    section above and delete it from this block. */
 lyrics_unavailable = "未找到歌詞";
-lyrics_no_timeline = "這首歌的歌詞沒有時間軸";
 lyrics_looking_up = "正在尋找歌詞…";
 tab_bar_hide_labels = "隱藏標籤文字";
 
@@ -332,18 +331,18 @@ aggressive_marker_removal_description = "刪除歌詞所有被 [] 包裹的歌�
 
 lock_screen_artwork_title = "鎖定畫面封面";
 lock_screen_artwork_enabled = "動態封面";
-lock_screen_artwork_description = "鎖定畫面會用一段循環短片取代靜態封面。Canvas 未回傳時改用 Apple Music 的官方動態封面，兩者都沒有時用封面在本機產生一段。\n\n%@";
+lock_screen_artwork_description = "鎖定畫面會用一段循環短片取代靜態封面。Canvas 未回傳時改用 Apple Music 的官方動態封面。\n\n%@";
 lock_screen_artwork_canvas = "Canvas 加入鎖定畫面動態封面";
 lock_screen_artwork_canvas_description = "用Spotify自帶的Canvas短片作為動態封面。";
 lock_screen_artwork_cache = "已下載的封面";
 lock_screen_artwork_cleared = "已清除";
 lock_screen_lyrics_title = "鎖定畫面歌詞";
 lock_screen_lyrics_enabled = "在鎖定畫面顯示歌詞";
-lock_screen_lyrics_description = "把正在唱的那一句畫在鎖定畫面的全螢幕封面上。\n\n%@";
+lock_screen_lyrics_description = "把目前歌詞畫在鎖定畫面上。此功能目前可能有Bug。\n\n%@";
 lock_screen_lyrics_cache = "已渲染的歌詞片段";
 lock_screen_lyrics_cleared = "已清除";
 sleep_timer_title = "睡眠計時器";
-sleep_timer_description = "計時在背景照常走。Spotify 官方的計時器不受影響，兩者可以同時開啟。";
+sleep_timer_description = "此選項可與 Spotify 官方的計時器同時使用。";
 sleep_timer_duration = "時長";
 sleep_timer_start = "開始計時";
 sleep_timer_cancel = "取消計時";
@@ -400,16 +399,13 @@ settings_search_placeholder = "搜尋";
 settings_search_empty = "沒有符合的設定項目。";
 log_tools_section = "日誌";
 sleep_timer_shortcut_hint = "在 Apple Music 樣式的聽歌頁長按播放佇列，也能開啟這個面板。";
-glass_iphone_only_footer = "標籤欄玻璃是按 iPhone 標籤欄量的，iPad 上不啟用。";
-
 // iPad 回退提示
 ipad_fallback_title = "已為 iPad 調整";
-ipad_fallback_message = "偵測到目前裝置是 iPad。標籤欄與迷你條的玻璃，以及藝人 / 專輯 / 歌單頁面的外觀改動，都是按 iPhone 的尺寸做的，已回退為 Spotify 原生外觀。%@";
+ipad_fallback_message = "偵測到目前裝置為 iPad。本專案尚未對 iPad 做適配，已回退為 Spotify 原生外觀。%@";
 
 // 歌詞設定 / 聽歌統計（與 en、zh-CN 同步）
 
 word_by_word_lyrics_description = "除了 Genius，其餘歌詞來源均提供逐詞歌詞（如果這首歌有逐詞的話）。";
-better_word_by_word_lyrics_description = "像 Apple Music 那樣。系統版本最低需要 iOS 26。";
 listening_stats_import_footer = "把 Spotify 資料匯出裡的播放記錄加進這台裝置：在 [spotify.com/account/privacy](https://www.spotify.com/account/privacy) 申請「擴充串流歷史」，然後選取它給的 .zip，或選取裡面那個放 JSON 的資料夾。全程不上傳。同一個檔案匯入兩次不會重複計數。";
 local_files = "本機檔案";
 local_files_now_playing = "正在播放";

@@ -3,7 +3,7 @@ import UIKit
 
 /// 「页面与音乐库」设置页：首页、音乐库，以及专辑 / 歌单 / 艺人页的外观。
 ///
-/// 原来「外观」下是两页（`HomeAndLibrarySettingsView` + `EntityPageSettingsView`），各只有 3~4 颗开关却各占一个入口；而 AM 式页头与取色底本来就同时作用于专辑、歌单、艺人三页，"艺人页"被藏在「专辑 / 歌单页」这个名字后面。现在并成一页，按"管哪一页"重排：首页头部三态 → 音乐库 → 首页小卡片 → 歌单封面（`mosaic.scdn.co` 四宫格转单张，跨页生效）→ 专辑/歌单/艺人页（取色底 + 隐藏原生按键）→ AM 式页头（三页共用）→ 艺人页标签栏 → 艺人介绍卡片。
+/// 原来「外观」下是两页（`HomeAndLibrarySettingsView` + `EntityPageSettingsView`），各只有 3~4 颗开关却各占一个入口；而 AM 式页头与取色底本来就同时作用于专辑、歌单、艺人三页，"艺人页"被藏在「专辑 / 歌单页」这个名字后面。现在并成一页，按"管哪一页"重排：首页头部三态 → 音乐库 → 首页小卡片 → 歌单封面（`mosaic.scdn.co` 四宫格转单张，跨页生效）→ 专辑/歌单/艺人页（取色底）→ AM 式页头（三页共用）→ 艺人页标签栏 → 艺人介绍卡片。
 ///
 /// ⚠️ 没有新增任何 `UserDefaults` 键，只动 UI 与文案，设备上已有的值原样有效；「重置本页」的白名单是两页的并集（`ownedKeys`），重置范围只变宽。
 ///
@@ -33,7 +33,6 @@ struct PagesAppearanceSettingsView: View {
         var homeTileTint = UserDefaults.homeTileTint
         var playlistSingleCover = UserDefaults.playlistSingleCover
         var entityPageDissolve = UserDefaults.entityPageDissolve
-        var entityPageHideChrome = UserDefaults.entityPageHideChrome
         var entityPageAMHeader = UserDefaults.entityPageAMHeader
         /// 艺人页那两格（见 `EntityPageHeaderManager.applyToArtistPage`）。
         var artistHideListeners = UserDefaults.artistHideListeners
@@ -172,11 +171,6 @@ struct PagesAppearanceSettingsView: View {
             // （我就一个要求：**看起来像 Apple Music**）：取色底 + 封面下缘溶解。
             // ⚠️ `entityPageDissolve` 默认是 **false**；打开后"清原生底色"与"状态栏字色"是
             // **启动期** guard ⇒ 要重启 Spotify 才完全生效。
-            // 「spotify 本身的那些按键都还在，**看起来不咋地**」
-            // ⇒ 每行的「+」「…」、头部的下载 / 加入 / 菜单 / 观看信息一律藏掉（AM 上没有它们）。
-            // **play / shuffle 不动** —— 那是真功能，AM 自己也有。
-            // ⚠️ AM 页头会自己重画这一批按钮 ⇒ 同时开时本颗常常"看上去什么都没做"，
-            // 所以 AM 页头开着时把本颗**置灰**（只改 UI，键与行为不变）。
             Section(header: Text("entity_page_section".localized)) {
                 Toggle(
                     "entity_page_dissolve".localized,
@@ -184,13 +178,6 @@ struct PagesAppearanceSettingsView: View {
                         UserDefaults.entityPageDissolve = value
                     }
                 )
-                Toggle(
-                    "entity_page_hide_chrome".localized,
-                    isOn: settingsShadowBinding($shadow.entityPageHideChrome) { value in
-                        UserDefaults.entityPageHideChrome = value
-                    }
-                )
-                .disabled(shadow.entityPageAMHeader)
             }
 
             // ── Apple Music 式页头（三页共用）
@@ -319,7 +306,6 @@ struct PagesAppearanceSettingsView: View {
         "homeTileTint",
         "playlistSingleCover",
         "entityPageDissolve",
-        "entityPageHideChrome",
         "entityPageAMHeader",
         // 艺人页那两格（合并后新增的键，别忘了重置/备份）。
         "artistHideListeners",

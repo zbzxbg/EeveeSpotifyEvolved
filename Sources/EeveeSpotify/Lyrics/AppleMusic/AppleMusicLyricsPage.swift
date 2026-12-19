@@ -200,7 +200,7 @@ struct AppleMusicLyricsPage: View {
         _scrollPositionID = State(initialValue: isStatic ? nil : initialHighlight)
     }
 
-    private static var profile: AppleMusicLyricsMotionProfile { .iOS26_6 }
+    private static var profile: AppleMusicLyricsMotionProfile { .forCurrentLook }
 
     /// 滚动后暂停自动跟随的截止时间。
     ///

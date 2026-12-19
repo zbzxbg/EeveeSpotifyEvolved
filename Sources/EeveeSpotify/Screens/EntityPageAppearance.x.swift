@@ -229,29 +229,6 @@ enum EntityPageAppearance {
     private static var didReportCoverlessArtwork = false
     /// 「页头已经交下来一张满幅图、但后面某一条过不去」只报一次（带原因）。
     private static var didReportFullbleedMiss = false
-    /// Spotify 自己的按键里，**这些 id 片段**的一律藏掉（见 `hideChrome`）。
-    ///
-    /// `Components.UI.AddToButton` / `DownloadButton.Granular.None` /
-    /// `Components.UI.ContextMenuButton-2iyK0BOpYVMJUpDkAwVhph`（**带一段随机后缀**）/
-    /// `Components.UI.WatchFeedEntityExplorerButton` —— 整串比对会漏掉带后缀的那种。
-    ///
-    /// ⛔ **`ContextMenuButton` 故意不在这张名单里**：它就是**右上那颗「…」**，而 pw 的整套
-    /// 做法**恰恰骑在它上面** —— Spotify 那七颗 pill 里有五颗（`Add / Notes / Video / Edit /
-    /// Name & details`）⋯ 菜单本来就有，pw 只把缺的 `Sort` / `Mix` 补进这张 sheet 的
-    /// header，点的还是 Spotify 自己那颗 pill。⇒ 把「…」藏掉 = 把我们要往里加东西的那个
-    /// 面板弄没了。
-    ///
-    /// ⚠️ 剩下三项（AddTo / Download / WatchFeed）**藏之前要确认 ⋯ 里确实有对应的行** ——
-    /// 这是 pw 反复强调的"只做加法"。行内那两颗（每行的「+」「…」）id 还没读到过，命不中
-    /// 也不会有副作用，而且**藏了哪些 id 会打进日志**。
-    private static let chromeIdentifierFragments = [
-        "AddToButton",
-        "DownloadButton",
-        "WatchFeedEntityExplorerButton",
-    ]
-    private static var hiddenChrome: [(view: UIView, alpha: CGFloat)] = []
-    private static var hiddenChromeViews: Set<ObjectIdentifier> = []
-    private static let maxHiddenChrome = 400
     private static var didReport = false
     /// "清掉了一个页面容器"只报一次（见 `clearPageContainers`）。
     private static var didReportContainerClear = false
@@ -435,8 +412,7 @@ enum EntityPageAppearance {
         tick()
         burstTicks()
         writeDebugLog(
-            "[\(logTag)] armed — Melox page look \(UserDefaults.entityPageDissolve ? "ON" : "OFF"),"
-                + " hiding Spotify's repeated buttons \(UserDefaults.entityPageHideChrome ? "ON" : "OFF")"
+            "[\(logTag)] armed — Melox page look \(UserDefaults.entityPageDissolve ? "ON" : "OFF")"
         )
     }
 
@@ -569,12 +545,6 @@ enum EntityPageAppearance {
             removeHero()
         }
 
-        // ③ Spotify 自己那些按键（spotify 本身的那些按键都还在，看起来不咋地）。
-        if UserDefaults.entityPageHideChrome {
-            hideChrome(in: target.page)
-        } else if !hiddenChrome.isEmpty {
-            restoreChrome(reason: "chrome switch off")
-        }
     }
 
     // MARK: - ① 取色底
@@ -1690,49 +1660,6 @@ enum EntityPageAppearance {
         return container
     }
 
-    // MARK: - ③ 藏掉 Spotify 自己那些按键
-    //
-    // AM 的专辑 / 歌单页没有这些：每行的「+」「…」、头部的下载 / 加入 / 菜单 / 观看信息。
-    //
-    // 与清底色同一套纪律：**每拍补一次**（行是懒建的）、按对象只记一次、记原 `alpha` 以便逐个还原。
-    // **不动 play / shuffle** —— 那两只是真的功能，AM 自己也有（`play` 相关的一律不碰）。
-    private static func hideChrome(in page: UIView) {
-        var seen = 0
-        var newlyHidden: [String] = []
-
-        func walk(_ node: UIView, _ depth: Int) {
-            guard depth <= clearDepth, seen < clearNodes, hiddenChrome.count < maxHiddenChrome else { return }
-            seen += 1
-            if let id = node.accessibilityIdentifier, !id.isEmpty,
-               chromeIdentifierFragments.contains(where: { id.contains($0) }),
-               !hiddenChromeViews.contains(ObjectIdentifier(node)) {
-                hiddenChromeViews.insert(ObjectIdentifier(node))
-                hiddenChrome.append((view: node, alpha: node.alpha))
-                node.alpha = 0
-                newlyHidden.append(id)
-            }
-            for sub in node.subviews { walk(sub, depth + 1) }
-        }
-
-        walk(page, 0)
-
-        if !newlyHidden.isEmpty {
-            writeDebugLog(
-                "[\(logTag)] hid \(newlyHidden.count) chrome view(s) — \(newlyHidden.joined(separator: ", "))"
-                    + "; kept play / shuffle (those are real controls, Apple Music has them too)"
-            )
-        }
-    }
-
-    /// 逐个写回原 `alpha`（不是一律写 1：有的本来就是半透明）。
-    private static func restoreChrome(reason: String) {
-        guard !hiddenChrome.isEmpty else { return }
-        for entry in hiddenChrome { entry.view.alpha = entry.alpha }
-        writeDebugLog("[\(logTag)] restored \(hiddenChrome.count) chrome view(s) (\(reason))")
-        hiddenChrome.removeAll()
-        hiddenChromeViews.removeAll()
-    }
-
     // MARK: - 还原（关开关 / 切页都走这里）
 
     private static func restore(reason: String) {
@@ -1749,7 +1676,6 @@ enum EntityPageAppearance {
         EntityPageStatusBar.release()
         // 艺人页的顶栏底色也写回（它挂在窗口那把导航栏上，不跟着页面一起走）。
         EntityPageHeaderManager.restoreArtistBar(reason: reason)
-        restoreChrome(reason: reason)
         // 歌单页那排 pill / 「喜欢的歌曲」那排 chips 也要还回去（关开关 / 换页）。
         EntityPageCurationHide.restore()
         field?.removeFromSuperview()

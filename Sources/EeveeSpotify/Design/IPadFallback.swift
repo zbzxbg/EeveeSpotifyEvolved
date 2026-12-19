@@ -20,7 +20,6 @@ enum IPadFallback {
         let hadGlass = UserDefaults.tabBarSystemGlass || UserDefaults.miniBarGlass
         let hadPageLook = UserDefaults.entityPageDissolve
             || UserDefaults.entityPageAMHeader
-            || UserDefaults.entityPageHideChrome
             || UserDefaults.playlistSingleCover
             || UserDefaults.artistHideTabs
         // 已经是原生的就不用打扰：回退动作本身没有可回退的东西。
@@ -30,7 +29,6 @@ enum IPadFallback {
         UserDefaults.miniBarGlass = false
         UserDefaults.entityPageDissolve = false
         UserDefaults.entityPageAMHeader = false
-        UserDefaults.entityPageHideChrome = false
         UserDefaults.playlistSingleCover = false
         UserDefaults.artistHideTabs = false
         writeDebugLog(

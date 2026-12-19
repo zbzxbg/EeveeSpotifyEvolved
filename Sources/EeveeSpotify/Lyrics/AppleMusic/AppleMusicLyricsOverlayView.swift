@@ -100,7 +100,7 @@ struct AppleMusicLyricsOverlayView: View {
     /// ⚠️ 同样放在属性表最后（逐成员初始化器位置敏感，见 `isStatic` 那段）。
     var showsBackgroundVocals: Bool = true
 
-    private static var profile: AppleMusicLyricsMotionProfile { .iOS26_6 }
+    private static var profile: AppleMusicLyricsMotionProfile { .forCurrentLook }
 
     /// 预览标题栏那一行的自然高度（15pt 文字 / 32pt 按钮，取按钮高度）。
     /// 用途见 `headerTopInset`：把自绘标题行竖直居中在卡片标题栏那块高度里。

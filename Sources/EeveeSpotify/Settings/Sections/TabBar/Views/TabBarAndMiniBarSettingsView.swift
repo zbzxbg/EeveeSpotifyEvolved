@@ -108,12 +108,6 @@ struct TabBarAndMiniBarSettingsView: View {
                     }
                 )
                 .disabled(!GlassLayout.isEligible)
-
-                if !GlassLayout.isEligible {
-                    Text("glass_iphone_only_footer".localized)
-                        .font(.footnote)
-                        .foregroundColor(.secondary)
-                }
             }
 
             // 迷你播放条：点名要的。

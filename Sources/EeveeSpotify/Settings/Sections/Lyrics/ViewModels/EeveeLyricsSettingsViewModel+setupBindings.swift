@@ -132,7 +132,6 @@ extension EeveeLyricsSettingsViewModel {
     /// 是为了让"到底记了哪些开关"在代码里一眼可数 —— 少记一个不容易被发现。
     private func logSettingChanges() {
         logBooleanSetting($wordByWordLyrics, "word-by-word lyrics")
-        logBooleanSetting($betterWordByWordLyrics, "better word-by-word lyrics")
         logBooleanSetting($amllPreferred, "AMLL preferred")
         // 「隐藏官方歌词」已写死启用（见 NgzhwmSettingsViewModel），设置页不再有开关，
         // 因此这里也没有可记录的绑定。

@@ -23,10 +23,6 @@ class NgzhwmSettingsViewModel: ObservableObject {
     /// 字符串值不能跟着改名 —— 它已经在用户盘上，改了等于把所有人的选择重置。
     static let hideLyricsTranslationKey = "ngzhwm_neteaseHideTranslation"
     static let wordByWordLyricsKey = "ngzhwm_wordByWordLyrics"
-    static let betterWordByWordLyricsKey = "ngzhwm_betterWordByWordLyrics"
-    /// 「歌词 → 文字」两档倍率：字号 / 行距。默认 1.0（等于各档量出来的原值）。
-    static let lyricsTextScaleKey = "ngzhwm_lyricsTextScale"
-    static let lyricsLineSpacingScaleKey = "ngzhwm_lyricsLineSpacingScale"
     // 已删除一个 key：`lyricsDuetLayout` ——「对唱布局」。
     //
     // 为什么删：分边只对带 `ttm:agent` 的 TTML 源有意义（AMLL / Apple 官方 TTML），
@@ -73,23 +69,6 @@ class NgzhwmSettingsViewModel: ObservableObject {
         UserDefaults.standard.object(forKey: key) == nil
             ? defaultValue
             : UserDefaults.standard.bool(forKey: key)
-    }
-
-    /// 读取带默认值、并夹到给定范围的数值开关。
-    ///
-    /// 夹范围放在**读**这一侧：盘上的值可能来自旧版本、也可能被导入的备份改过。
-    /// 渲染层拿到的倍率一旦越界（0 或 10），字会直接消失或撑爆版面，而那看起来像"渲染坏了"。
-    private static func double(
-        forKey key: String,
-        defaultValue: Double,
-        range: ClosedRange<Double>
-    ) -> Double {
-        guard let number = UserDefaults.standard.object(forKey: key) as? NSNumber else {
-            return defaultValue
-        }
-        let value = number.doubleValue
-        guard value.isFinite else { return defaultValue }
-        return min(max(value, range.lowerBound), range.upperBound)
     }
 
     static var isWordByWordLyricsEnabled: Bool {
@@ -208,56 +187,23 @@ class NgzhwmSettingsViewModel: ObservableObject {
 
     /// 「模糊封面背景」是否生效。
     ///
-    /// **不再是独立开关**：需求是"更好的逐词歌词启用时，这两个背景功能就跟着启用"，
-    /// 所以它直接派生自 `isBetterWordByWordLyricsEnabled`。
-    /// 既有的 `blurredLyricsBackdropKey` 不再参与判断（保留 key 常量与 VM 属性只是为了
-    /// 不破坏旧数据、少一处无谓改动）。
-    static var isLyricsBlurredBackdropEnabled: Bool {
-        isBetterWordByWordLyricsEnabled
-    }
+    /// 新的 Apple Music 渲染层统一开着这两个背景效果；旧的「更好的逐词歌词」
+    /// 开关已经并入「歌词外观」里的逐词样式（2026-12-19）。getter 保留给旧 UIKit
+    /// overlay 与 Apple Music 支持视图共用。
+    static var isLyricsBlurredBackdropEnabled: Bool { true }
 
-    /// 「更好的逐词歌词」：Apple Music 风格的独立渲染层（需 iOS 26+）。
-    ///
-    /// 从「默认关闭」改成「**默认开启**」。
-    ///
-    /// 原话：「2 也默认打开吧」—— 因为当时它是「歌词进播放器」的第一道门禁，那个开关默认开着，
-    /// 这个若还默认关，全新安装上就是"键看得见、点了没反应"。
-    ///
-    /// （歌词按钮点不动→「自己画的这套视图塞不进去单纯的逐词吗」）：
-    /// **那道门禁已经拿掉了**（`NowPlayingLyricsPlate` 现在只判「歌词进播放器」+ iOS 26）。
-    /// 理由：播放器那一层**画的就是**这套渲染，在里面没有第二种渲染可选 ⇒ 把这颗开关当它的闸门
-    /// 只会造成两种错误结果之一（键点不动 / 整层退出、kumone 版式消失）。
-    /// 它现在的职责是**Spotify 原生歌词页用哪套渲染**：
-    /// 开着 = `AppleMusicLyricsOverlay`（AM 风格），关掉 = 旧 UIKit overlay（`LyricsWordByWord`）。
-    ///
-    /// 顺带把两个派生值也一起带开：`isLyricsBlurredBackdropEnabled`（模糊封面底）与
-    /// `isLyricsBackdropMaterialEnabled`（系统材质压色带）—— 它们本来就写死跟随这一个开关。
-    ///
-    /// 当初默认关闭的理由（"这是整体重写，先让用户显式开启；出问题一键回到旧实现"）
-    /// 现在的状态：用户在真机上已经用了几十轮、并逐步把这块指定成主界面。
-    /// 想回到旧实现的人仍然可以在这里关掉它（关掉即 Spotify 原生歌词页回退旧 overlay）。
-    ///
-    /// ⚠️ 它需要 **iOS 26+**（`#available(iOS 26.0, *)`）—— 低版本设备上这个开关
-    /// **开着也不会生效**，走的是旧实现那条路（见 `AppleMusicLyricsOverlay` 的可用性判断）。
-    static var isBetterWordByWordLyricsEnabled: Bool {
-        bool(forKey: betterWordByWordLyricsKey, defaultValue: true)
-    }
-
-    /// 「歌词 → 文字」里那一档字号倍率（0.8…1.3）。
+    /// 逐词样式的字号倍率（0.8…1.3），整份样式存在 `LyricsLookStore`。
     static var lyricsTextScale: Double {
-        double(forKey: lyricsTextScaleKey, defaultValue: 1, range: 0.8...1.3)
+        LyricsLookStore.current.textScale
     }
 
-    /// 行距倍率（0.7…1.5）。只作用于块间距与折行间距，见 `LyricsTypographyScale.applyingUserScale`。
+    /// 逐词样式的行距倍率（0.7…1.5）。只作用于块间距与折行间距。
     static var lyricsLineSpacingScale: Double {
-        double(forKey: lyricsLineSpacingScaleKey, defaultValue: 1, range: 0.7...1.5)
+        LyricsLookStore.current.spacingScale
     }
 
-    /// 是否在模糊封面之上再叠一层系统材质压色带。
-    /// 与 `isLyricsBlurredBackdropEnabled` 同理，跟随「更好的逐词歌词」。
-    static var isLyricsBackdropMaterialEnabled: Bool {
-        isBetterWordByWordLyricsEnabled
-    }
+    /// 是否在模糊封面之上再叠一层系统材质压色带。与上面同一条：统一启用。
+    static var isLyricsBackdropMaterialEnabled: Bool { true }
 
     /// 「补充模块5」（往元素列表里补 `5` = 保留官方布局时那个歌词预览模块）。
     ///

@@ -202,9 +202,6 @@ disable_lyrics_feature = "禁用歌词功能";
 disable_lyrics_feature_description = "禁用有关于自定义歌词的所有功能，还会阻止Spotify返回其自带的歌词。";
 word_by_word_lyrics = "开启逐词歌词";
 word_by_word_lyrics_description = "除了Genius，其余歌词来源均提供逐词歌词(如果这首歌有逐词的话)。";
-better_word_by_word_lyrics = "更好的逐词歌词";
-better_word_by_word_lyrics_description = "像 Apple Music 那样。系统版本最低需要 iOS 26。";
-better_word_by_word_lyrics_needs_ios26 = "此选项不可用：你的系统版本低于 iOS 26。";
 word_by_word_lyrics_provider = "逐词歌词提供者：%@";
 lyrics_source_auto = "自动选择";
 lyrics_source_auto_description = "自动选择：按下面的顺序依次查询。逐词歌词永远优先于逐行；同一档里，译文、罗马字、逐词罗马字这些面更全的赢。";
@@ -219,12 +216,22 @@ lyrics_hide_translation = "不展示部分歌词源的翻译";
 lyrics_hide_translation_description = "如果此选项是默认开启状态，则说明部分歌词来源的歌词翻译对你可能没用。这些歌词源包括AMLL、NetEase、QQ Music和KuGou。这些歌词来源的翻译只有简体中文。";
 lyrics_auto_translate = "本机歌词翻译";
 lyrics_auto_translate_description = "歌词源没有给出译文时，用 iOS 自带翻译框架翻译当前歌词行，翻译质量可能欠佳。系统最低需要 iOS 26，并先在「设置 → App → 翻译 → 语言」里下好语言。";
-lyrics_typography_section = "文字";
+lyrics_typography_section = "微调";
 lyrics_appearance_title = "歌词外观";
-lyrics_appearance_hint = "字号在「设置 → 歌词外观」里。";
+lyrics_appearance_hint = "逐词歌词样式和字号在「设置 → 歌词外观」里。";
+lyrics_look_section = "逐词歌词样式";
+lyrics_look_description = "调整逐词歌词的字号、行距、模糊、辉光和波浪。下方滑块可逐项微调这五个值；改动任意一项后会切换为自定义。";
+lyrics_look_large = "大";
+lyrics_look_compact = "紧凑";
+lyrics_look_calm = "平静";
+lyrics_look_vivid = "鲜艳";
+lyrics_look_custom = "自定义";
+lyrics_look_blur = "模糊";
+lyrics_look_glow = "辉光";
+lyrics_look_wave = "波浪";
 lyrics_text_scale = "字号";
 lyrics_line_spacing = "行距";
-lyrics_typography_description = "影响全屏歌词页、播放器里的歌词层和锁屏歌词；听歌页卡片上那块小歌词预览保持原样。";
+lyrics_typography_description = "字号和行距影响全屏歌词页、播放器里的歌词层和锁屏歌词；模糊、辉光和波浪作用于 Apple Music 风格的逐词渲染。听歌页卡片上那块小歌词预览保持原样。";
 lyrics_typography_reset = "恢复默认";
 lyrics_song_exclusions_title = "按歌排除源";
 lyrics_song_exclusions_current_header = "当前播放";
@@ -260,8 +267,6 @@ japanese_romanization = "日语歌词罗马化";
 korean_romanization = "韩语歌词罗马化";
 lyrics_unavailable = "未找到歌词";
 lyrics_looking_up = "正在查找歌词…";
-lyrics_no_timeline = "这首歌的歌词没有时间轴";
-track_mismatch = "取词期间切了歌，重新播放这一首即可获取歌词。";
 // Debug
 
 debug_title = "调试";
@@ -294,7 +299,7 @@ appIcon = "应用图标";
 eevee_inline_subtitle_text = "补丁、歌词和一些增强";
 resetButtonTitle = "完全重置";
 resetSubtitle = "各项互不影响。";
-resetFooter = "会强制重新登录Spotify。清除Spotify钥匙串、沙盒目录和应用组容器，其他旁加载的应用不受影响。清除后会退出应用。";
+resetFooter = "会强制重新登录Spotify。清除Spotify钥匙串、沙盒目录和应用组容器，其他旁加载的应用不受影响。清除后会退出应用。作用类似卸载重装 Spotify。";
 appIconTitle = "选择图标";
 appIconSubtitle = "iOS会在首次选择时显示确认提示，主屏幕可能需要几秒钟才能刷新。";
 iconSelected = "已选择";
@@ -611,7 +616,6 @@ playlist_single_cover_description = "替换Spotify四合一的歌单封面展示
 
 entity_page_section = "专辑 / 歌单 / 艺人页";
 entity_page_dissolve = "替换Spotify的官方歌曲底色";
-entity_page_hide_chrome = "隐藏Spotify的若干按键";
 entity_page_am_header_section = "Apple Music 式页头(专辑 / 歌单 / 艺人页)";
 entity_page_am_header = "标题 / 创建者 / Play 胶囊居中";
 am_header_play = "播放";
@@ -686,7 +690,7 @@ reduce_interventions_master_description = "关闭Spotify提示模块的总开关
 reduce_interventions_master_footer = "这些开关写的是 Spotify Flag 覆盖。%@";
 reduce_interventions_tips_section = "逐条关闭";
 reduce_interventions_flag_account_switching_tooltip = "账号切换提示";
-reduce_interventions_flag_account_switching_tooltip_description = "建议你切换账号的那个气泡。";
+reduce_interventions_flag_account_switching_tooltip_description = "建议你切换账号的气泡。";
 reduce_interventions_flag_your_library_ai_playlist_creation_tooltip = "AI 创建歌单提示";
 reduce_interventions_flag_your_library_ai_playlist_creation_tooltip_description = "音乐库里「用 AI 创建歌单」的提示。";
 reduce_interventions_flag_live_events_concert_notifications_tooltip = "演唱会 / 现场活动提示";
@@ -698,7 +702,7 @@ reduce_interventions_flag_smart_shuffle_helper_tooltip_description = "第一次�
 reduce_interventions_flag_watch_feed_entity_explorer_tooltip = "探索提示";
 reduce_interventions_flag_watch_feed_entity_explorer_tooltip_description = "指向watch feed探索入口的提示。";
 reduce_interventions_flag_reinvent_free_n_p_v_suggestions_upsell = "免费档播放页推广";
-reduce_interventions_flag_reinvent_free_n_p_v_suggestions_upsell_description = "播放页上推免费用户升级Premium的那张建议卡。";
+reduce_interventions_flag_reinvent_free_n_p_v_suggestions_upsell_description = "播放页上推免费用户升级Premium的建议卡。";
 
 // ── 减少打扰 · 第二批(2026-10-03)────────────────────────────────────────────
 // 这些提示散在**别的 scope**，键名形状是
@@ -706,7 +710,7 @@ reduce_interventions_flag_reinvent_free_n_p_v_suggestions_upsell_description = "
 reduce_interventions_flag_connectnotifications_disable_connect_nudges = "Connect提示";
 reduce_interventions_flag_connectnotifications_disable_connect_nudges_description = "关于Spotify Connect与已连接设备的提示。";
 reduce_interventions_flag_sleeptimer_nudge_on_audiobooks = "有声书的睡眠定时器提示";
-reduce_interventions_flag_sleeptimer_nudge_on_audiobooks_description = "放有声书时推荐睡眠定时器的那个提示。";
+reduce_interventions_flag_sleeptimer_nudge_on_audiobooks_description = "放有声书时推荐睡眠定时器的提示。";
 reduce_interventions_flag_predictability_is_smart_control_nudge_enabled = "智能控制提示";
 reduce_interventions_flag_predictability_is_smart_control_nudge_enabled_description = "设备预测那套实验里的提示(「去哪儿播」那类)。";
 reduce_interventions_scope_sleeptimer = "睡眠定时器";
@@ -740,7 +744,7 @@ artist_latest_release_tracks = "%d 首歌曲";
 
 lock_screen_artwork_title = "锁屏封面";
 lock_screen_artwork_enabled = "动态封面";
-lock_screen_artwork_description = "锁屏页会用一段循环短片代替静态封面。Canvas 未返回时用 Apple Music 的官方动态封面，两者都没有时用封面本地生成一段。\n\n%@";
+lock_screen_artwork_description = "锁屏页会用一段循环短片代替静态封面。Canvas 未返回时用 Apple Music 的官方动态封面。\n\n%@";
 lock_screen_artwork_canvas = "Canvas加入锁屏动态封面";
 lock_screen_artwork_canvas_description = "用Spotify自带的Canvas短片作为动态封面。";
 lock_screen_artwork_cache = "已下载的封面";
@@ -748,11 +752,11 @@ lock_screen_artwork_cleared = "已清除";
 lock_screen_lyrics_title = "锁屏歌词";
 lock_screen_lyrics_enabled = "在锁屏显示歌词";
 lock_screen_lyrics_word_by_word = "逐字点亮";
-lock_screen_lyrics_description = "把正在唱的这一句画在锁屏全屏封面上。\n\n%@";
+lock_screen_lyrics_description = "把当前歌词画在锁屏封面上。此功能目前可能有Bug。\n\n%@";
 lock_screen_lyrics_cache = "已渲染的歌词片段";
 lock_screen_lyrics_cleared = "已清除";
 sleep_timer_title = "睡眠定时器";
-sleep_timer_description = "计时在后台照常走。Spotify官方的计时器不受影响，两者可同时开启。";
+sleep_timer_description = "此选项可和Spotify官方的计时器同时使用。";
 sleep_timer_duration = "时长";
 sleep_timer_start = "开始计时";
 sleep_timer_cancel = "取消定时";
@@ -814,11 +818,9 @@ settings_search_placeholder = "搜索";
 settings_search_empty = "没有匹配的设置项。";
 log_tools_section = "日志";
 sleep_timer_shortcut_hint = "在 Apple Music 样式的听歌页长按播放队列，也能打开这个面板。";
-glass_iphone_only_footer = "标签栏玻璃是按 iPhone 标签栏量的，iPad 上不启用。";
-
 // iPad 回退提示
 ipad_fallback_title = "已为 iPad 调整";
-ipad_fallback_message = "检测到当前设备是 iPad。标签栏与迷你条的玻璃，以及艺人 / 专辑 / 歌单页面的外观改动，都是按 iPhone 的尺寸做的，已回退为 Spotify 原生外观。%@";
+ipad_fallback_message = "检测到当前设备为 iPad。本项目暂未对iPad做适配，已回退为 Spotify 原生外观。%@";
 
 /* MARK: 共用标签 */
 

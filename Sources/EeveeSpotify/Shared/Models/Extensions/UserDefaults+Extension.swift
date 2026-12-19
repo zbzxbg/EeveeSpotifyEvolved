@@ -107,7 +107,6 @@ extension UserDefaults {
     private static let nowPlayingLyricsInPlayerKey = "nowPlayingLyricsInPlayer"
     private static let nowPlayingLyricsExpandedKey = "nowPlayingLyricsExpanded"
     private static let entityPageDissolveKey = "entityPageDissolve"
-    private static let entityPageHideChromeKey = "entityPageHideChrome"
     private static let amoledThemeKey = "amoledTheme"
     private static let accentColorRGBKey = "accentColorRGB"
     private static let entityPageAMHeaderKey = "entityPageAMHeader"
@@ -207,7 +206,6 @@ extension UserDefaults {
         nowPlayingLyricsInPlayerKey,
         nowPlayingLyricsExpandedKey,
         entityPageDissolveKey,
-        entityPageHideChromeKey,
         amoledThemeKey,
         accentColorRGBKey,
         entityPageAMHeaderKey,
@@ -247,6 +245,8 @@ extension UserDefaults {
     + [LyricsSourceOrder.userDefaultsKey]
     // 听歌统计的开关：键由 `ListeningStatsSettings` 自己拥有。
     + ListeningStatsSettings.ownedKeys
+    // 「歌词外观 → 逐词歌词样式」整份数值，以及旧字号 / 行距倍率的迁移键。
+    + LyricsLookStore.ownedKeys
 
     static var musixmatchToken: String {
         get {
@@ -1397,21 +1397,6 @@ extension UserDefaults {
         }
         set {
             container.set(newValue, forKey: entityPageDissolveKey)
-        }
-    }
-
-    /// 「**藏掉 Spotify 自己的按键**」：每行的「+」「…」、头部的下载 / 加入 / 观看信息。
-    /// **默认关**。
-    ///
-    /// **右上那颗「…」永远不碰**：pw 的整套做法就骑在它上面（把 ⋯ 里没有的 Sort/Mix
-    /// 补进它的 sheet）⇒ 把它藏掉等于把要用的面板弄没了（见 `EntityPageAppearance` 里的名单）。
-    /// **play / shuffle 也一律不碰**（那是真功能）。
-    static var entityPageHideChrome: Bool {
-        get {
-            container.object(forKey: entityPageHideChromeKey) as? Bool ?? false
-        }
-        set {
-            container.set(newValue, forKey: entityPageHideChromeKey)
         }
     }
 

@@ -1,7 +1,7 @@
 import Foundation
 import SwiftUI
 
-/// 「歌词外观」页：字号 / 行距 / 歌词背景颜色。
+/// 「歌词外观」页：逐词歌词样式（五个预设 + 微调）/ 歌词背景颜色。
 ///
 /// 从「歌词」页拆出来的理由：
 /// · 那一页装的是**取词源与行为**（逐词、AMLL、Genius 回退、罗马音、自动翻译……），
@@ -14,7 +14,8 @@ import SwiftUI
 /// 背景颜色那一节原来在「定制」页；那页拆掉之后归到这里 —— 它改的是歌词层本身的底色，
 /// 与字号同属"歌词长什么样"。只有歌词替换启用时才显示（没有歌词层就没有底色可改）。
 ///
-/// 预览仍然只在 iOS 26+ 显示：它就是生产页的缩小版（`AppleMusicLyricsPage`）。
+/// 预览仍然只在 iOS 26+ 显示：它就是生产页的缩小版（`AppleMusicLyricsPage`），
+/// 字号、行距、模糊、辉光、波浪的每次调整都会在里面看到。
 struct EeveeLyricsAppearanceSettingsView: View {
     @StateObject var viewModel = EeveeLyricsSettingsViewModel()
 
@@ -22,6 +23,8 @@ struct EeveeLyricsAppearanceSettingsView: View {
 
     var body: some View {
         List {
+            lyricsLookSection()
+
             lyricsTypographySection()
 
             lyricsBackgroundColorSection()
@@ -33,20 +36,63 @@ struct EeveeLyricsAppearanceSettingsView: View {
         .animation(.default, value: lyricsColors)
     }
 
-    /// 「文字」：字号 / 行距两档倍率 + 一块实时预览。
+    /// 「逐词歌词样式」：一块实时预览 + 五个 Taurus 风格预设。
     ///
-    /// 为什么用**倍率**而不是几个固定档位：全屏歌词页与「歌词进播放器」那一层各有自己的
-    /// 基准字号（22pt 对 22pt，但容器一高一矮、行距 15 对 26），固定档位会让两处各自跳变；
-    /// 倍率让两处保持同一比例，见 `LyricsTypographyScale.applyingUserScale`。
-    @ViewBuilder private func lyricsTypographySection() -> some View {
+    /// 预设改的是同一套 Apple Music 渲染器的五个量（字号、行距、模糊、辉光、波浪），
+    /// 不再在「歌词」页放一个只管部分渲染路径的「更好的逐词歌词」开关。
+    @ViewBuilder private func lyricsLookSection() -> some View {
         Section {
-            // 预览直接塞生产那一页的缩小版，所以它要 iOS 26 —— 滑块本身不设版本门。
+            // 预览直接塞生产那一页的缩小版，所以它要 iOS 26 —— 选择器本身不设版本门。
             if #available(iOS 26.0, *) {
                 LyricsTypographyPreview(typography: viewModel.previewTypography)
                     .listRowInsets(EdgeInsets())
                     .listRowBackground(Color.clear)
             }
 
+            Picker(
+                "lyrics_look_section".localized,
+                selection: Binding(
+                    get: { viewModel.lyricsLookPreset },
+                    set: { viewModel.selectLyricsLookPreset($0) }
+                )
+            ) {
+                ForEach(
+                    LyricsLookPreset.allCases.filter { $0 != .custom },
+                    id: \.self
+                ) { preset in
+                    Text(title(for: preset)).tag(preset)
+                }
+                if viewModel.lyricsLookPreset == .custom {
+                    Text("lyrics_look_custom".localized).tag(LyricsLookPreset.custom)
+                }
+            }
+            .pickerStyle(.menu)
+        } header: {
+            Text("lyrics_look_section".localized)
+        } footer: {
+            Text("lyrics_look_description".localized)
+        }
+    }
+
+    /// 直接写 `.localized`，让 linter 的用法扫描认得这几个键。
+    private func title(for preset: LyricsLookPreset) -> String {
+        switch preset {
+        case .appleMusic: return "lyrics_look_apple_music".localized
+        case .large: return "lyrics_look_large".localized
+        case .compact: return "lyrics_look_compact".localized
+        case .calm: return "lyrics_look_calm".localized
+        case .vivid: return "lyrics_look_vivid".localized
+        case .custom: return "lyrics_look_custom".localized
+        }
+    }
+
+    /// 「文字」：字号 / 行距两档倍率。预览放在上面的样式区，两处共用同一份 `lyricsLook`。
+    ///
+    /// 为什么用**倍率**而不是几个固定档位：全屏歌词页与「歌词进播放器」那一层各有自己的
+    /// 基准字号（22pt 对 22pt，但容器一高一矮、行距 15 对 26），固定档位会让两处各自跳变；
+    /// 倍率让两处保持同一比例，见 `LyricsTypographyScale.applyingUserScale`。
+    @ViewBuilder private func lyricsTypographySection() -> some View {
+        Section {
             VStack(alignment: .leading, spacing: 6) {
                 HStack {
                     Text("lyrics_text_scale".localized)
@@ -72,18 +118,42 @@ struct EeveeLyricsAppearanceSettingsView: View {
                 Slider(value: $viewModel.lyricsLineSpacingScale, in: 0.7...1.5, step: 0.05)
             }
 
-            Button("lyrics_typography_reset".localized) {
-                viewModel.lyricsTextScale = 1
-                viewModel.lyricsLineSpacingScale = 1
-            }
-            .disabled(
-                viewModel.lyricsTextScale == 1
-                    && viewModel.lyricsLineSpacingScale == 1
+            effectSlider(
+                title: "lyrics_look_blur".localized,
+                value: $viewModel.lyricsBlurScale
             )
+            effectSlider(
+                title: "lyrics_look_glow".localized,
+                value: $viewModel.lyricsGlowScale
+            )
+            effectSlider(
+                title: "lyrics_look_wave".localized,
+                value: $viewModel.lyricsWaveScale
+            )
+
+            Button("lyrics_typography_reset".localized) {
+                viewModel.resetLyricsLook()
+            }
+            .disabled(viewModel.lyricsLook == .appleMusic)
         } header: {
             Text("lyrics_typography_section".localized)
         } footer: {
             Text("lyrics_typography_description".localized)
+        }
+    }
+
+    /// 模糊 / 辉光 / 波浪：0…200%，100% = Apple Music 原值，0 = 关闭。
+    private func effectSlider(title: String, value: Binding<Double>) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text(title)
+                Spacer()
+                Text(verbatim: "\(Int((value.wrappedValue * 100).rounded()))%")
+                    .foregroundColor(.secondary)
+                    .monospacedDigit()
+            }
+
+            Slider(value: value, in: 0...2, step: 0.1)
         }
     }
 

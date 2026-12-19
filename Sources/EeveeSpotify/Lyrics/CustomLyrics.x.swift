@@ -809,9 +809,8 @@ private func loadCustomLyricsForCurrentTrack() throws -> Lyrics {
     /// · 「隐藏 Spotify 官方歌词」开关关着；
     /// · 歌词功能整体被禁用。
     ///
-    /// - Parameter note: 占位第二行的说明（例如"取词期间切了歌"）。失败原因能说清时传它，
-    ///   否则第二行留空、只写「未找到歌词」。占位的构造见 `makeUnavailableLyrics`。
-    private func unavailableLyricsPayload(original: Lyrics?, note: String? = nil) -> Lyrics? {
+    /// 占位的构造见 `makeUnavailableLyrics`。
+    private func unavailableLyricsPayload(original: Lyrics?) -> Lyrics? {
         // 「Apple Music 官方 TTML」是**总覆盖**实验 —— 它连"要不要顶掉官方歌词"这两个策略
         // 开关一起忽略（否则隐藏 Spotify 官方歌词时，实验取词失败会掉回
         // Spotify 自己的词，看起来像"实验根本没生效"）。
@@ -823,7 +822,7 @@ private func loadCustomLyricsForCurrentTrack() throws -> Lyrics {
             return nil
         }
 
-        return makeUnavailableLyrics(originalColors: placeholderOriginalColors(original), note: note)
+        return makeUnavailableLyrics(originalColors: placeholderOriginalColors(original))
     }
 
     /// 构造「没有歌词」的替身 payload —— 与 `unavailableLyricsPayload` 同一份内容，
@@ -833,24 +832,22 @@ private func loadCustomLyricsForCurrentTrack() throws -> Lyrics {
     /// 另一个是 URLSession 侧的"响应兜底"（见 `unavailableLyricsBytes`）。
     /// 两处必须长得一模一样，否则用户会在不同失败路径上看到不同文案。
     ///
-    /// - Parameter note: 有值时放在**第二行**（例如"这首歌正在切换"），没有时那一行留空。
-    ///
     /// 这里固定三行，与纯音乐占位同一形状：那条三行是上游 `LyricsDto.toSpotifyLyricsData`
     /// 就有的（通知 + 第二行 + 空行），两块占位在原生歌词页上占同样的高度。
-    func makeUnavailableLyrics(originalColors: LyricsColors?, note: String?) -> Lyrics {
+    func makeUnavailableLyrics(originalColors: LyricsColors?) -> Lyrics {
         // 占位文案要有行级时间轴。
         //
         // 这个版本把"无时间轴"判为不可用，而占位恰恰是"取不到词"那条路上唯一交出去的
         // 东西 —— 没有时间轴就等于连"未找到歌词"都显示不出来，的是
         // **彻底没有歌词模块**。（真实歌词源那条合成已删除，占位这条保留。）
         // ⚠️ 提示行 `ngzhwm_lyrics_unavailable_hint`（"可以在设置里换一个歌词来源…"）
-        // 已随中文本地化一起删除，第二行现在只放 `note`（失败原因说得清时才有）。
+        // 已随中文本地化一起删除，第二行现在留空。
         // 只删文案、留代码的话，两个 locale 都拿不到这个 key，界面会直接把 key 名当文案显示。
         // 要把提示加回来：把那行 `LyricsLineDto(content: "…_hint".localized)` 放回第二行，
         // 并在 en / zh-CN 两个 `Localizable.strings` 里补回该 key。
         var placeholderLines = [
             LyricsLineDto(content: "lyrics_unavailable".localized),
-            LyricsLineDto(content: note ?? ""),
+            LyricsLineDto(content: ""),
             LyricsLineDto(content: "")
         ]
 
@@ -1121,11 +1118,10 @@ private func placeholderOriginalColors(_ original: Lyrics?) -> LyricsColors? {
 ///
 /// - Parameter original: Spotify 原始响应解析出来的歌词（可能是 200 的官方歌词，
 /// 也可能因为 404 而没有）。它只用来**沿用配色**，内容一律用我们自己的占位。
-/// - Parameter note: 追加说明行，见 `CustomLyrics.makeUnavailableLyrics`。
 /// - Returns: 可直接投给 `didReceiveData` 的字节；只有序列化失败这种理论上不会发生的
 /// 情况才返回 nil（那时调用方退回原始响应）。
-func unavailableLyricsBytes(original: Lyrics?, note: String? = nil) -> Data? {
-    let lyrics = makeUnavailableLyrics(originalColors: placeholderOriginalColors(original), note: note)
+func unavailableLyricsBytes(original: Lyrics?) -> Data? {
+    let lyrics = makeUnavailableLyrics(originalColors: placeholderOriginalColors(original))
 
     guard let data = try? lyrics.serializedBytes() as Data else {
         writeErrorLog("[Lyrics] fallback payload failed to serialize — lyrics response will be dropped")
@@ -1251,18 +1247,11 @@ func getLyricsDataAndPlaceholderFlag(
         // 现在它们也和其它失败一样，一定给出一份可解析的占位，保证卡片建得起来。
         let lyricsError = error as? LyricsError
         let shouldDropResponse = lyricsError == .invalidSource
-        // 切歌竞态单独加一句说明："未找到歌词"时能立刻分清这不是词库的问题。
-        let placeholderNote: String? = lyricsError == .trackMismatch ? "track_mismatch".localized : nil
 
         if !shouldDropResponse {
             resetWordByWordLyrics()
             // 别让 Spotify 把它自己的官方歌词顶上来 —— 用我们自己的占位替换掉。
-            //
-            // `note` 是**失败原因**那一行：切歌竞态（`trackMismatch`）要说清"不是词库没词"，
-            // 否则用户只看到「未找到歌词」就会去换来源。这个分支在
-            // `isOfficialLyricsHidden` 恒为真时是**唯一**走得到的失败出口，所以说明必须挂
-            // 在这里（挂在下面那个"放行官方歌词"的分支上就永远不会显示）。
-            if let placeholder = unavailableLyricsPayload(original: originalLyrics, note: placeholderNote) {
+            if let placeholder = unavailableLyricsPayload(original: originalLyrics) {
                 writeDebugLog("[Lyrics] official lyrics hidden — serving our placeholder")
                 return (try placeholder.serializedBytes(), true)
             }
@@ -1270,7 +1259,7 @@ func getLyricsDataAndPlaceholderFlag(
             // noCurrentTrack 连"官方歌词属于哪一首"都不确定，同样不能空手而归。
             if lyricsError == .trackMismatch || lyricsError == .noCurrentTrack {
                 writeDebugLog("[Lyrics] \(lyricsError!) — serving fallback so the card is created")
-                if let data = unavailableLyricsBytes(original: originalLyrics, note: placeholderNote) {
+                if let data = unavailableLyricsBytes(original: originalLyrics) {
                     return (data, true)
                 }
             }

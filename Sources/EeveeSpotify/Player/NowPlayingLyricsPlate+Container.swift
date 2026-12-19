@@ -296,10 +296,9 @@ extension NowPlayingLyricsPlate {
     /// 打开之后写在歌词**正中间**的那句话。`nil` = 有歌词可画（不写）。
     ///
     /// **选哪一档**全在 `LyricsNoticePolicy`（纯逻辑、有单测、CI 每次 push 都跑）；这里只负责把当前
-    /// 数据喂进去、再把那一档翻成中文文案。四种"没词"必须分开说，混档就是用户能看见的误报：
+    /// 数据喂进去、再把那一档翻成中文文案。三种"没词"必须分开说，混档就是用户能看见的误报：
     /// · 源**明确**说是纯音乐 ⇒ `song_is_instrumental`（不许拿"查无此歌"冒充它）；
-    /// · **有行、但一行时间都没有**、连文本都提不出来 ⇒ `lyrics_no_timeline`；
-    /// · 查完了没有 / 转换异常 ⇒ `lyrics_unavailable`；
+    /// · 查完了没有 / 转换异常 / 有行却提不出可显示的文本 ⇒ `lyrics_unavailable`；
     /// · 还在查 ⇒ `lyrics_looking_up`（调试页那颗彩蛋会把文案换掉）。
     ///
     /// ⚠️ 参数按**短路**的顺序算：`hasLines` 为假时不去碰 `currentLines` / `currentUntimedLines`
@@ -324,8 +323,6 @@ extension NowPlayingLyricsPlate {
         switch notice {
         case .instrumental:
             return "song_is_instrumental".localized
-        case .noTimeline:
-            return "lyrics_no_timeline".localized
         case .unavailable:
             return "lyrics_unavailable".localized
         case .lookingUp:

@@ -122,7 +122,7 @@ struct SynchronizedLyricText: View {
     // MARK: 常量（来自 Apple Music 26.6 profile）
 
     private static var profile: AppleMusicLyricsMotionProfile {
-        .iOS26_6
+        .forCurrentLook
     }
     private static var supplemental: AppleMusicLyricsSupplementalTextProfile {
         .iOS26_6

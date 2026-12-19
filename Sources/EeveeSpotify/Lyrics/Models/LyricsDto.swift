@@ -190,7 +190,7 @@ struct LyricsDto {
         // · **没有逐词数据**（只有逐行 / 连时间轴都没有）→ 我们一层都不挂，整首交给 Spotify
         //   原生那页 / 那张卡 → **把译文交给它**，让它自己的翻译按钮来管译文。
         //
-        // ⚠️ 判据是"有没有逐词数据"，不是开关（`isBetterWordByWordLyricsEnabled`）——
+        // ⚠️ 判据是"有没有逐词数据"，不是样式预设 ——
         // 按开关判的话，"AM 开着 + 这首歌只有逐行"这种最常见的组合反而不给译文，原生卡上
         // 连翻译按钮都不出现。判据必须与 `WordByWordHost.attach` 的挂载判据一致：
         // 它挂了说明我们在画，它没挂说明是原生在画。
@@ -527,10 +527,8 @@ extension LyricsDto {
         // `HasTransliterations` / 逐音节 `TransliteratedText`，但解析时没有把转写文本
         // 存进 dto；Musixmatch 也可能只覆盖一部分行。那些行（或整首）仍然要靠本地管线，
         // 所以这里不能再按 `.canBeRomanized` 卡死（否则显示层一行罗马字都没有）。
-        // 逐词开关：AM 那套页面由「更好的逐词歌词」开门，老 overlay 由「逐词歌词」开门；
-        // 任一开着都可能用到这一行，不能只看老开关。
-        guard NgzhwmSettingsViewModel.isWordByWordLyricsEnabled
-                || NgzhwmSettingsViewModel.isBetterWordByWordLyricsEnabled else {
+        // 逐词开关是唯一门禁：样式预设只改变呈现，不负责决定要不要逐词数据。
+        guard NgzhwmSettingsViewModel.isWordByWordLyricsEnabled else {
             writeDebugLog("[Romanization] skipped — word-by-word lyrics are off")
             return self
         }
