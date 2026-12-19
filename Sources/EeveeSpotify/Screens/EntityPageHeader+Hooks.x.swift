@@ -43,7 +43,10 @@ func activateEntityPageHeader() {
     let aboutLoader = ArtistAboutDataLoaderProbe.canInstall(
         className: SPTArtistAboutDataLoaderHook.targetName
     )
-    if aboutLoader { ArtistAboutDataHookGroup().activate() }
+    if aboutLoader {
+        ArtistAboutDataHookGroup().activate()
+        ArtistAboutDataLoaderProbe.activated = true
+    }
     let aboutEncoding = ArtistAboutDataLoaderProbe.typeEncoding(
         className: SPTArtistAboutDataLoaderHook.targetName
     )

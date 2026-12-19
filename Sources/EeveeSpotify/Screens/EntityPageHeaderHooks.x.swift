@@ -156,6 +156,13 @@ enum ArtistAboutDataLoaderProbe {
     /// 二进制的类 → 方法表里逐字的那两个名字（别改）。
     static let selectorName = "fetchArtistAboutForArtist:withCompletion:"
 
+    /// 本次进程里 hook 组是否真的调用过 `activate()`（启动日志早于用户开启日志记录时，
+    /// 第一次进艺人页可以用它补报"到底装上没有"）。
+    static var activated = false
+
+    /// 类没装上时，`objc_getClassList` 的宿主扫描只做一次（诊断用，别每页都扫）。
+    static var scannedFetcher = false
+
     /// 判据只有两条，都从**真实方法**上读（不看我们的声明）：
     /// · 选择器 `fetchArtistAboutForArtist:withCompletion:` 存在；
     /// · 类型编码的**形状**对得上：`v`（void 返回）… `@?`（有一个块参数）。
@@ -193,11 +200,19 @@ class SPTArtistAboutDataLoaderHook: ClassHook<NSObject> {
         forArtist artist: AnyObject,
         withCompletion completion: @escaping (AnyObject?, Error?) -> Void
     ) {
-        orig.fetchArtistAbout(forArtist: artist) { about, error in
+        writeDebugLog("[ArtistBio] loader called — fetchArtistAboutForArtist:withCompletion:")
+        orig.fetchArtistAbout(forArtist: artist) { about, loadError in
             // 只读：先把模型交给管理器（它自己切主线程），再把结果**原样**转发给 Spotify ——
             // 我们不改这次请求的任何语义。
+            if about == nil {
+                let detail = loadError?.localizedDescription ?? "no error"
+                writeDebugLog(
+                    "[ArtistBio] loader — completion carried no model"
+                        + " (\(detail))"
+                )
+            }
             EntityPageHeaderManager.artistAboutDidLoad(about)
-            completion(about, error)
+            completion(about, loadError)
         }
     }
 }

@@ -178,6 +178,13 @@ extension EntityPageHeaderManager {
 
     static var bioLinks: [String: [ArtistBioLinkRef]] = [:]
 
+    /// 社交链接补扫的归属页 / 艺人名 / 是否已经排过（每页每位艺人只排一次）。
+    ///
+    /// `weak` 的 page —— 离开页面后自动放手，换页不会把整页留在内存里。
+    private static weak var bioLinkScanPage: UIView?
+    private static var bioLinkScanName = ""
+    private static var bioLinkScansStarted = false
+
     /// 在**一块子树**里把社交链接**认下来**（有界：默认 800 个节点、最多 6 条；空表不落库，
     /// 下一拍还能再试）。
     ///
@@ -216,6 +223,36 @@ extension EntityPageHeaderManager {
         bioLinks[name] = refs
         let kinds = refs.map(\.kind).joined(separator: ",")
         writeDebugLog("[ArtistBio] links found — \(kinds) (\(refs.count) control(s))")
+    }
+
+    /// 从**艺人页根**扫社交链接，并在正文露头后的几秒里补扫几次。
+    ///
+    /// ⚠️ 起点必须是页根：`CreatorBiographyCardLayout` 里**没有**那些外链按钮（见
+    /// `captureBioLinks`）；传卡片进来会一条都收不到 —— 此前运行记录里 `links found` 一行都没有
+    /// 就是这个原因。那些按钮也经常比正文晚建出来（懒加载）⇒ 只扫一次不够。补扫用
+    /// `asyncAfter` + 弱引用 page；离开页面 / 换艺人就自行作废。每 (page, name) 只排一次，
+    /// 不会因为卡片每拍 `layoutSubviews` 而反复排队。
+    static func scanArtistBioLinks(from anchor: UIView, name: String) {
+        guard !name.isEmpty else { return }
+        let page = eeveeArtistBioSearchRoot(from: anchor)
+        if bioLinkScanPage !== page || bioLinkScanName != name {
+            bioLinkScanPage = page
+            bioLinkScanName = name
+            bioLinkScansStarted = false
+        }
+        guard !bioLinkScansStarted else { return }
+        bioLinkScansStarted = true
+
+        // 先立即扫一趟：卡片露头 / 点 `i` 的那一刻，多数情况下按钮已经建出来了。
+        // 3000 个节点（默认 800 对整页来说太少，外链按钮在页尾的 About 区）。
+        captureBioLinks(from: page, name: name, limit: 3000)
+        for delay in [0.5, 1.5, 3.0, 6.0, 10.0, 15.0] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak page] in
+                guard let page, page.window != nil,
+                      EntityPageHeaderManager.artistNameStorage == name else { return }
+                EntityPageHeaderManager.captureBioLinks(from: page, name: name, limit: 3000)
+            }
+        }
     }
 
     /// 这一页的艺人简介**已经读到过**了吗 —— `EntityPageSectionDrop` 折叠「关于艺人」那一格之前要问它。
@@ -322,6 +359,29 @@ extension EntityPageHeaderManager {
             clearWebReleaseURI(reason: "the page moved on to another artist")
         }
         artistNameStorage = name
+
+        // 启动时那句 `[EntityPageHeader] on — … about-data hook …` 发生在用户打开日志记录之前，
+        // 所以这份运行记录里看不到它。第一次进艺人页时补报一次「到底装上没有 / 类与编码还在不在」，
+        // 不然 hook 没响时分不清是"没装"还是"装了但 Spotify 不再走这条 loader"。
+        let aboutClass = NSClassFromString(SPTArtistAboutDataLoaderHook.targetName) == nil ? "MISSING" : "found"
+        let aboutNow = ArtistAboutDataLoaderProbe.canInstall(
+            className: SPTArtistAboutDataLoaderHook.targetName
+        )
+        logOnce(
+            "artistAboutLoaderProbe",
+            "artist page: about-data loader — hook installed "
+                + (ArtistAboutDataLoaderProbe.activated ? "YES" : "no")
+                + ", class \(aboutClass), canInstall now \(aboutNow ? "YES" : "no")"
+                + ", encoding \(ArtistAboutDataLoaderProbe.typeEncoding(className: SPTArtistAboutDataLoaderHook.targetName))"
+        )
+        if !ArtistAboutDataLoaderProbe.activated, !ArtistAboutDataLoaderProbe.scannedFetcher {
+            ArtistAboutDataLoaderProbe.scannedFetcher = true
+            // 异步扫，别把这一拍页头布局卡住；只扫一次，结果会是一行
+            // `[ArtistBio] artist-about fetcher — N class(es) scanned, …`。
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+                ArtistBioSource.reportArtistAboutFetcher()
+            }
+        }
 
         // 副标题：`Components.Header.UI.Metadata`（形如 "58,4M monthly listeners"）。
         var meta = ""
@@ -701,26 +761,38 @@ extension EntityPageHeaderManager {
 
         // **社交链接那颗一起收下**：这一段是懒加载的，控件一被回收就没了 ⇒ 露头那一刻就把它们
         // 记下来，`ArtistBioSheet` 那颗胶囊点下去时再转发给它们自己。
-        captureBioLinks(from: view, name: name)
+        // ⚠️ 起点必须是**艺人页根**：这些按钮在 `CreatorBiographyCardLayout` 外面（见
+        // `scanArtistBioLinks` / `captureBioLinks`）。从这里传进来的 `view` 是那张卡。
+        scanArtistBioLinks(from: view, name: name)
 
         guard bioTexts[name] == nil, bioTexts.count < 32 else { return }
-        // 同一张卡有两条读法：
-        // · `eeveeArtistBioText` —— 按 id 读**一颗** label，最准，但 Spotify 有时把整段塞进
-        // 一个 label（段之间的换行只剩视觉段距，字符串里没有 `\n`）；
-        // · `eeveeArtistBioBlockText` —— 把卡里**每一颗** label 按位置拼起来，段与段之间天然有 `\n`。
-        // **两边都读，选换行更多的那一份**（不要"label 优先"：那样永远轮不到会有分行的 block）。
+        // 同一张卡有两条读法，**有正文根时两条都只看正文根的子树**：
+        // · `eeveeArtistBioText` —— 根自己是 label 就直接取原文；9.2.x 的根是
+        //   `ContainerView id=…BiographyLabel` ⇒ 取它子树里的文字；
+        // · `eeveeArtistBioBlockText(in: bioRoot)` —— 同一个子树按位置拼、换行更多的那一份。
+        // 只有**找不到正文根**时才退到整张卡（`wholeCardFallback`），那条老路会带出头部艺人名 /
+        // 听众 / 排名，所以清洗时要多剔一层。
+        let bioRoot = eeveeArtistBioTextRoot(in: view)
         let labelText = eeveeArtistBioText(in: view)
-        let blockText = eeveeArtistBioBlockText(in: view)
+        let scopedBlock = bioRoot.flatMap { eeveeArtistBioBlockText(in: $0) }
+        let blockText = scopedBlock ?? eeveeArtistBioBlockText(in: view)
+        let wholeCardFallback = scopedBlock == nil
         let picked = Self.richerBioText(label: labelText, block: blockText)
         guard let raw = picked.text, !raw.isEmpty else { return }
         // **存之前先收拾** —— 卡里那两行"艺人名 / 每月有 x 名听众"不是简介，
         // 见 `eeveeSanitizedArtistBio`。
-        let text = eeveeSanitizedArtistBio(raw, artistName: name)
+        let text = eeveeSanitizedArtistBio(
+            raw,
+            artistName: name,
+            wholeCardFallback: wholeCardFallback
+        )
         guard !text.isEmpty else { return }
         bioTexts[name] = text
+        let rootKind = bioRoot.map { NSStringFromClass(type(of: $0)) } ?? "MISSING"
         writeDebugLog(
             "[ArtistBio] capture source — \(picked.source), label \(Self.lineCount(labelText)) line(s),"
-                + " block \(Self.lineCount(blockText)) line(s), chose \(Self.lineCount(text)) line(s)"
+                + " block \(Self.lineCount(blockText)) line(s), chose \(Self.lineCount(text)) line(s),"
+                + " root \(rootKind)"
         )
         writeDebugLog(
             "[EntityPageHeader] about-artist captured on sight — \(name), \(text.count) char"

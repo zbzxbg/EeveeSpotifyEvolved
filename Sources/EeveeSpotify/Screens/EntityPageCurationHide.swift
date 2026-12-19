@@ -35,13 +35,52 @@ enum EntityPageCurationHide {
         "CurationActionsToolbar",
     ]
 
-    /// 文字兜底：那一排四颗的字面（**整串相等**，见文件头）。只比视图自己的那段文字，
-    /// 不进子树 —— 进子树会把整行/整页的文字都带回来。
-    private static let textMarkers: Set<String> = [
-        "添加", "编辑", "排序", "姓名和详情",
-        "add", "edit", "sort", "name & details", "name and details",
-        "追加", "編集", "並び替え", "名前と詳細",
+    /// 文字兜底用的**本地化 key**（不是自然语言文字）。
+    ///
+    /// 9.2.10 IPA 的 `SPTStrings.bundle/Assets.car` 里（`_i18n.KEYS`）逐字有这些 key；
+    /// 74 个 locale 都有对应译文（`_i18n.<locale>`），包括当前中文 / 英文 / 日文之外的全部语言。
+    /// 标题运行时从 Spotify 自己的 strings bundle 按当前语言取，所以不要在这里写死
+    /// "添加 / add / 追加" 之类的字面 —— 例如 9.2.10 的日文实际是「並べ替え」「名前＆詳細」，
+    /// 旧的「並び替え / 名前と詳細」根本对不上。
+    private static let textMarkerKeys: [String] = [
+        // Add（"添加" / "Add" / "追加"）
+        "PlaylistCuration_ECMKit:sPlaylistAddMediaButtonTitle",
+        // Edit（"编辑" / "Edit" / "編集"）—— CurateContext 与 PlaylistEditing 两个模块各一份
+        "ListUXPlatformConsumers_CurateContextPluginImpl:sPlaylistCurationToolbarEditButtonTitle",
+        "PlaylistEditing_EditToolbarPluginImpl:sPlaylistCurationToolbarEditButtonTitle",
+        // Name & details（"姓名和详情" / "Name & details" / "名前＆詳細"）
+        "ListUXPlatformConsumers_CurateContextPluginImpl:sPlaylistCurationToolbarEditDetailsButtonTitle",
+        "PlaylistEditing_NameAndDetailsToolbarPluginImpl:sPlaylistCurationToolbarEditDetailsButtonTitle",
+        // Reorder / Sort（都可能是「排序 / 並べ替え」）
+        "ListUXPlatformConsumers_CurateContextPluginImpl:sPlaylistCurationToolbarReorderButtonTitle",
+        "PlaylistEditing_EditToolbarPluginImpl:sPlaylistCurationToolbarReorderButtonTitle",
+        "ListUXPlatformConsumers_CurateContextPluginImpl:sPlaylistCurationToolbarSortButtonTitle",
     ]
+
+    /// 文字兜底：那一排 pill 的标题（**整串相等**，见文件头），从 Spotify 的
+    /// `SPTStrings.bundle` 按当前语言现取并转小写。
+    ///
+    /// Bundle 读不到时是**空集**，不会退回到自然语言表 —— 还有 id（主路）和类名两条
+    /// 语言无关的判据。只比视图自己的那段文字，不进子树 —— 进子树会把整行/整页的文字带回来。
+    private static let textMarkers: Set<String> = {
+        var markers = Set<String>()
+        var bundle = Bundle(path: Bundle.main.bundlePath + "/SPTStrings.bundle")
+        if bundle == nil { bundle = Bundle(identifier: "com.spotify.SPTStrings") }
+        if let bundle {
+            for key in textMarkerKeys {
+                let value = bundle.localizedString(forKey: key, value: "", table: nil)
+                if !value.isEmpty, value != key {
+                    markers.insert(value.lowercased())
+                }
+            }
+        }
+        writeDebugLog(
+            "[PageRepaint] curation pill titles — SPTStrings bundle "
+                + (bundle == nil ? "MISSING" : "loaded")
+                + ", \(markers.count) title(s) from \(textMarkerKeys.count) key(s)"
+        )
+        return markers
+    }()
 
     /// 页头恢复的搜索 / 排序工具条（`Components.Header.UI.Toolbar.Content` /
     /// `Toolbar.Button` / `Toolbar.SearchField` …）。它和 pill 行同为 382×36，而且

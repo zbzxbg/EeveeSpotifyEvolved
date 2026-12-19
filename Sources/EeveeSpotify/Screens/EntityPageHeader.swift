@@ -280,14 +280,39 @@ func eeveeArtistBioCard(in view: UIView) -> UIView? {
     return found
 }
 
-/// 从那一块里读正文：**优先 id 精确的那颗 label**，读不到返回 nil（调用方再退"最长的一段"）。
+/// 「关于艺人」卡里那个**正文根**：优先 `Components.UI.CreatorBiographyCard.BiographyLabel`
+/// 的精确 id，再退它的前缀 id。找不到返回 nil。
+///
+/// ⚠️ 9.2.x 的真机树里这个 id 挂在一颗 **`ContainerView`** 上（见 `EntityPageAppearance` 里
+/// 那句 `14.ContainerView id=…BiographyLabel`），**不是**直接挂在 UILabel 上。
+/// 旧读法只问 `label as? UILabel` / `UITextView` ⇒ 对 ContainerView 拿到 nil，
+/// 于是「正文」退回整张卡片的文字 —— 会带上头部艺人名、收听人数、排名那几行。
+/// 读到根之后必须**只在这棵子树里**收文字。
+func eeveeArtistBioTextRoot(in card: UIView) -> UIView? {
+    eeveeFindView(card, identifier: eeveeArtistBioTextId)
+        ?? eeveeFindView(card, identifier: eeveeArtistBioTextId + "*")
+}
+
+/// 从那一块里读正文：**只在 `BiographyLabel` 的子树里**读。
+///
+/// · 根自己是 UILabel / UITextView ⇒ 直接用它的 `.text`（原文的换行原样保留）；
+/// · 根是 ContainerView（9.2.x）⇒ 把**它里面**的 label 按位置拼起来（见 `eeveeArtistBioBlockText`），
+///   卡片头部的名字 / 听众 / 排名都在这个子树**外面**，不会混进来。
+///
+/// 找不到正文根就返回 nil，调用方可以退"整张卡按位置拼"（仍会经过清洗）。
 ///
 /// ⚠️ 读的是**界面上的文字**：Spotify 会把长简介截断（flag `is_async_biography_truncation_enabled`），
 /// 要完整正文只能去 hook 数据层（`SPTArtistAboutDataLoader`，见 `ArtistBioSource` 的说明）。
 func eeveeArtistBioText(in card: UIView) -> String? {
-    guard let label = eeveeFindView(card, identifier: eeveeArtistBioTextId)
-        ?? eeveeFindView(card, identifier: eeveeArtistBioTextId + "*") else { return nil }
-    let raw = (label as? UILabel)?.text ?? (label as? UITextView)?.text
+    guard let root = eeveeArtistBioTextRoot(in: card) else { return nil }
+    let raw: String?
+    if let label = root as? UILabel {
+        raw = label.text
+    } else if let textView = root as? UITextView {
+        raw = textView.text
+    } else {
+        raw = eeveeArtistBioBlockText(in: root)
+    }
     let trimmed = raw?.trimmingCharacters(in: .whitespacesAndNewlines)
     guard let trimmed, !trimmed.isEmpty else { return nil }
     return trimmed
@@ -614,12 +639,47 @@ let eeveeArtistBioListenerWords: [String] = [
     "听众", "listener", "リスナー", "zuhörer", "auditeurs", "ascoltatori", "oyentes", "слушател",
 ]
 
+/// 排行榜那一行（`ArtistAboutRankView` / "排名第 x 位的艺术家"）的特征词。
+///
+/// 只在**找不到正文根、只能退整张卡片**时用，且必须同时带数字、整行不超过 120 字。
+/// 正常走 `BiographyLabel` 子树时不需要它 —— 排行榜那一行本来就不在子树里；
+/// 而简介正文里完全可能有 "ranked #1 in 2019" 这种句子，不能无差别删。
+let eeveeArtistBioRankWords: [String] = [
+    "排名", "排行",
+    "ranked", "ranking", "global rank", "world rank",
+    "ランキング", "順位", "ランク",
+    "순위", "랭킹",
+    "classement", "platzierung", "classifica", "posición", "posicion",
+    "рейтинг",
+]
+
+/// 比较"这一行是不是艺人名"之前做一次归一：去零宽字符 / 大小写 / 重音 / 全半角 / 所有空白。
+///
+/// 真机上页头名和卡片里的 `HeaderLabel` 偶尔只差一个看不见的空白或大小写
+/// （用户报告「有些艺人的最后几行带艺人自己的名字」）—— 旧的 `lowercased()` 精确相等
+/// 认不出来，那一行就会留在正文里。
+func eeveeArtistBioFoldedName(_ text: String) -> String {
+    var value = text
+    for mark in ["\u{200B}", "\u{200C}", "\u{200D}", "\u{2060}", "\u{FEFF}", "\u{00AD}"] {
+        value = value.replacingOccurrences(of: mark, with: "")
+    }
+    value = value.folding(
+        options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive],
+        locale: nil
+    )
+    return value.components(separatedBy: .whitespacesAndNewlines).joined()
+}
+
 /// 把从"关于艺人"卡里读到的文字**收拾成真正的简介**：剔掉艺人名那行、收听人数那行、
 /// Spotify 自己那几个按钮文案，并收掉首尾空行（段间空行保留）。
 ///
 /// 读不到正文时（剔完什么都不剩）**原样返回** —— 宁可把原文交出去，也不能把简介吞掉。
-func eeveeSanitizedArtistBio(_ text: String, artistName: String) -> String {
-    let name = artistName.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+func eeveeSanitizedArtistBio(
+    _ text: String,
+    artistName: String,
+    wholeCardFallback: Bool = false
+) -> String {
+    let name = eeveeArtistBioFoldedName(artistName)
     var kept: [String] = []
     var dropped = 0
 
@@ -631,7 +691,7 @@ func eeveeSanitizedArtistBio(_ text: String, artistName: String) -> String {
             continue
         }
         let folded = line.lowercased()
-        if !name.isEmpty, folded == name {
+        if !name.isEmpty, eeveeArtistBioFoldedName(line) == name {
             dropped += 1
             continue
         }
@@ -642,6 +702,14 @@ func eeveeSanitizedArtistBio(_ text: String, artistName: String) -> String {
         // ⚠️ 必须**带数字**才算收听人数那行 —— 简介正文里出现"听众"这个词太正常了。
         if line.contains(where: { $0.isNumber }),
            eeveeArtistBioListenerWords.contains(where: { folded.contains($0) }) {
+            dropped += 1
+            continue
+        }
+        // 找不到 `BiographyLabel` 根时的兜底：整张卡片里排行那一行也可能是
+        // 普通 label（新 `CreatorBiographyCardLayout` 里没有旧的 `SPTArtistAboutRankView` 类名）。
+        if wholeCardFallback, line.count <= 120,
+           line.contains(where: { $0.isNumber }),
+           eeveeArtistBioRankWords.contains(where: { folded.contains($0) }) {
             dropped += 1
             continue
         }
