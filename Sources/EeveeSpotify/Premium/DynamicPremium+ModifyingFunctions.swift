@@ -484,13 +484,15 @@ private let propertyReplacements = [
     // 一起消失。必须做到这一层：前两层（`DeclutterChrome` 藏那一行 / 按那颗胶囊）都只
     // 解决"看得见的那部分"。
     //
-    // ⚠️ 只用 `setBool`（**只改服务端已下发的值，绝不新增**）：scope 与 name 都来自真机
-    // 日志，不存在"凭空插一条 AssignedValue"的风险；服务端真没下发这条时这一枪是空的。
+    // ⚠️ 用 `forceBool`：9.2.10 的 customize 响应里这条还在（1 match），但下两条里
+    // `lyrics_element_migration_enabled` 已经**不再下发**（新日志：0 match）——`setBool`
+    // 对它是空枪，回到 `declutter.singalongLine=ON` 时官方单行歌词照样画出来。
+    // 补上缺的这条只能走 forceBool（命中就改、没有就 append；scope/name 都来自真机日志）。
     // ⚠️ **开关关着时整条跳过**（门禁在 `modifyAssignedValues`）：用户要回 Spotify 的原样。
     EeveePropertyReplacement(
         name: "lyrics_under_cover_art_enabled",
         scope: "ios-nowplaying-contentlayers-impl",
-        modification: .setBool(false)
+        modification: .forceBool(false)
     ),
 
     // 新的「歌词内容层」元素（`ElementView<LyricsTextElementProps>`）由这两条 flag 控制
@@ -503,12 +505,12 @@ private let propertyReplacements = [
     EeveePropertyReplacement(
         name: "lyrics_element_migration_enabled",
         scope: "ios-nowplaying-contentlayers-impl",
-        modification: .setBool(false)
+        modification: .forceBool(false)
     ),
     EeveePropertyReplacement(
         name: "is_lyrics_cover_art_refactor_enabled",
         scope: "ios-nowplaying-contentlayers-impl",
-        modification: .setBool(false)
+        modification: .forceBool(false)
     ),
 
     // 锁屏动态封面的 Canvas 源**不**改这条 flag（`ios-feature-canvas.canvas_enabled`）：

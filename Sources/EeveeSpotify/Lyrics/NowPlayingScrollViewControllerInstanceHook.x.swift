@@ -9,7 +9,19 @@ private weak var _nowPlayingScrollViewController: AnyObject?
 private weak var _npvScrollViewController: AnyObject?
 
 var statefulPlayer: StatefulPlayerImplementation? {
-    get { nowPlayingRefLock.lock(); defer { nowPlayingRefLock.unlock() }; return _statefulPlayer as? StatefulPlayerImplementation }
+    get {
+        nowPlayingRefLock.lock()
+        defer { nowPlayingRefLock.unlock() }
+        // 这里不能写 `as? StatefulPlayerImplementation`。`StatefulPlayerImplementation` 是本仓库
+        // 手写的 @objc protocol，Spotify 的类并没有在运行时声明遵守它 ⇒ 动态转换恒为 nil。
+        // 9.2.10 的日志里因此每秒钟都有几十上百行 "captured StatefulPlayerImplementation
+        // from its own method"（`adoptStatefulPlayer` 的 `guard statefulPlayer == nil` 永远为真）,
+        // 所有直接读 `statefulPlayer` 的旧路径（锁屏的 currentTrack / refreshPlayerClock 等）
+        // 也全都拿不到播放器。Project 里 `SPTPlayerTrack` 已经踩过同一个坑，统一走
+        // `Dynamic.convert`（unsafeBitCast），不做协议一致性检查。
+        guard let player = _statefulPlayer else { return nil }
+        return Dynamic.convert(player, to: StatefulPlayerImplementation.self)
+    }
     set { nowPlayingRefLock.lock(); defer { nowPlayingRefLock.unlock() }; _statefulPlayer = newValue as AnyObject? }
 }
 

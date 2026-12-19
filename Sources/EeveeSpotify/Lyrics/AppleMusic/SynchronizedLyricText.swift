@@ -256,10 +256,6 @@ struct SynchronizedLyricText: View {
                     timingEffectsStrength: focusStrength
                 )
             )
-            .transaction { transaction in
-                // 每帧都在换 playbackTime，隐式动画会把它插值成拖影。
-                transaction.animation = nil
-            }
             .fixedSize(horizontal: false, vertical: true)
     }
 
@@ -396,9 +392,6 @@ struct SynchronizedLyricText: View {
                 timingEffectsStrength: focusStrength
             )
         )
-        .transaction { transaction in
-            transaction.animation = nil
-        }
         .padding(.bottom, AppleMusicLyricsSupplementalTextProfile.iOS26_6.transliterationSpacing)
         .fixedSize(horizontal: false, vertical: true)
         .frame(

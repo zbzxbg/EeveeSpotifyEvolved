@@ -191,6 +191,13 @@ struct AppleMusicLyricsPage: View {
         self.fadeBottomOpaqueRatio = fadeBottomOpaqueRatio
         self.footerHeight = footerHeight
         self.fadeBottomBand = fadeBottomBand
+
+        // `.scrollPosition(id:)` 绑定的**真实位置**。和旧的 `ScrollViewReader` 不同，
+        // 这个值由滚动视图自己维护：用户拖动时它会跟着变成当前停在锚点的行，动画滚动
+        // 结束前也不会先跳回顶部再补一次「校验滚动」。
+        let initialHighlight = LyricPlaybackTimeline.position(at: playbackTime, in: lines)
+            .highlightedLyricID ?? lines.first?.id
+        _scrollPositionID = State(initialValue: isStatic ? nil : initialHighlight)
     }
 
     private static var profile: AppleMusicLyricsMotionProfile { .iOS26_6 }
@@ -211,9 +218,10 @@ struct AppleMusicLyricsPage: View {
     @State private var pendingScrollTarget: LyricLine.ID?
     /// 已经请求过的目标（同一句不重复排队）。
     @State private var lastRequestedScrollTarget: LyricLine.ID?
-    /// 防抖 / 补滚任务，以及滚完之后的居中校验任务。
+    /// 滚动视图当前停在锚点的行。`.scrollPosition(id:)` 的绑定 —— 滚动的唯一入口。
+    @State private var scrollPositionID: LyricLine.ID?
+    /// 防抖自动滚动任务。
     @State private var autoScrollTask: Task<Void, Never>?
-    @State private var autoScrollVerifyTask: Task<Void, Never>?
     /// 松手后继续暂停自动跟随的时长。
     private let postDragPauseDuration: TimeInterval = 2
     /// 两次自动滚动之间的最小间隔。
@@ -448,7 +456,6 @@ struct AppleMusicLyricsPage: View {
 
                 // 宽度还没量出来（第一帧）→ 不排歌词，见上面 `hasUsableWidth` 的说明。
                 if hasUsableWidth {
-                    ScrollViewReader { proxy in
                     ScrollView(.vertical, showsIndicators: false) {
                         LazyVStack(
                             alignment: .leading,
@@ -482,7 +489,6 @@ struct AppleMusicLyricsPage: View {
                                         },
                                         availableWidth: availableWidth,
                                         showsAgentNames: showsDuetAgentNames,
-                                        proxy: proxy,
                                         lineMeanings: meanings[pair.offset] ?? []
                                     )
                                 }
@@ -492,10 +498,17 @@ struct AppleMusicLyricsPage: View {
                             // 歌词提供者那一行**不在这里**：它钉在控件栏上方
                             // （见下面壳里那段），列表末尾只留歌词。
                         }
+                        .scrollTargetLayout()
                         .padding(.top, scrollInsets.top)
                         .padding(.bottom, scrollInsets.bottom)
                         .padding(.horizontal, scrollInsets.leading)
                     }
+                    // 用 `.scrollPosition(id:)` 而不是 `ScrollViewReader.scrollTo`：
+                    // 后者在 `LazyVStack` 里滚到还没物化的行时，会先把偏移摔回顶部、
+                    // 等 0.6s 的「居中校验」再跳回来（真机表现就是「先回歌词开头，
+                    // 然后再切回去」）。这里的绑定直接把「哪一行在锚点」当作状态，
+                    // 目标变化时 SwiftUI 在一次布局里把目标行放到 `.center`，没有补滚。
+                    .scrollPosition(id: $scrollPositionID, anchor: .center)
                     // ⚠️ 进入时必须**无条件**定位一次。
                     //
                     // `onChange` 只在值**变化**时触发：首次渲染时当前行已经就是高亮行，
@@ -515,11 +528,15 @@ struct AppleMusicLyricsPage: View {
                             ?? position.highlightedLyricID
                             ?? lines.first?.id else { return }
                         lastRequestedScrollTarget = id
-                        // 延后一帧再滚：`LazyVStack` 是先物化可见区域再响应 scrollTo 的，
-                        // 在 onAppear 里立刻调用时目标行往往还没生成，会静默失效。
-                        // 延后一帧仍然是不带动画的落位。
+                        // 延后一拍落地（初始值通常已经在 init 里对上）。
                         Task { @MainActor in
-                            proxy.scrollTo(id, anchor: .center)
+                            if scrollPositionID != id {
+                                var transaction = Transaction()
+                                transaction.disablesAnimations = true
+                                withTransaction(transaction) {
+                                    scrollPositionID = id
+                                }
+                            }
                             lastAutoScrollTime = Date()
                         }
                     }
@@ -546,17 +563,16 @@ struct AppleMusicLyricsPage: View {
                         guard let target = focusedLyricID
                             ?? position.highlightedLyricID
                             ?? lines.first?.id else { return }
-                        requestAutoScroll(to: target, proxy: proxy)
+                        requestAutoScroll(to: target)
                     }
                     // 焦点行可能在高亮没变时换人（间奏尾巴把它交给下一句）——
                     // 滚动要跟的是**焦点**，否则会停在已经暗下去的那一句上。
                     .onChange(of: focusedLyricID) { newValue in
                         guard !isStatic, let newValue else { return }
-                        requestAutoScroll(to: newValue, proxy: proxy)
+                        requestAutoScroll(to: newValue)
                     }
                     .onDisappear {
                         autoScrollTask?.cancel()
-                        autoScrollVerifyTask?.cancel()
                     }
                     // 滚动打断保护：用户一碰就暂停自动跟随。
                     //
@@ -578,7 +594,7 @@ struct AppleMusicLyricsPage: View {
                                 hideShellWhileScrolling()
                                 // 每次移动都续期"停止后把当前句拉回中间"——
                                 // 与 `scheduleShellRestore` 同一个理由：`onEnded` 可能不来。
-                                scheduleFollowAfterDrag(proxy: proxy, target: focusedLyricID)
+                                scheduleFollowAfterDrag(target: focusedLyricID)
                             }
                             .onEnded { _ in
                                 lastDragTime = Date()
@@ -586,7 +602,7 @@ struct AppleMusicLyricsPage: View {
                                     .addingTimeInterval(postDragPauseDuration)
                                 scheduleShellRestore()
                                 // 暂停窗口过去后把**当前句**拉回中间 —— 不再等下一句换行。
-                                scheduleFollowAfterDrag(proxy: proxy, target: focusedLyricID)
+                                scheduleFollowAfterDrag(target: focusedLyricID)
                             }
                     )
                     // 上下边缘淡出。
@@ -605,7 +621,6 @@ struct AppleMusicLyricsPage: View {
                             endPoint: .bottom
                         )
                     )
-                }
                 }
 
                 // 右上角：自绘关闭键优先，其次才是内置的圆按钮。
@@ -682,7 +697,7 @@ struct AppleMusicLyricsPage: View {
         return true
     }
 
-    // MARK: 自动跟随：防抖 + 补滚 + 居中校验
+    // MARK: 自动跟随：防抖 + `.scrollPosition` 绑定
     //
     // 高亮一变就滚有两个坑：
     // 1. 对唱换句时高亮可能先落到"还在唱的另一位"几十毫秒、再落到新一句。
@@ -690,20 +705,22 @@ struct AppleMusicLyricsPage: View {
     //    吞掉 —— 屏幕上就是当前句被挤到最下面，页面却停在更早那一句。
     // 2. 用户在滚 / 上一段动画还没走完时，滚动会被闸门拒绝；拒绝之后不再补，
     //    页面就停在旧位置，直到下一句换行才被拉回。
-    // 所以变化只登记**最新**目标，由一个防抖任务等闸门放行后再滚，滚完再补一次
-    // 无动画的居中（spring 被打断时也能落回正中间）。
+    // 所以变化只登记**最新**目标，由一个防抖任务等闸门放行后，把 `.scrollPosition`
+    // 的绑定改成目标行。不再在 0.6s 后补一次无动画的 `scrollTo` —— 旧 `ScrollViewReader`
+    // 在 `LazyVStack` 里滚向尚未物化的行时会先落到顶部再被补滚拉回，那正是
+    // 「先回歌词开头，然后再切回去」的来源。
 
     /// 登记"要跟到这一句"，并按防抖窗口发起滚动。
-    private func requestAutoScroll(to id: LyricLine.ID, proxy: ScrollViewProxy) {
+    private func requestAutoScroll(to id: LyricLine.ID) {
         // 已经在排队 / 已经滚过这一句：不重复发起（避免把防抖窗口一次次重置）。
         guard id != pendingScrollTarget, id != lastRequestedScrollTarget else { return }
         lastRequestedScrollTarget = id
         pendingScrollTarget = id
-        schedulePendingAutoScroll(proxy: proxy)
+        schedulePendingAutoScroll()
     }
 
     /// 防抖任务：等换句的"毛刺"过去，再等用户滚动暂停 / 节流窗口放行，然后滚动。
-    private func schedulePendingAutoScroll(proxy: ScrollViewProxy) {
+    private func schedulePendingAutoScroll() {
         autoScrollTask?.cancel()
         autoScrollTask = Task { @MainActor in
             try? await Task.sleep(
@@ -724,27 +741,9 @@ struct AppleMusicLyricsPage: View {
             pendingScrollTarget = nil
             lastAutoScrollTime = Date()
             withAnimation(.eeveeSpring(duration: 0.42, bounce: 0.06)) {
-                proxy.scrollTo(target, anchor: .center)
+                scrollPositionID = target
             }
             writeDebugLog("[LyricsPage] auto-scroll → \(target)")
-            scheduleScrollVerification(target: target, proxy: proxy)
-        }
-    }
-
-    /// 动画结束后再落一次位（不带画）：spring 被打断时，这是"一定回到中间"的兜底。
-    private func scheduleScrollVerification(target: LyricLine.ID, proxy: ScrollViewProxy) {
-        autoScrollVerifyTask?.cancel()
-        autoScrollVerifyTask = Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 600_000_000)
-            guard !Task.isCancelled,
-                  pendingScrollTarget == nil,
-                  lastRequestedScrollTarget == target,
-                  shouldAutoScroll() else { return }
-            var transaction = Transaction()
-            transaction.disablesAnimations = true
-            withTransaction(transaction) {
-                proxy.scrollTo(target, anchor: .center)
-            }
         }
     }
 
@@ -752,7 +751,7 @@ struct AppleMusicLyricsPage: View {
     ///
     /// 以前只有"下一句换行"才会再滚一次：用户翻走之后要等几秒才被拉回，
     /// 而这几秒里当前句可能已经滑出可视区。
-    private func scheduleFollowAfterDrag(proxy: ScrollViewProxy, target: LyricLine.ID?) {
+    private func scheduleFollowAfterDrag(target: LyricLine.ID?) {
         guard let target, !isStatic else { return }
         pendingScrollTarget = target
         lastRequestedScrollTarget = target
@@ -767,7 +766,7 @@ struct AppleMusicLyricsPage: View {
             pendingScrollTarget = nil
             lastAutoScrollTime = Date()
             withAnimation(.eeveeSpring(duration: 0.5, bounce: 0.08)) {
-                proxy.scrollTo(target, anchor: .center)
+                scrollPositionID = target
             }
             writeDebugLog("[LyricsPage] auto-scroll after drag → \(target)")
         }
@@ -940,9 +939,8 @@ struct AppleMusicLyricsPage: View {
     // 1. 清掉暂停窗口与节流（用户刚刚明确表达了"我要看这一行"）
     // 2. 立刻把被点的这一行居中（不带动画，避免先看见一段位移）
     // 3. 再执行 seek；若实际高亮落在别的行，`onChange` 会补一次动画滚动
-    private func handleTap(on line: LyricLine, proxy: ScrollViewProxy) {
+    private func handleTap(on line: LyricLine) {
         autoScrollTask?.cancel()
-        autoScrollVerifyTask?.cancel()
         pendingScrollTarget = nil
         lastRequestedScrollTarget = line.id
         autoScrollPauseUntil = .distantPast
@@ -956,7 +954,7 @@ struct AppleMusicLyricsPage: View {
         var transaction = Transaction()
         transaction.disablesAnimations = true
         withTransaction(transaction) {
-            proxy.scrollTo(line.id, anchor: .center)
+            scrollPositionID = line.id
         }
 
         onSeek?(line.time)
@@ -1051,7 +1049,6 @@ struct AppleMusicLyricsPage: View {
         focusDistance: Int?,
         availableWidth: CGFloat,
         showsAgentNames: Bool,
-        proxy: ScrollViewProxy,
         lineMeanings: [LyricMeaning]
     ) -> some View {
         // 焦点行不再直接比 `position.highlightedLyricID` ——
@@ -1174,7 +1171,7 @@ struct AppleMusicLyricsPage: View {
         .onTapGesture {
             // 静态档不做"点行跳转"：合成行的时间是 0，点了会把歌拉回开头。
             guard !isStatic else { return }
-            handleTap(on: line, proxy: proxy)
+            handleTap(on: line)
         }
         .animation(
             .eeveeSpring(duration: 0.45, bounce: 0.05),

@@ -74,16 +74,19 @@ struct LyricGlowTextRenderer: TextRenderer {
     let appliesTimingEffects: Bool
     var timingEffectsStrength: Double
 
-    var animatableData: AnimatablePair<Double, Double> {
+    /// 只让**焦点强度**参与 SwiftUI 动画；`playbackTime` 不进来。
+    ///
+    /// 这个值每帧都在换。以前它也在 `animatableData` 里，又在外层用
+    /// `.transaction { $0.animation = nil }` 把整个动画都关掉来避免"拖影" ——
+    /// 副作用是 `isFocused` 切换时 `timingEffectsStrength` 的过渡也一起被关掉，
+    /// 换行没有从旧行淡出、新行淡入的动画。现在播放时间仍按新值逐帧直接重绘，
+    /// 只有强度会被 `.animation(_:value:isFocused)` 插值。
+    var animatableData: Double {
         get {
-            AnimatablePair(
-                playbackTime,
-                timingEffectsStrength
-            )
+            timingEffectsStrength
         }
         set {
-            playbackTime = newValue.first
-            timingEffectsStrength = newValue.second
+            timingEffectsStrength = newValue
         }
     }
 

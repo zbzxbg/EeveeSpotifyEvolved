@@ -1625,7 +1625,14 @@ final class LockScreenLyricsController {
     }
 
     private func currentTrack(matching title: String) -> SPTPlayerTrack? {
-        guard let track = statefulPlayer?.currentTrack() else { return nil }
+        // 9.2.10：`statefulPlayer` 这个 getter 会把已写入的对象读成 nil（新日志一分钟
+        // 3700 行「captured StatefulPlayerImplementation from its own method」；getter
+        // 已改成 Dynamic.convert，见 NowPlayingScrollViewControllerInstanceHook），
+        // 直接走 `statefulPlayer?.currentTrack()` 可能拿不到曲目 —— 锁屏便一直停在
+        // 「no player track for this title」，而歌词页走 `eeveeCurrentTrack()` 的
+        // 回退链是正常的。这里改用同一条回退链（stateful → scrollVC → C 侧
+        // SPTPlayerState.track）。
+        guard let track = eeveeCurrentTrack() else { return nil }
         let trackTitle = Self.title(of: track)
         guard LockScreenArtwork.looksLikeSameSong(trackTitle, title) else { return nil }
         return track
